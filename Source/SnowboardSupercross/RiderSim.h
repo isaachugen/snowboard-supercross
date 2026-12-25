@@ -28,6 +28,9 @@ struct Tuning
 	double TuckTurn = 0.55;        // Part of the normal turn rate that stays in a tuck.
 	double BoostAccel = 5.5;
 	double MaxSpeed = 290.0 / 3.6;
+	double PushSpeed = 6.0;        // Below this speed, m/s, the rider pushes with one foot.
+	double PushAccel = 22.0;       // Strong enough to climb each ramp.
+	double FinishFriction = 0.35;  // Deep snow after the finish.
 	double Grip = 6.0;             // How fast sideways slip stops.
 	double TurnSlow = 110.0;       // Degrees per second at low speed.
 	double TurnFast = 55.0;        // Degrees per second at cruise speed.
@@ -129,7 +132,8 @@ struct Rider
 	void Step(const Controls& In, double Dt)
 	{
 		if (!bFinished) Time += Dt;
-		const Controls C = CrashLeft > 0 ? Controls{} : In;
+		Controls C = CrashLeft > 0 ? Controls{} : In;
+		if (bFinished) C.bTuck = C.bBoost = false; // The run is over. The deep snow of the finish area stops the rider.
 		CrashLeft = std::max(0.0, CrashLeft - Dt);
 		Kick *= std::exp(-2.5 * Dt);
 		Impact *= std::exp(-5.0 * Dt);
@@ -169,6 +173,13 @@ struct Rider
 	}
 
 private:
+	/** Extra friction after the finish. It grows slowly, so that the stop is soft. */
+	double FinishSnow() const
+	{
+		const Slope::Course& C = Slope::Active();
+		return bFinished && C.Land ? T.FinishFriction * Slope::Smooth((Pos.X - C.Finish - 40) / 200) : 0.0;
+	}
+
 	std::array<double, GrabCount> GrabTimes{}, TweakTimes{}; // Seconds in this jump.
 	std::array<double, RailMoveCount> RailTimes{};
 	std::array<std::string, 3> Recent;                       // Names of the last air tricks.
@@ -326,10 +337,13 @@ private:
 		const Vec N = Slope::Normal(Pos.X, Pos.Y);
 		const Vec G{0, 0, -T.GroundGravity};
 		Vec A = G - N * G.Dot(N);
-		A = A - Vel.Unit() * (T.Friction * T.GroundGravity * N.Z + (C.bTuck ? T.TuckDrag : C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
+		A = A - Vel.Unit() * ((T.Friction + FinishSnow()) * T.GroundGravity * N.Z + (C.bTuck ? T.TuckDrag : C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
 
 		const Vec F = Forward();
 		if (C.bTuck) A = A + F * T.TuckAccel;
+		// A very slow rider pushes with one foot. Without this, a rider who stops on a ramp stays there.
+		const double Along = Vel.Dot(F);
+		if (CrashLeft <= 0 && !bFinished && Along < T.PushSpeed) A = A + F * (T.PushAccel * std::min(1.0, 1.0 - Along / T.PushSpeed));
 		bBoosting = C.bBoost && (bRush || Boost > 0);
 		bBoostEmpty = C.bBoost && !bBoosting;
 		if (bBoosting)
@@ -573,7 +587,7 @@ private:
 		if (Slope::Active().Props == Slope::Scenery::None || CrashLeft > 0 || bNoCrash) return;
 		if (Pos.Z > Slope::Height(Pos.X, Pos.Y) + 5) return;
 		const int CX = static_cast<int>(std::floor(Pos.X / Slope::PropCell));
-		const int CY = static_cast<int>(std::floor(Pos.Y / Slope::PropCell));
+		const int CY = static_cast<int>(std::floor((Pos.Y - Slope::Center(Pos.X)) / Slope::PropCell));
 		for (int I = CX - 1; I <= CX + 1; ++I)
 		{
 			for (int J = CY - 1; J <= CY + 1; ++J)

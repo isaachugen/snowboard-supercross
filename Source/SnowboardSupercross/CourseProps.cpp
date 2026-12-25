@@ -1,6 +1,7 @@
 #include "CourseProps.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "CourseMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -170,26 +171,14 @@ void ACourseProps::BuildScenery()
 
 void ACourseProps::BuildMountains()
 {
-	const Course::Course& C = Course::Active();
-	UInstancedStaticMeshComponent* Rock = NewSet(TEXT("Cone"), FLinearColor(0.22f, 0.26f, 0.34f));
-	UInstancedStaticMeshComponent* Snow = NewSet(TEXT("Cone"), FLinearColor(0.75f, 0.81f, 0.90f));
-	Rock->SetCastShadow(false);
-	Snow->SetCastShadow(false);
-	FRandomStream Random(17 + Course::Selected());
-	for (double X = -600.0; X < C.Length() + 3500.0; X += 330.0)
+	// SnowField shows the mountains. Only the trees on the slopes outside the course are here.
+	const std::vector<CourseMesh::FarTree> Forest = CourseMesh::FarTrees();
+	if (Forest.empty()) return;
+	UInstancedStaticMeshComponent* Trees = NewSet(TEXT("Cone"), FLinearColor(0.03f, 0.09f, 0.06f));
+	Trees->SetCastShadow(false);
+	for (const CourseMesh::FarTree& Tree : Forest)
 	{
-		for (const double Side : {-1.0, 1.0})
-		{
-			const double Tall = Random.FRandRange(700.0f, 1300.0f);
-			const double Wide = Tall * Random.FRandRange(1.3f, 1.8f);
-			// The foot of a cone never reaches the course.
-			const double Y = Side * (Wide * 0.5 + Random.FRandRange(260.0f, 900.0f));
-			const double Foot = -C.Grade * FMath::Min(X, C.Length()) - 250.0;
-			const FRotator Turn(0.0, Random.FRandRange(0.0f, 360.0f), 0.0);
-			Place(Rock, FVector(X, Y, Foot + Tall * 0.5), FVector(Wide, Wide * 0.9, Tall), Turn);
-			// The same shape at the top, a little wider.
-			constexpr double Part = 0.45;
-			Place(Snow, FVector(X, Y, Foot + Tall * (1.0 - Part * 0.5) + 6.0), FVector(Wide * 1.04, Wide * 0.94, Tall) * Part, Turn);
-		}
+		const FVector Foot(Tree.Foot.X, Tree.Foot.Y, Tree.Foot.Z);
+		Place(Trees, Foot + FVector(0.0, 0.0, 5.0 * Tree.Size), FVector(4.8, 4.8, 10.0) * Tree.Size);
 	}
 }
