@@ -23,9 +23,9 @@ namespace
 
 	const FSkyLook SkyLooks[] = {
 		{35.0, 60.0, 3.6f, FLinearColor(1.0f, 0.95f, 0.88f), 0.8f, 0.0030f, FLinearColor(0.42f, 0.56f, 0.75f)},  // Test Slope: clear day.
-		{24.0, 55.0, 3.8f, FLinearColor(1.0f, 0.88f, 0.72f), 0.8f, 0.0045f, FLinearColor(0.45f, 0.54f, 0.68f)},  // Larch Run: morning haze.
+		{24.0, 55.0, 3.8f, FLinearColor(1.0f, 0.95f, 0.88f), 0.8f, 0.0075f, FLinearColor(0.45f, 0.54f, 0.68f)},  // Larch Run: morning haze.
 		{38.0, -40.0, 3.4f, FLinearColor(0.95f, 0.97f, 1.0f), 1.0f, 0.0060f, FLinearColor(0.38f, 0.56f, 0.78f)}, // Blue Hollow: cold air.
-		{16.0, 70.0, 4.2f, FLinearColor(1.0f, 0.76f, 0.52f), 0.8f, 0.0030f, FLinearColor(0.55f, 0.50f, 0.56f)},  // Hammer Ridge: late sun.
+		{16.0, 70.0, 4.2f, FLinearColor(1.0f, 0.89f, 0.76f), 0.8f, 0.0030f, FLinearColor(0.55f, 0.50f, 0.56f)},  // Hammer Ridge: late sun.
 	};
 }
 

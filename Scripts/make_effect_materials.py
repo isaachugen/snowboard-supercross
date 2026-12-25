@@ -1,6 +1,6 @@
 """Makes the materials for snow spray, light and speed lines. Runs in the Unreal editor, after make_materials.py.
 
-All three are unlit and get colour and opacity from the vertices. SnowEffects.cpp skips an effect when its material
+All are unlit and get colour and opacity from the vertices. SnowEffects.cpp skips an effect when its material
 is missing. Tests/EffectsPreview.cpp has the same formulas, to draw test pictures without Unreal.
 """
 import unreal
@@ -92,7 +92,7 @@ def fx_streak(material):
     return fx_multiply(material, parts[0], fx_square(material, parts[1], -750, 220), -600, 100)
 
 
-def fx_make(name, shape, gain):
+def fx_make(name, shape, gain, soft=True):
     path = f"{FX_FOLDER}/{name}"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         unreal.EditorAssetLibrary.delete_asset(path)
@@ -107,20 +107,24 @@ def fx_make(name, shape, gain):
     light = fx_multiply(material, color, power, -300, -200)
     FxLib.connect_material_property(light, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
-    # The last 30 cm before a surface are soft, so that sprites do not cut the snow in a hard line.
     opacity = fx_multiply(material, shape(material), color, -400, 100, output_b="A")
-    fade = fx_node(material, unreal.MaterialExpressionDepthFade, -200, 100, fade_distance_default=30.0)
-    fx_link(opacity, fade)
-    FxLib.connect_material_property(fade, "", unreal.MaterialProperty.MP_OPACITY)
+    if soft:
+        # The last 30 cm before a surface are soft, so that sprites do not cut the snow in a hard line.
+        fade = fx_node(material, unreal.MaterialExpressionDepthFade, -200, 100, fade_distance_default=30.0)
+        fx_link(opacity, fade)
+        opacity = fade
+    FxLib.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
 
     FxLib.recompile_material(material)
     unreal.EditorAssetLibrary.save_asset(path)
     unreal.log(f"Made {path}")
 
 
-for fx_name, fx_shape, fx_gain in (("M_FxSnow", fx_cloud, 1.15), ("M_FxGlow", fx_round, 2.0), ("M_FxStreak", fx_streak, 1.0)):
+# The shadow and the landing ring lie on the snow, so they must not become soft near it.
+for fx_name, fx_shape, fx_gain, fx_soft in (("M_FxSnow", fx_cloud, 1.15, True), ("M_FxGlow", fx_round, 2.0, True),
+                                            ("M_FxStreak", fx_streak, 1.0, True), ("M_FxShadow", fx_round, 1.0, False)):
     try:
-        fx_make(fx_name, fx_shape, fx_gain)
+        fx_make(fx_name, fx_shape, fx_gain, fx_soft)
     except Exception as error:  # The game also works without these materials.
         unreal.log_warning(f"{fx_name} was not made: {error}")
         unreal.EditorAssetLibrary.delete_asset(f"{FX_FOLDER}/{fx_name}")

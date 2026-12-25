@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace HudLayout
@@ -17,11 +18,21 @@ namespace HudLayout
 struct Rgba { float R = 1, G = 1, B = 1, A = 1; };
 struct Point { double X = 0, Y = 0; };
 struct Vertex { float X = 0, Y = 0; Rgba C; };
-enum class Font { Regular, Bold, Black };
+enum class Font { Regular, Bold, Black, Marker }; // Marker = graffiti lettering.
 enum class Align { Left, Center, Right };
 
-/** Y is the middle of the line. Size is the height of the font in pixels. Scale is for animation only. */
-struct Text { std::string Words; float X = 0, Y = 0, Size = 0, Scale = 1; Align Side = Align::Left; Font Style = Font::Bold; Rgba C; };
+/**
+ * Y is the middle of the line. Size is the height of the font in pixels. Scale is for animation only.
+ * Angle turns the text around X, Y, in degrees clockwise. Edge is the width of the outline in pixels.
+ */
+struct Text
+{
+	std::string Words;
+	float X = 0, Y = 0, Size = 0, Scale = 1, Angle = 0, Edge = 0;
+	Align Side = Align::Left;
+	Font Style = Font::Bold;
+	Rgba C, EdgeColor;
+};
 
 struct DrawList
 {
@@ -41,7 +52,7 @@ inline Rgba Mix(const Rgba& A, const Rgba& B, double Part)
 }
 
 inline const Rgba Ink = Hex(0x0A1626), Ice = Hex(0xF4F9FF), Mist = Hex(0xA9BDD2), Amber = Hex(0xFFA51F), Coral = Hex(0xFF5238),
-	Pink = Hex(0xFF2E8A), Mint = Hex(0x4BE3B0), Sky = Hex(0x58C4FF);
+	Pink = Hex(0xFF2E8A), Mint = Hex(0x4BE3B0), Sky = Hex(0x58C4FF), Violet = Hex(0xA04BFF);
 
 inline std::string Format(const char* Pattern, double Value) { char B[64]; std::snprintf(B, sizeof(B), Pattern, Value); return B; }
 
@@ -59,16 +70,29 @@ inline std::string Clock(double Seconds)
 	std::snprintf(B, sizeof(B), "%d:%02d.%02d", Hundredths / 6000, Hundredths / 100 % 60, Hundredths % 100);
 	return B;
 }
-inline std::string TrickName(int Spin, int Flips, bool bGrab)
+/** True if the name has a signature trick in it. Name gets only that part. */
+inline bool FindSignature(const std::string& Trick, std::string& Name)
 {
-	std::string S;
-	if (Flips == 1) S = "FLIP";
-	else if (Flips == 2) S = "DOUBLE FLIP";
-	else if (Flips == 3) S = "TRIPLE FLIP";
-	else if (Flips > 3) S = std::to_string(Flips) + "x FLIP";
-	if (Spin > 0) S = Flips > 0 ? S + " " + std::to_string(Spin) : std::to_string(Spin) + " SPIN";
-	if (bGrab) S = S.empty() ? "GRAB" : S + " + GRAB";
-	return S;
+	for (int I = 1; I < RiderSim::GrabCount; ++I)
+	{
+		const RiderSim::GrabInfo& G = RiderSim::Info(static_cast<RiderSim::Grab>(I));
+		if (G.bSignature && Trick.find(G.Name) != std::string::npos) { Name = G.Name; return true; }
+	}
+	return false;
+}
+
+/** Splits a long name at the space nearest to its middle. */
+inline std::pair<std::string, std::string> SplitName(const std::string& Name, size_t Longest)
+{
+	if (Name.size() <= Longest) return {Name, ""};
+	size_t Best = std::string::npos;
+	const auto Far = [&Name](size_t At) { return std::abs(static_cast<double>(At) - static_cast<double>(Name.size()) / 2); };
+	for (size_t I = Name.find(' '); I != std::string::npos; I = Name.find(' ', I + 1))
+	{
+		if (Name.compare(I, 3, " + ") == 0) continue; // The plus sign stays with the first part.
+		if (Best == std::string::npos || Far(I) < Far(Best)) Best = I;
+	}
+	return Best == std::string::npos ? std::pair{Name, std::string()} : std::pair{Name.substr(0, Best), Name.substr(Best + 1)};
 }
 
 /** 0 at the start, a little more than 1, then 1. */
@@ -83,9 +107,12 @@ inline double EaseOut(double T) { T = 1.0 - std::clamp(T, 0.0, 1.0); return 1.0 
 class State
 {
 public:
-	struct Message { std::string Title, Points, Note; Rgba C; double Age = 1e9, Life = 1.9; bool IsOn() const { return Age < Life; } };
+	struct Message { std::string Title, Points, Note; Rgba C; double Age = 1e9, Life = 1.9; int Seed = 0; bool bBig = false; bool IsOn() const { return Age < Life; } };
 
-	Message Trick;            // In the upper middle.
+	Message Trick;            // Graffiti in the upper middle.
+	std::string Live;         // The trick that the rider does now.
+	double LiveAge = 0;
+	double GroundIn = 1e9;    // Seconds before the landing, about.
 	Message Landing;          // Below the trick.
 	double ShownScore = 0, ScoreGlow = 0, ShownBoost = 0, ShownSpeed = 0, Tuck = 0, ComboPulse = 0, FinishAge = 0, GoAge = 1e9, Clock = 0;
 	double TopSpeed = 0, LongestAir = 0;
@@ -116,6 +143,7 @@ public:
 			CountdownTime = Limit;
 			Countdown = Wait;
 			PrevCrashes = LastCrash;
+			PrevTricks = R.TrickCount;
 			ShownBoost = R.Boost;
 			bStarted = true;
 		}
@@ -154,25 +182,41 @@ public:
 		else
 		{
 			if (PrevAir && !R.bAir && R.LastAirTime > 0.6) ShowLanding(R);
-			if (R.Combo > PrevCombo || (R.Combo == PrevCombo && R.ComboPoints > PrevPoints))
+			if (R.TrickCount > PrevTricks)
 			{
 				++Tricks;
 				ComboPulse = 1;
-				const bool bRail = PrevRail >= 0 && R.Rail < 0;
-				Show(Trick, bRail ? "RAIL RIDE" : TrickName(R.LastSpin, R.LastFlips, R.bLastGrab), "+" + Number(R.LastPoints),
-					!bRail && R.bLastRepeat ? "REPEAT  HALF POINTS" : "", Ice);
+				static const std::array<Rgba, 5> Paint = {Pink, Sky, Amber, Violet, Mint};
+				const bool bRail = PrevRail >= 0 && R.Rail < 0; // Only an air trick can be a repeat.
+				Show(Trick, R.LastTrick, "+" + Number(R.LastPoints), !bRail && R.bLastRepeat ? "REPEAT  HALF POINTS" : "", Paint[static_cast<size_t>(R.TrickCount) % Paint.size()]);
+				std::string Name;
+				Trick.Seed = R.TrickCount;
+				Trick.bBig = FindSignature(R.LastTrick, Name);
+				Trick.Life = Trick.bBig ? 2.8 : 1.9;
 			}
 			if (R.Combo == 0 && PrevCombo > 0)
 			{
 				const int Won = static_cast<int>(PrevPoints * std::min(4.0, 1.0 + 0.5 * (PrevCombo - 1)));
 				BestCombo = std::max(BestCombo, Won);
 				ScoreGlow = 1;
-				if (PrevCombo > 1 && !Trick.IsOn()) Show(Trick, "COMBO", "+" + Number(Won), std::to_string(PrevCombo) + " TRICKS", Mint);
+				if (PrevCombo > 1 && !Trick.IsOn()) Show(Trick, "Combo", "+" + Number(Won), std::to_string(PrevCombo) + " TRICKS", Mint);
 			}
 			if (R.bRush && !PrevRush) Show(Landing, "RUSH", "", "UNLIMITED BOOST", Pink);
 		}
 
+		const std::string Now = R.CrashLeft > 0 ? "" : R.CurrentTrick();
+		LiveAge = Now == Live ? LiveAge + Dt : 0;
+		Live = Now;
+		GroundIn = 1e9;
+		if (R.bAir && R.Vel.Z < 0)
+		{
+			const double Fall = -RiderSim::Slope::Active().Grade * R.Vel.X; // The snow also goes down.
+			const double Down = std::max(1.0, Fall - R.Vel.Z);
+			GroundIn = (R.Pos.Z - RiderSim::Slope::Height(R.Pos.X, R.Pos.Y)) / Down;
+		}
+
 		LastTime = R.Time;
+		PrevTricks = R.TrickCount;
 		PrevAir = R.bAir;
 		PrevRush = R.bRush;
 		PrevRail = R.Rail;
@@ -185,7 +229,7 @@ public:
 private:
 	static void Show(Message& M, const std::string& Title, const std::string& Points, const std::string& Note, const Rgba& C)
 	{
-		M.Title = Title; M.Points = Points; M.Note = Note; M.C = C; M.Age = 0;
+		M.Title = Title; M.Points = Points; M.Note = Note; M.C = C; M.Age = 0; M.Life = 1.9; M.bBig = false; ++M.Seed;
 	}
 
 	/** Quality comes from the angle of the board just before it touches the snow. */
@@ -216,7 +260,7 @@ private:
 	}
 
 	bool bStarted = false, PrevAir = false, PrevRush = false;
-	int PrevRail = -1, PrevCombo = 0, PrevPoints = 0, PrevCrashes = 0;
+	int PrevRail = -1, PrevCombo = 0, PrevPoints = 0, PrevCrashes = 0, PrevTricks = 0;
 	double LastTime = 0, PrevYaw = 0, PrevFlip = 0, ProfileEnd = 0;
 	std::string ProfileOf;
 };
@@ -308,7 +352,51 @@ public:
 	void Write(const std::string& Words, double X, double Y, double Size, const Rgba& C, Align Side = Align::Left, Font Style = Font::Bold, double Scale = 1)
 	{
 		if (Words.empty() || C.A < 0.01f) return;
-		List.Texts.push_back({Words, static_cast<float>(X * S), static_cast<float>(Y * S), static_cast<float>(Size * S), static_cast<float>(Scale), Side, Style, C});
+		Text T;
+		T.Words = Words;
+		T.X = static_cast<float>(X * S);
+		T.Y = static_cast<float>(Y * S);
+		T.Size = static_cast<float>(Size * S);
+		T.Scale = static_cast<float>(Scale);
+		T.Side = Side;
+		T.Style = Style;
+		T.C = C;
+		T.Edge = static_cast<float>(std::clamp(Size * S / 26.0, 1.0, 2.5)); // All text has a dark edge.
+		T.EdgeColor = Fade(Ink, 0.8 * C.A);
+		List.Texts.push_back(T);
+	}
+
+	/** Graffiti lettering: a thick dark edge, a second colour behind it and bright letters. */
+	void Spray(const std::string& Words, double X, double Y, double Size, const Rgba& Front, const Rgba& Back, double Angle, double Scale, double Alpha)
+	{
+		if (Words.empty() || Alpha < 0.01) return;
+		const double Thick = std::max(2.0 / S, Size * 0.075);
+		for (int Pass = 0; Pass < 2; ++Pass)
+		{
+			const double Shift = Pass == 0 ? Size * 0.085 : 0.0;
+			Write(Words, X + Shift, Y + Shift, Size, Fade(Pass == 0 ? Back : Front, Alpha), Align::Center, Font::Marker, Scale);
+			if (List.Texts.empty()) return;
+			Text& T = List.Texts.back();
+			T.Angle = static_cast<float>(Angle);
+			T.Edge = static_cast<float>(Thick * S);
+			T.EdgeColor = Fade(Ink, Alpha);
+		}
+	}
+
+	/** A closed shape around M. Radius gives the size at each step. The colour goes from Middle to Edge. */
+	void Blob(Point M, const std::vector<Point>& Radius, const Rgba& Middle, const Rgba& Edge)
+	{
+		const size_t N = Radius.size();
+		const auto At = [&](size_t I, double More)
+		{
+			const double A = 2 * RiderSim::Pi * static_cast<double>(I % N) / static_cast<double>(N);
+			return Point{M.X + (Radius[I % N].X + More) * std::cos(A), M.Y + (Radius[I % N].Y + More) * std::sin(A)};
+		};
+		for (size_t I = 0; I < N; ++I)
+		{
+			Triangle(M, At(I, 0), At(I + 1, 0), Middle, Edge, Edge);
+			if (Edge.A > 0) Quad(At(I, 0), At(I + 1, 0), At(I + 1, 1 / S), At(I, 1 / S), Edge, Edge, Fade(Edge, 0), Fade(Edge, 0));
+		}
 	}
 
 	static Point On(const Point& M, double Radius, double Degrees)
@@ -468,53 +556,195 @@ inline void DrawCombo(Painter& P, const State& St, const RiderSim::Rider& R, dou
 	P.Slant(X + 22, Y + 70, 194 * Part, 9, Part < 0.3 ? Coral : C, Part < 0.3 ? Coral : C);
 }
 
-inline void DrawMessages(Painter& P, const State& St, double W, double H)
+/** Repeatable random numbers, so that a splat keeps its shape while it is on the screen. */
+class Dice
 {
-	const auto Show = [](const State::Message& M, double& Grow, double& Alpha, double& Lift)
+public:
+	explicit Dice(int Seed) : N(static_cast<unsigned>(Seed) * 2654435761u + 12345u) { Roll(0, 1); Roll(0, 1); }
+	double Roll(double A, double B)
 	{
-		Grow = 0.55 + 0.45 * Pop(M.Age / 0.22);
-		const double Out = std::clamp((M.Life - M.Age) / 0.25, 0.0, 1.0);
-		Alpha = std::min(1.0, M.Age / 0.08) * Out;
-		Lift = -26 * (1.0 - Out);
-	};
-	const double Y = std::max(190.0, 0.25 * H);
-	double Grow, Alpha, Lift;
-	if (St.Trick.IsOn())
+		N ^= N << 13; N ^= N >> 17; N ^= N << 5;
+		return A + (B - A) * ((N >> 8) / 16777216.0);
+	}
+
+private:
+	unsigned N;
+};
+
+/** Paint on the wall behind the letters: spray fog, a splat with drops, and drips that run down. */
+inline void DrawSplat(Painter& P, Point M, double Wide, double High, const Rgba& C, double Tilt, int Seed, double Age, double Alpha)
+{
+	Dice D(Seed);
+	const double Open = 0.35 + 0.65 * Pop(Age / 0.18);
+	const auto Along = [&](double X) { return X * std::tan(Tilt * RiderSim::Rad); };
+	for (int I = -2; I <= 2; ++I)
 	{
-		const State::Message& M = St.Trick;
-		Show(M, Grow, Alpha, Lift);
-		const double Open = EaseOut(M.Age / 0.25);
-		const double Half = (90 + 15.5 * static_cast<double>(M.Title.size())) * Open;
-		const Rgba Clear = Fade(Ink, 0);
-		const Rgba Dark = Fade(Ink, 0.66 * Alpha);
-		const double Top = Y - 34 + Lift, Low = Y + 34 + Lift;
-		P.Quad({W / 2 - Half, Top}, {W / 2, Top}, {W / 2, Low}, {W / 2 - Half, Low}, Clear, Dark, Dark, Clear);
-		P.Quad({W / 2, Top}, {W / 2 + Half, Top}, {W / 2 + Half, Low}, {W / 2, Low}, Dark, Clear, Clear, Dark);
-		P.Write(M.Title, W / 2, Y + Lift, 50, Fade(M.C, Alpha), Align::Center, Font::Black, Grow);
-		if (!M.Points.empty())
+		// Thin paint outside the hard edge, as from a spray can.
+		const double X = I * Wide * 0.42;
+		const std::vector<Point> Fog(20, Point{Wide * 0.55 * Open, High * 1.35 * Open});
+		P.Blob({M.X + X * Open, M.Y + Along(X)}, Fog, Fade(C, 0.42 * Alpha), Fade(C, 0));
+	}
+	// Broad strokes, one after the other.
+	for (int Row = 0; Row < 3; ++Row)
+	{
+		const double Y = (Row - 1) * High * 0.46, Shift = D.Roll(-0.08, 0.08) * Wide;
+		const double In = EaseOut((Age - 0.03 * Row) / 0.16);
+		const double X0 = -Wide * D.Roll(0.90, 1.04) + Shift, X1 = X0 + (2 * Wide * D.Roll(0.92, 1.02)) * In;
+		const double Half = High * 0.30;
+		std::vector<Point> Stroke;
+		for (int I = 0; I <= 6; ++I) { const double X = X0 + (X1 - X0) * I / 6; Stroke.push_back({M.X + X, M.Y + Along(X) + Y - Half + D.Roll(-0.06, 0.06) * High * (I > 0 && I < 6 ? 0.3 : 1)}); }
+		for (int I = 6; I >= 0; --I) { const double X = X0 + (X1 - X0) * I / 6 - 8; Stroke.push_back({M.X + X, M.Y + Along(X) + Y + Half}); }
+		if (In <= 0.05) continue;
+		P.Shape(Stroke, [&](const Point&) { return Fade(C, 0.80 * Alpha); });
+		for (int I = 0; I < 9; ++I)
 		{
-			const double Late = 0.55 + 0.45 * Pop((M.Age - 0.10) / 0.22);
-			const Rgba C = M.Points[0] == '-' ? Coral : Amber;
-			P.Slant(W / 2 - 70, Y + 40 + Lift, 134, 40, Fade(Ink, 0.75 * Alpha), Fade(Ink, 0.75 * Alpha));
-			P.Write(M.Points, W / 2, Y + 60 + Lift, 34, Fade(C, M.Age > 0.1 ? Alpha : 0), Align::Center, Font::Black, Late);
-		}
-		if (!M.Note.empty())
-		{
-			P.Slant(W / 2 - 100, Y - 66 + Lift, 194, 26, Fade(Ink, 0.66 * Alpha), Fade(Ink, 0.66 * Alpha));
-			P.Write(M.Note, W / 2, Y - 53 + Lift, 17, Fade(Ice, Alpha), Align::Center);
+			// Dry brush lines past the end of the stroke.
+			const double LineY = Y + Half * D.Roll(-0.95, 0.95), Long = Wide * D.Roll(0.04, 0.26) * In, Thick = Half * D.Roll(0.06, 0.24);
+			const double A = I % 3 == 0 ? X0 : X1 - 4, B = I % 3 == 0 ? X0 - 0.6 * Long : X1 + Long;
+			P.Line({M.X + A, M.Y + Along(A) + LineY}, {M.X + B, M.Y + Along(B) + LineY}, Thick, Fade(C, 0.80 * Alpha), Fade(C, 0.25 * Alpha));
 		}
 	}
+	for (int Side = -1; Side <= 1; Side += 2)
+	{
+		// A burst at each end.
+		const double X = Side * Wide * 0.96;
+		std::vector<Point> Edge;
+		for (int I = 0; I < 40; ++I)
+		{
+			const double Size = High * (I % 4 == 0 ? D.Roll(0.70, 1.15) : D.Roll(0.42, 0.52)) * Open;
+			Edge.push_back({Size, Size * 0.85});
+		}
+		P.Blob({M.X + X * Open, M.Y + Along(X)}, Edge, Fade(C, 0.92 * Alpha), Fade(C, 0.92 * Alpha));
+	}
+	for (int I = 0; I < 26; ++I)
+	{
+		const double Side = I % 2 == 0 ? 1 : -1;
+		const double X = Side * Wide * D.Roll(0.75, 1.38), Y = D.Roll(-1.5, 1.5) * High;
+		const double Size = D.Roll(1.5, I % 5 == 0 ? 10.0 : 4.5) * High / 60;
+		P.Blob({M.X + X * Open, M.Y + Along(X) + Y * Open}, std::vector<Point>(10, Point{Size, Size}), Fade(C, 0.9 * Alpha), Fade(C, 0.9 * Alpha));
+	}
+	for (int I = 0; I < 7; ++I)
+	{
+		const double X = Wide * (-0.88 + 1.76 * (I + D.Roll(0.15, 0.85)) / 7);
+		const double Thick = D.Roll(3.0, 6.5) * High / 60;
+		const double Long = D.Roll(0.5, 1.5) * High * EaseOut((Age - 0.12) / D.Roll(0.7, 1.6));
+		const Point Top{M.X + X, M.Y + Along(X) + High * 0.62};
+		if (Long < 2) continue;
+		P.Line(Top, {Top.X, Top.Y + Long}, Thick, Fade(C, 0.92 * Alpha), Fade(C, 0.92 * Alpha));
+		P.Blob({Top.X, Top.Y + Long}, std::vector<Point>(12, Point{Thick * 0.75, Thick * 0.95}), Fade(C, 0.95 * Alpha), Fade(C, 0.95 * Alpha));
+	}
+}
+
+/** Font size that keeps a line of marker letters inside the width. Capitals need about 0.72 of the size. */
+inline double FitSize(const std::string& Words, double Wanted, double Width)
+{
+	return std::min(Wanted, Width / (0.72 * std::max<double>(1, static_cast<double>(Words.size()))));
+}
+
+inline void DrawTrick(Painter& P, const State::Message& M, double W, double Y)
+{
+	const double Out = std::clamp((M.Life - M.Age) / 0.28, 0.0, 1.0);
+	const double Alpha = std::min(1.0, M.Age / 0.05) * Out;
+	const double Grow = (1.0 + 0.9 * (1.0 - EaseOut(M.Age / 0.13))) * (1.0 + 0.12 * (1.0 - Out)); // It hits the wall, and grows a little when it goes.
+	constexpr double Tilt = -5;
+	const bool bCrash = !M.Points.empty() && M.Points[0] == '-';
+	const Rgba Back = M.bBig ? Amber : bCrash ? Ink : Mix(M.C, Ink, 0.45);
+
+	std::string First, Second;
+	if (M.bBig)
+	{
+		// The signature name is large. The rest of the trick is a small line above it.
+		FindSignature(M.Title, Second);
+		First = M.Title;
+		First.erase(First.find(Second), Second.size());
+		while (!First.empty() && (First.back() == ' ' || First.back() == '+')) First.pop_back();
+	}
+	else
+	{
+		const auto Parts = SplitName(M.Title, 22);
+		First = Parts.first;
+		Second = Parts.second;
+	}
+	const std::string& Main = Second.empty() ? First : Second;
+	const std::string Small = Second.empty() ? "" : First;
+	const double Size = FitSize(Main, M.bBig ? 112 : Small.empty() ? 70 : 58, M.bBig ? 1080 : 760);
+	const double SmallSize = M.bBig ? FitSize(Small, 40, 700) : FitSize(Small, 58, 760);
+	const double Rows = Small.empty() ? 0 : M.bBig ? 0.12 : 0.5;
+	const double Longest = std::max(static_cast<double>(Main.size()) * Size, M.bBig ? 0.0 : static_cast<double>(Small.size()) * SmallSize);
+	const double Half = std::max(120.0, 0.32 * Longest);
+	const double High = Size * (Small.empty() || M.bBig ? 0.62 : 0.95);
+	if (M.bBig) DrawSplat(P, {W / 2 + 26, Y + 20}, Half * 0.96, High * 1.12, Violet, Tilt, M.Seed + 77, M.Age, Alpha);
+	DrawSplat(P, {W / 2, Y}, Half, High, M.bBig ? Pink : bCrash ? Ink : M.C, Tilt, M.Seed, M.Age, Alpha);
+
+	const double Line = Size * 0.92;
+	P.Spray(Main, W / 2, Y + Line * Rows, Size, bCrash ? Coral : Ice, Back, Tilt, Grow, Alpha);
+	if (!Small.empty()) P.Spray(Small, W / 2 - (M.bBig ? Half * 0.3 : 0), Y + (M.bBig ? -Size * 0.78 : -Line * 0.5), SmallSize, Ice, Back, Tilt, Grow, Alpha);
+
+	// The points come a moment later, at the lower right.
+	const double Late = M.Age - 0.12;
+	if (!M.Points.empty() && Late > 0)
+	{
+		const double PointSize = M.bBig ? 84 : 54;
+		const double X = W / 2 + Half * 0.72;
+		P.Spray(M.Points, X, Y + High * (M.bBig ? 1.12 : 0.95) + PointSize * 0.42 + (X - W / 2) * std::tan(Tilt * RiderSim::Rad), PointSize, bCrash ? Ice : Hex(0xFFE23D), bCrash ? Coral : Ink, Tilt - 4,
+			1.0 + 1.1 * (1.0 - EaseOut(Late / 0.13)), Alpha * std::min(1.0, Late / 0.05));
+	}
+	if (!M.Note.empty())
+	{
+		const double NoteX = W / 2 - Half * 0.55, NoteY = Y + High + 32;
+		P.Slant(NoteX - 100, NoteY - 13, 194, 26, Fade(Ink, 0.8 * Alpha), Fade(Ink, 0.8 * Alpha));
+		P.Write(M.Note, NoteX, NoteY, 17, Fade(Ice, Alpha), Align::Center);
+	}
+}
+
+/** The trick that the rider does now, before it is scored. */
+inline void DrawLive(Painter& P, const State& St, const RiderSim::Rider& R, double W, double Y)
+{
+	if (St.Live.empty()) return;
+	const bool bSignature = R.bAir && RiderSim::Info(R.GrabNow).bSignature;
+	const Rgba Color = bSignature ? Pink : R.Rail >= 0 ? Amber : Sky;
+	const double Size = FitSize(St.Live, bSignature ? 54 : 40, 720);
+	const double Half = 0.33 * Size * static_cast<double>(St.Live.size()) + 24;
+	const Rgba Clear = Fade(Ink, 0), Dark = Fade(Ink, 0.55);
+	P.Quad({W / 2 - Half, Y - 30}, {W / 2, Y - 30}, {W / 2, Y + 30}, {W / 2 - Half, Y + 30}, Clear, Dark, Dark, Clear);
+	P.Quad({W / 2, Y - 30}, {W / 2 + Half, Y - 30}, {W / 2 + Half, Y + 30}, {W / 2, Y + 30}, Dark, Clear, Clear, Dark);
+	P.Spray(St.Live, W / 2, Y, Size, Ice, Color, -3, 1.0 + 0.35 * (1.0 - EaseOut(St.LiveAge / 0.12)), 1);
+	if (R.Tweak > 0.02)
+	{
+		// A grab that is held longer gives more points.
+		P.Slant(W / 2 - 70, Y + 38, 136, 9, Fade(Ink, 0.7), Fade(Ink, 0.7));
+		P.Slant(W / 2 - 70, Y + 38, 136 * std::min(1.0, R.Tweak), 9, Color, Mix(Color, Ice, 0.6));
+	}
+	if (bSignature)
+	{
+		// It only counts if the player lets go before the landing.
+		const bool bNow = St.GroundIn < 0.9;
+		const double Blink = bNow ? 0.5 + 0.5 * std::sin(St.Clock * 24) : 0;
+		const Rgba Plate = bNow ? Mix(Coral, Amber, Blink) : Fade(Ink, 0.8);
+		P.Slant(W / 2 - 170, Y + 56, 332, 34, Plate, Plate);
+		P.Write(bNow ? "LET GO NOW!" : "LET GO BEFORE THE LANDING", W / 2, Y + 73, bNow ? 24 : 18, Ice, Align::Center, Font::Black);
+	}
+}
+
+inline void DrawMessages(Painter& P, const State& St, const RiderSim::Rider& R, double W, double H)
+{
+	const double Y = std::max(202.0, 0.25 * H);
+	// The name of a new trick waits until the old one is nearly gone.
+	const bool bTrick = St.Trick.IsOn() && (St.Live.empty() || St.Trick.Age < 0.9);
+	if (bTrick) DrawTrick(P, St.Trick, W, Y);
+	else DrawLive(P, St, R, W, Y - 20);
+
 	if (St.Landing.IsOn())
 	{
 		const State::Message& M = St.Landing;
-		Show(M, Grow, Alpha, Lift);
-		const double LineY = Y + 108 + Lift * 0.5;
-		const double Half = 172 * EaseOut(M.Age / 0.2);
-		P.Slant(W / 2 - Half, LineY - 17, 2 * Half - 8, 34, Fade(Ink, 0.70 * Alpha), Fade(Ink, 0.70 * Alpha));
-		P.Slant(W / 2 - Half, LineY - 17, 7, 34, Fade(M.C, Alpha), Fade(M.C, Alpha));
-		const double Shown = M.Age > 0.08 ? Alpha : 0;
-		P.Write(M.Title, W / 2 - 148, LineY, 20, Fade(M.C, Shown), Align::Left, Font::Black);
-		P.Write(M.Note, W / 2 + 150, LineY, 17, Fade(Ice, Shown), Align::Right);
+		const double Out = std::clamp((M.Life - M.Age) / 0.25, 0.0, 1.0);
+		const double Alpha = std::min(1.0, M.Age / 0.08) * Out;
+		// At the left side, so that it never covers the trick or the course.
+		const double X = 34 - 30 * (1 - EaseOut(M.Age / 0.2)), LineY = std::min(H - 200, 0.52 * H);
+		P.Slant(X, LineY - 17, 330, 34, Fade(Ink, 0.75 * Alpha), Fade(Ink, 0.75 * Alpha));
+		P.Slant(X, LineY - 17, 7, 34, Fade(M.C, Alpha), Fade(M.C, Alpha));
+		P.Write(M.Title, X + 24, LineY, 20, Fade(M.C, Alpha), Align::Left, Font::Black);
+		P.Write(M.Note, X + 324, LineY, 17, Fade(Ice, Alpha), Align::Right);
 	}
 }
 
@@ -585,14 +815,14 @@ inline void Build(DrawList& List, const State& St, const RiderSim::Rider& R, dou
 	DrawSpeed(P, St, R, W, H);
 	DrawBoost(P, St, R, H);
 	DrawCombo(P, St, R, W, H);
-	DrawMessages(P, St, W, H);
+	DrawMessages(P, St, R, W, H);
 	DrawCountdown(P, St, W, H);
 	if (R.Rail >= 0)
 	{
-		P.Slant(W / 2 - 250, H - 84, 492, 40, Fade(Ink, 0.70), Fade(Ink, 0.70));
-		P.Slant(W / 2 - 250, H - 84, 8, 40, Amber, Amber);
-		P.Write("RAIL", W / 2 - 222, H - 64, 22, Amber, Align::Left, Font::Black);
-		P.Write(R.Charge > 0 ? "RELEASE JUMP" : "HOLD JUMP + SPIN, THEN RELEASE", W / 2 + 226, H - 64, 18, Ice, Align::Right);
+		P.Slant(W / 2 - 280, H - 84, 552, 40, Fade(Ink, 0.70), Fade(Ink, 0.70));
+		P.Slant(W / 2 - 280, H - 84, 8, 40, Amber, Amber);
+		P.Write("RAIL", W / 2 - 252, H - 64, 22, Amber, Align::Left, Font::Black);
+		P.Write(R.Charge > 0 ? "RELEASE JUMP" : "STEER: SLIDE    W / S: PRESS    JUMP + SPIN: OFF", W / 2 + 262, H - 64, 18, Ice, Align::Right);
 	}
 }
 }

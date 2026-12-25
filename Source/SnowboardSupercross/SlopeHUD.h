@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DebugMenu.h"
+#include "Fonts/CompositeFont.h"
 #include "GameFramework/HUD.h"
 #include "HudLayout.h"
 #include "SlopeHUD.generated.h"
@@ -26,6 +27,7 @@ public:
 
 private:
 	void DrawRace(const ASnowRiderPawn& Pawn);
+	void DrawWords(const HudLayout::Text& Text);
 	void DrawStats(const ASnowRiderPawn& Pawn);
 	void DrawMenu(const FDebugMenu& Menu);
 
@@ -35,6 +37,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<ASnowEffects> Effects;
+
+	/** Graffiti letters from Content/Fonts. Empty when the file is missing: the engine font is used. */
+	TSharedPtr<const FCompositeFont> MarkerFont;
 
 	HudLayout::State Race;
 	HudLayout::DrawList Shapes;

@@ -79,6 +79,7 @@ static std::array<float, 4> Cover(int Layer, double U, double V, const std::arra
 		const double Round = std::clamp(1 - 4 * ((U - 0.5) * (U - 0.5) + (V - 0.5) * (V - 0.5)), 0.0, 1.0);
 		A = Round * Round;
 		if (Layer == SnowFx::Glow) Gain = 2.0f;
+		else if (Layer == SnowFx::Shadow || Layer == SnowFx::Target) Behind = 1;
 		else { A *= 0.72 + 0.28 * std::sin(2 * Pi * 1.7 * U) * std::sin(2 * Pi * 1.7 * V); Gain = 1.15f; }
 	}
 	A *= C[3] * std::clamp(Behind / 0.3, 0.0, 1.0);
@@ -143,8 +144,8 @@ static void Scene(Image& I, const Lens& L, const SnowFx::System& Fx, const Rider
 				const SnowFx::Vertex& V = All[Q + J];
 				bOk = L.Project({V.X, V.Y, V.Z}, C[J], I);
 				float U0, V0;
-				SnowFx::System::Corner(static_cast<int>(J), U0, V0);
-				C[J].U = SnowFx::System::IsRibbon(Layer, static_cast<int>(Q / 4)) ? 0.5 : U0;
+				SnowFx::System::Corner(Layer, static_cast<int>(Q / 4), static_cast<int>(J), U0, V0);
+				C[J].U = U0;
 				C[J].V = V0;
 				C[J].C = {V.R, V.G, V.B, V.A};
 			}
@@ -172,7 +173,7 @@ static void Save(Image& I, const HudLayout::DrawList* Hud, const std::string& Pa
 		{
 			for (const HudLayout::Text& X : Hud->Texts)
 			{
-				std::fprintf(T, "%f %f %f %f %d %d %f %f %f %f %s\n", X.X, X.Y, X.Size, X.Scale, static_cast<int>(X.Side), static_cast<int>(X.Style), X.C.R, X.C.G, X.C.B, X.C.A, X.Words.c_str());
+				std::fprintf(T, "%f %f %f %f %d %d %f %f %f %f %f %f %f %s\n", X.X, X.Y, X.Size, X.Scale, static_cast<int>(X.Side), static_cast<int>(X.Style), X.C.R, X.C.G, X.C.B, X.C.A, X.Angle, X.Edge, X.EdgeColor.A, X.Words.c_str());
 			}
 			std::fclose(T);
 		}
@@ -254,9 +255,10 @@ int main(int Count, char** Args)
 		while (!G->R.bAir) { C.bCrouch = G->R.Pos.X < 293; G->Frame(C); }
 		while (G->R.bAir)
 		{
-			Controls A; A.SpinYaw = G->R.AirTime < 0.9 || bCrash; A.bGrab = G->R.AirTime < 1; A.SpinFlip = G->R.AirTime < 0.8;
+			Controls A; A.SpinYaw = G->R.AirTime < 0.9 || bCrash; A.bGrabRear = G->R.AirTime < 1.4; A.SpinFlip = G->R.AirTime < 0.8;
 			if (bCrash) A.SpinFlip = 1;
 			G->Frame(A);
+			if (!bCrash && std::abs(G->R.AirTime - 0.95) < 0.008) G->Shot(Out + "5a_air", 1600, 900, true);
 		}
 		Go(*G, bCrash ? 0.2 : 0.16, {});
 		G->Shot(Out + (bCrash ? "6_crash" : "5_landing"), 1600, 900, true);
@@ -272,7 +274,7 @@ int main(int Count, char** Args)
 		G->R.Pos = {320, 0, Slope::Height(320, 0)}; G->R.Vel = {45, 0, -19}; G->R.Time = 20; G->R.Boost = 0.8; G->R.Score = 12450;
 		if (bRush) { G->R.bRush = true; G->R.RushLeft = 8; G->R.Boost = 1; G->R.Combo = 4; G->R.ComboPoints = 3650; G->R.ComboLeft = 3.4; }
 		G->Hud.Update(G->R, 0, true);
-		G->Hud.Trick = {"720 SPIN + GRAB", "+650", "REPEAT  HALF POINTS", HudLayout::Ice, -0.3, 1.9};
+		G->Hud.Trick = {"Backside 720 Indy", "+650", "REPEAT  HALF POINTS", HudLayout::Sky, -0.3, 1.9, 5};
 		G->Hud.Landing = {"PERFECT LANDING", "", "AIR 2.4 s", HudLayout::Mint, -0.3, 1.9};
 		Controls C; C.bBoost = true;
 		Go(*G, 0.8, C); C.Steer = 0.6; C.SpinYaw = 1; Go(*G, 0.3, C);
@@ -283,6 +285,25 @@ int main(int Count, char** Args)
 		G->R.Pos = {2300, 0, Slope::Height(2300, 0)}; G->R.Vel = {45, 0, -19}; G->R.Time = 84; G->R.Score = 23650;
 		Go(*G, 4, Tuck); G->Shot(Out + "10_finish", 1600, 900, true);
 		G->Shot(Out + "11_finish_split", 800, 450, true);
+	}
+	for (const bool bLive : {true, false})
+	{
+		// A signature trick: live with the warning, then the large graffiti.
+		auto G = std::make_unique<Run>();
+		G->R.bRush = true; G->R.RushLeft = 9; G->R.Boost = 1; G->R.Time = 30;
+		G->R.Pos = {150, 0, Slope::Height(150, 0)}; G->R.Vel = {48, 0, -20};
+		Controls C; C.bCrouch = true; C.bBoost = true;
+		while (!G->R.bAir) { C.bCrouch = G->R.Pos.X < 293; G->Frame(C); }
+		while (G->R.bAir)
+		{
+			Controls A;
+			A.SpinYaw = G->R.AirTime < 0.9; A.SpinFlip = -1.0 * (G->R.AirTime < 0.5);
+			A.Lean = 1; A.bGrabBoth = G->Hud.GroundIn > 0.5;
+			G->Frame(A);
+			if (bLive && G->Hud.GroundIn < 0.7) break;
+		}
+		if (!bLive) Go(*G, 0.7, {});
+		G->Shot(Out + (bLive ? "12_signature_live" : "13_signature"), 1600, 900, true);
 	}
 	return 0;
 }

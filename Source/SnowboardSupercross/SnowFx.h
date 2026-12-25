@@ -26,16 +26,20 @@ enum Layer : int
 	Snow,    // Spray, bursts and trails.                  Material M_FxSnow.
 	Hot,     // Glow ribbons first, then sparks.           Material M_FxStreak with gain.
 	Glow,    // Soft light points in boost and Rush.       Material M_FxGlow.
+	Shadow,  // Soft shadow below a rider in the air.      Material M_FxShadow.
 	Flakes,  // Falling and blowing snow, own camera only. Material M_FxSnow.
 	Wind,    // Speed lines, own camera only.              Material M_FxStreak.
+	Target,  // Ring where the rider will land, own camera only. Material M_FxShadow.
 	LayerCount
 };
 constexpr int RibbonPoints = 26;
 constexpr int RibbonQuads = 2 * (RibbonPoints - 1);
 constexpr int FlakeCount = 240;
 constexpr int DriftCount = 60;
+constexpr int ShadowCells = 6;  // The shadow is a small grid, so that it follows the shape of the snow.
+constexpr int RingQuads = 40;
 /** Hard limits. When a layer is full, new particles are dropped. */
-constexpr std::array<int, LayerCount> Capacity = {900, RibbonQuads + 150, 90, FlakeCount + DriftCount, 36};
+constexpr std::array<int, LayerCount> Capacity = {900, RibbonQuads + 150, 90, ShadowCells * ShadowCells, FlakeCount + DriftCount, 36, RingQuads};
 
 struct Color { float R = 1, G = 1, B = 1; };
 struct Vertex { float X = 0, Y = 0, Z = 0, R = 0, G = 0, B = 0, A = 0; };
@@ -119,13 +123,37 @@ public:
 	double Carve() const { return CarveNow; }
 
 	/** Texture position of a quad corner. It never changes. */
-	static void Corner(int Index, float& U, float& V)
+	static void Corner(int LayerIndex, int Quad, int Index, float& U, float& V)
 	{
 		U = Index == 1 || Index == 2 ? 1.0f : 0.0f;
 		V = Index >= 2 ? 1.0f : 0.0f;
+		if (LayerIndex == Shadow)
+		{
+			U = (static_cast<float>(Quad % ShadowCells) + U) / ShadowCells;
+			V = (static_cast<float>(Quad / ShadowCells) + V) / ShadowCells;
+		}
+		// Ribbons and the ring do not become thin at the ends of each quad, so U stays in the middle.
+		else if (LayerIndex == Target || (LayerIndex == Hot && Quad < RibbonQuads)) U = 0.5f;
 	}
-	/** Ribbons do not become thin at the ends of each quad, so U stays in the middle. */
-	static bool IsRibbon(int LayerIndex, int Quad) { return LayerIndex == Hot && Quad < RibbonQuads; }
+
+	/** Where and when the rider touches the snow again, without more input. */
+	static bool FindLanding(const RiderSim::Rider& R, Vec& Place, double& Seconds)
+	{
+		constexpr double Dt = 0.05;
+		Vec P = R.Pos, V = R.Vel;
+		for (Seconds = Dt; Seconds < 8; Seconds += Dt)
+		{
+			V.Z -= (V.Z > 0 ? R.T.GravityUp : R.T.GravityDown) * Dt;
+			if (V.Size() > R.T.MaxSpeed) V = V.Unit() * R.T.MaxSpeed;
+			P = P + V * Dt;
+			const double Ground = RiderSim::Slope::Height(P.X, P.Y);
+			if (P.Z > Ground) continue;
+			Place = P - V * std::min(Dt, (Ground - P.Z) / std::max(5.0, -V.Z));
+			Place.Z = RiderSim::Slope::Height(Place.X, Place.Y);
+			return true;
+		}
+		return false;
+	}
 
 	void Step(const RiderSim::Rider& R, const View& Camera, double Dt)
 	{
@@ -142,9 +170,13 @@ public:
 			for (Pool* P : {&Spray, &Sparks, &Motes, &Drifts, &Lines}) P->Step(Dt);
 			StepFlakes(Dt);
 			StepRibbon(R, Dt);
+			const bool bShow = R.bAir && R.AirTime > 0.15;
+			MarkerAlpha += ((bShow ? 1.0 : 0.0) - MarkerAlpha) * std::min(1.0, (bShow ? 8.0 : 20.0) * Dt);
 		}
 		Remember(R);
 		Build();
+		BuildGround(R);
+		Clean();
 	}
 
 private:
@@ -178,7 +210,7 @@ private:
 		for (Pool* P : {&Spray, &Sparks, &Motes, &Drifts, &Lines}) P->Clear();
 		RibbonAge.fill(1e9);
 		RibbonStep = 0;
-		TurnRate = CarveNow = Heat = 0;
+		TurnRate = CarveNow = Heat = MarkerAlpha = 0;
 		Rate = 1;
 		for (Vec& F : Flake)
 		{
@@ -347,7 +379,7 @@ private:
 		}
 
 		// Speed lines around the direction of travel. The middle of the picture stays clear.
-		const double Rush = std::clamp((Speed * 3.6 - 135.0) / 110.0, 0.0, 1.0) + (R.bBoosting ? 0.25 : 0.0);
+		const double Rush = std::clamp((Speed * 3.6 - 135.0) / 110.0, 0.0, 1.0) + (R.bBoosting && Speed > 20 ? 0.25 : 0.0);
 		for (int I = Owed(LineRest, 60 * Rush, Dt); I > 0; --I)
 		{
 			const double Angle = Rand(0, 2 * RiderSim::Pi);
@@ -460,8 +492,11 @@ private:
 		}
 		for (int I = 0; I < Drifts.Num(); ++I) Quad(Flakes, Drifts[I], {});
 		for (int I = 0; I < Lines.Num(); ++I) Quad(Wind, Lines[I], {});
+	}
 
-		// Quads without a particle have no area. They stay near the rider, so that the bounds stay small.
+	/** Quads without a particle have no area. They stay near the rider, so that the bounds stay small. */
+	void Clean()
+	{
 		Vertex Empty;
 		Empty.X = static_cast<float>(LastPos.X);
 		Empty.Y = static_cast<float>(LastPos.Y);
@@ -470,6 +505,56 @@ private:
 		{
 			std::fill(Vertices[L].begin() + Used[L] * 4, Vertices[L].end(), Empty);
 		}
+	}
+
+	static Vec OnSnow(double X, double Y, double Lift) { return {X, Y, RiderSim::Slope::Height(X, Y) + Lift}; }
+
+	/** The shadow is directly below the rider. The ring is at the landing point and closes as the rider comes down. */
+	void BuildGround(const RiderSim::Rider& R)
+	{
+		if (MarkerAlpha < 0.02 || !R.bAir) return;
+		const double High = std::max(0.0, R.Pos.Z - RiderSim::Slope::Height(R.Pos.X, R.Pos.Y));
+		const double Half = 1.1 + 0.05 * std::min(20.0, High);
+		std::array<Vec, (ShadowCells + 1) * (ShadowCells + 1)> Grid;
+		for (int I = 0; I <= ShadowCells; ++I)
+		{
+			for (int J = 0; J <= ShadowCells; ++J)
+			{
+				Grid[static_cast<size_t>(I * (ShadowCells + 1) + J)] = OnSnow(R.Pos.X + Half * (2.0 * J / ShadowCells - 1), R.Pos.Y + Half * (2.0 * I / ShadowCells - 1), 0.10);
+			}
+		}
+		const double Dark = MarkerAlpha * (0.72 - 0.018 * std::min(20.0, High));
+		for (int I = 0; I < ShadowCells; ++I)
+		{
+			for (int J = 0; J < ShadowCells; ++J)
+			{
+				const size_t A = static_cast<size_t>(I * (ShadowCells + 1) + J), B = A + ShadowCells + 1;
+				PutQuad(Shadow, {Grid[A], Grid[A + 1], Grid[B + 1], Grid[B]}, {0.02f, 0.05f, 0.12f}, Dark);
+			}
+		}
+
+		Vec Place;
+		double Seconds = 0;
+		if (!FindLanding(R, Place, Seconds)) return;
+		const double Radius = 1.0 + 1.6 * std::min(2.5, Seconds);
+		const double Wide = 0.20 + 0.006 * (Place - Eye.Pos).Size();
+		const Color Tint = Seconds < 0.5 ? Color{1.0f, 0.20f, 0.02f} : Color{0.0f, 0.24f, 0.85f};
+		for (int I = 0; I < RingQuads; ++I)
+		{
+			const auto At = [&](int Step, double Size)
+			{
+				const double A = 2 * RiderSim::Pi * Step / RingQuads;
+				return OnSnow(Place.X + Size * std::cos(A), Place.Y + Size * std::sin(A), 0.14);
+			};
+			PutQuad(Target, {At(I, Radius - Wide), At(I + 1, Radius - Wide), At(I + 1, Radius + Wide), At(I, Radius + Wide)}, Tint, 0.85 * MarkerAlpha);
+		}
+	}
+
+	void PutQuad(Layer L, const std::array<Vec, 4>& Corners, const Color& Tint, double Alpha)
+	{
+		if (Used[L] >= Capacity[L]) return;
+		Vertex* Out = &Vertices[L][static_cast<size_t>(Used[L]++) * 4];
+		for (size_t I = 0; I < 4; ++I) Put(Out[I], Corners[I], Tint, Alpha);
 	}
 
 	static void Put(Vertex& Out, const Vec& P, const Color& C, double Alpha)
@@ -565,7 +650,7 @@ private:
 	std::array<int, LayerCount> Used{};
 	std::array<Vec, RibbonPoints> RibbonPos{}, RibbonSide{};
 	std::array<double, RibbonPoints> RibbonAge{}, RibbonHeat{};
-	double RibbonStep = 0, Heat = 0;
+	double RibbonStep = 0, Heat = 0, MarkerAlpha = 0;
 	Color RibbonTint{1.0f, 0.27f, 0.01f};
 
 	View Eye;

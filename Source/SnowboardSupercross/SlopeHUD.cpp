@@ -1,12 +1,15 @@
 #include "SlopeHUD.h"
 
 #include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
 #include "Rendering/SlateRenderer.h"
 #include "SnowEffects.h"
 #include "SnowRiderPawn.h"
@@ -44,6 +47,12 @@ void ASlopeHUD::BeginPlay()
 {
 	Super::BeginPlay();
 	Race.CountdownTime = Race.Countdown = FMath::Clamp(static_cast<double>(CountdownSeconds), 0.0, 10.0);
+
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Fonts/PermanentMarker-Regular.ttf"));
+	if (IFileManager::Get().FileExists(*File))
+	{
+		MarkerFont = MakeShared<FStandaloneCompositeFont>(FName(TEXT("Marker")), File, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+	}
 }
 
 void ASlopeHUD::Tick(float DeltaSeconds)
@@ -113,27 +122,57 @@ void ASlopeHUD::DrawRace(const ASnowRiderPawn& Pawn)
 		Canvas->DrawItem(Item);
 	}
 
-	if (!FSlateApplication::IsInitialized())
+	if (FSlateApplication::IsInitialized())
 	{
-		return;
+		for (const HudLayout::Text& Text : Shapes.Texts)
+		{
+			DrawWords(Text);
+		}
 	}
+}
+
+void ASlopeHUD::DrawWords(const HudLayout::Text& Text)
+{
+	// Slate font sizes are points: 72 for each 96 pixels. An animation changes Scale, not the size,
+	// because each new size makes new letters in the font memory.
+	const float Points = Text.Size * 0.75f;
+	const bool bMarker = Text.Style == HudLayout::Font::Marker;
+	const FSlateFontInfo Font = bMarker && MarkerFont.IsValid() ? FSlateFontInfo(MarkerFont, Points)
+		: FCoreStyle::GetDefaultFontStyle(SlopeHudData::FontName(Text.Style), Points);
+	const FString Words(UTF8_TO_TCHAR(Text.Words.c_str()));
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	for (const HudLayout::Text& Text : Shapes.Texts)
+	const auto Size = Measure->Measure(Words, Font);
+	const double Wide = static_cast<double>(Size.X) * Text.Scale;
+	const double High = static_cast<double>(Size.Y) * Text.Scale;
+	const double Shift = Text.Side == HudLayout::Align::Left ? 0.0 : Text.Side == HudLayout::Align::Center ? 0.5 : 1.0;
+	const FVector2D Place(Text.X - Wide * Shift, Text.Y - High * 0.5);
+
+	const bool bTurn = !FMath::IsNearlyZero(Text.Angle);
+	if (bTurn)
 	{
-		// Slate font sizes are points: 72 for each 96 pixels. An animation changes Scale, not the size,
-		// because each new size makes new letters in the font memory.
-		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(SlopeHudData::FontName(Text.Style), Text.Size * 0.75f);
-		const FString Words(UTF8_TO_TCHAR(Text.Words.c_str()));
-		const auto Size = Measure->Measure(Words, Font);
-		const double Wide = static_cast<double>(Size.X) * Text.Scale;
-		const double High = static_cast<double>(Size.Y) * Text.Scale;
-		const double Shift = Text.Side == HudLayout::Align::Left ? 0.0 : Text.Side == HudLayout::Align::Center ? 0.5 : 1.0;
-		FCanvasTextItem Item(FVector2D(Text.X - Wide * Shift, Text.Y - High * 0.5), FText::FromString(Words), Font, SlopeHudData::ToCanvasColor(Text.C));
-		Item.Scale = FVector2D(Text.Scale, Text.Scale);
-		Item.BlendMode = SE_BLEND_Translucent;
-		const double Drop = FMath::Max(1.0, Text.Size / 24.0);
-		Item.EnableShadow(FLinearColor(0.002f, 0.005f, 0.012f, 0.5f * Text.C.A), FVector2D(Drop, Drop));
+		// Turns around X, Y of the text. Canvas matrices multiply a row (x, y, z, 1) from the left.
+		const double Angle = FMath::DegreesToRadians(static_cast<double>(Text.Angle));
+		const double C = FMath::Cos(Angle), S = FMath::Sin(Angle), X = Text.X, Y = Text.Y;
+		Canvas->Canvas->PushRelativeTransform(FMatrix(FPlane(C, S, 0.0, 0.0), FPlane(-S, C, 0.0, 0.0), FPlane(0.0, 0.0, 1.0, 0.0),
+			FPlane(X - X * C + Y * S, Y - X * S - Y * C, 0.0, 1.0)));
+	}
+	FCanvasTextItem Item(Place, FText::FromString(Words), Font, SlopeHudData::ToCanvasColor(Text.EdgeColor));
+	Item.Scale = FVector2D(Text.Scale, Text.Scale);
+	Item.BlendMode = SE_BLEND_Translucent;
+	// Dark copies around the letters make the outline.
+	const int32 Copies = bMarker ? 12 : 4;
+	for (int32 Copy = 0; Copy < Copies; ++Copy)
+	{
+		const double Around = UE_DOUBLE_TWO_PI * (Copy + 0.5) / Copies;
+		Item.Position = Place + FVector2D(FMath::Cos(Around), FMath::Sin(Around)) * (Text.Edge * Text.Scale);
 		Canvas->DrawItem(Item);
+	}
+	Item.Position = Place;
+	Item.SetColor(SlopeHudData::ToCanvasColor(Text.C));
+	Canvas->DrawItem(Item);
+	if (bTurn)
+	{
+		Canvas->Canvas->PopTransform();
 	}
 }
 

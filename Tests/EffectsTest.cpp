@@ -41,7 +41,7 @@ static void CheckHud(const HudLayout::State& St, const Rider& R, double W, doubl
 {
 	HudLayout::DrawList List;
 	HudLayout::Build(List, St, R, W, H, {R.Pos.X + 40});
-	CHECK(List.Triangles.size() % 3 == 0 && List.Triangles.size() < 3 * 4000 && !List.Texts.empty());
+	CHECK(List.Triangles.size() % 3 == 0 && List.Triangles.size() < 3 * 8000 && !List.Texts.empty());
 	const double Edge = 2;
 	for (const HudLayout::Vertex& V : List.Triangles)
 	{
@@ -76,7 +76,11 @@ static void TestText()
 	using namespace HudLayout;
 	CHECK(Number(0) == "0" && Number(999) == "999" && Number(12450) == "12 450" && Number(-1234567) == "-1 234 567");
 	CHECK(HudLayout::Clock(0) == "0:00.00" && HudLayout::Clock(83.456) == "1:23.45");
-	CHECK(TrickName(540, 2, true) == "DOUBLE FLIP 540 + GRAB" && TrickName(180, 0, false) == "180 SPIN" && TrickName(0, 0, true) == "GRAB");
+	std::string Name;
+	CHECK(FindSignature("Backside 720 CORNICE BREAKER + Indy", Name) && Name == "CORNICE BREAKER" && !FindSignature("Indy", Name));
+	const auto Parts = SplitName("Switch Backside 1080 Double Frontflip Indy + Method", 22);
+	CHECK(Parts.first + " " + Parts.second == "Switch Backside 1080 Double Frontflip Indy + Method" && Parts.first.size() < 35 && Parts.second.size() < 35);
+	CHECK(SplitName("Boardslide", 22).second.empty());
 	CHECK(std::abs(Pop(0)) < 1e-9 && std::abs(Pop(1) - 1) < 1e-9 && EaseOut(2) == 1);
 	CHECK(ScaleFor(1600, 900) == 1 && ScaleFor(1600, 450) < 0.75 && ScaleFor(400, 200) == 0.5);
 }
@@ -109,7 +113,7 @@ static void TestRun(int Course)
 	Rider R;
 	SnowFx::System Fx;
 	HudLayout::State St;
-	int Spray = 0, Sparks = 0, Glow = 0, Lines = 0, Landings = 0, Shown = 0, MostSnow = 0;
+	int Spray = 0, Sparks = 0, Glow = 0, Lines = 0, Landings = 0, Counted = 0, Shown = 0, MostSnow = 0;
 	double Seconds = 0;
 	int Frames = 0;
 	for (; !R.bFinished && R.Time < 200; ++Frames)
@@ -120,7 +124,9 @@ static void TestRun(int Course)
 		C.bBoost = std::fmod(R.Time, 5) < 2;
 		C.bTuck = std::fmod(R.Time, 7) < 2;
 		C.SpinYaw = R.bAir && R.AirTime < 0.8;
-		C.bGrab = R.bAir;
+		C.bGrabFront = R.bAir && St.GroundIn > 0.4;
+		C.bGrabRear = C.bGrabFront && R.bRush;
+		C.Lean = C.bGrabRear ? 1 : 0;
 		for (const Slope::Ramp& Ramp : Slope::Active().Ramps) C.bCrouch |= !R.bAir && R.Pos.X > Ramp.X - 20 && R.Pos.X < Ramp.Lip() - 1.5;
 		const double Age = St.Landing.Age;
 		R.Step(C, 1 / 120.0);
@@ -134,7 +140,10 @@ static void TestRun(int Course)
 		if (R.Rail >= 0) Sparks = std::max(Sparks, Fx.Live(SnowFx::Hot) - SnowFx::RibbonQuads);
 		else CHECK(R.Rail >= 0 || Fx.Live(SnowFx::Hot) >= SnowFx::RibbonQuads);
 		if (R.bBoosting) Glow = std::max(Glow, Fx.Live(SnowFx::Glow));
-		if (R.SpeedKmh() < 100 && !R.bBoosting && Frames < 100) CHECK(Fx.Live(SnowFx::Wind) == 0);
+		if (R.SpeedKmh() < 70 && Frames < 100) CHECK(Fx.Live(SnowFx::Wind) == 0);
+		if (R.bAir && R.AirTime > 0.6) CHECK(Fx.Live(SnowFx::Shadow) == SnowFx::ShadowCells * SnowFx::ShadowCells);
+		if (!R.bAir) CHECK(Fx.Live(SnowFx::Shadow) == 0 && Fx.Live(SnowFx::Target) == 0);
+		if (R.TrickCount > Counted) { Counted = R.TrickCount; CHECK(St.Trick.Title == R.LastTrick && St.Trick.Age == 0); }
 		Lines = std::max(Lines, Fx.Live(SnowFx::Wind));
 		if (St.Landing.Age < Age) ++Landings;
 		if (St.Trick.IsOn()) ++Shown;
@@ -187,9 +196,48 @@ static void TestEvents()
 		HudLayout::State S;
 		Rider A; A.Time = 1; A.bAir = true; A.Yaw = Yaw;
 		S.Update(A, 0.01, false);
-		A.bAir = false; A.LastAirTime = 2; A.Combo = 1; A.ComboPoints = A.LastPoints = 100; A.LastSpin = 180;
+		A.bAir = false; A.LastAirTime = 2; A.Combo = 1; A.ComboPoints = A.LastPoints = 100; A.LastTrick = "Backside 180"; ++A.TrickCount;
 		S.Update(A, 0.01, false);
-		CHECK(S.Landing.Title == Words && S.Trick.Title == "180 SPIN" && S.Trick.Points == "+100");
+		CHECK(S.Landing.Title == Words && S.Trick.Title == "Backside 180" && S.Trick.Points == "+100");
+	}
+
+	// Sparks on a rail.
+	{
+		const Slope::RailLine L = Slope::GetRail(Slope::Active().Rails[0]);
+		Rider A; A.Time = 1; A.Pos = L.A; A.Vel = (L.B - L.A).Unit() * 35; A.Rail = 0;
+		SnowFx::System Rail;
+		for (int I = 0; I < 40; ++I) { A.Step({}, 1 / 60.0); Rail.Step(A, Behind(A), 1 / 60.0); }
+		CHECK(A.Rail >= 0 && Rail.Live(SnowFx::Hot) > SnowFx::RibbonQuads + 20 && Rail.Live(SnowFx::Snow) == 0);
+	}
+
+	// The ring is where the rider really lands.
+	Rider J;
+	J.Pos = {330, 0, Slope::Height(330, 0) + 12};
+	J.Vel = {40, 2, 6};
+	J.bAir = true;
+	Vec Place;
+	double Seconds = 0, Real = 0;
+	CHECK(SnowFx::System::FindLanding(J, Place, Seconds));
+	while (J.bAir && Real < 9) { J.Step({}, 1 / 120.0); Real += 1 / 120.0; }
+	CHECK((J.Pos - Place).Size() < 2.5 && std::abs(Real - Seconds) < 0.1);
+
+	// The warning for a signature trick, and its large popup.
+	{
+		HudLayout::State S;
+		Rider A; A.Time = 1; A.bAir = true; A.AirTime = 1; A.bRush = true; A.RushLeft = 5; A.GrabNow = Grab::Whiteout; A.Tweak = 1;
+		A.Pos = {330, 0, Slope::Height(330, 0) + 4}; A.Vel = {40, 0, -25};
+		S.Update(A, 0.01, false);
+		S.Countdown = 0;
+		HudLayout::DrawList List;
+		HudLayout::Build(List, S, A, 1600, 900, {});
+		const auto Has = [&List](const std::string& W) { return std::any_of(List.Texts.begin(), List.Texts.end(), [&W](const HudLayout::Text& T) { return T.Words == W; }); };
+		CHECK(S.GroundIn < 0.9 && Has("WHITEOUT") && Has("LET GO NOW!"));
+		A.LastTrick = "Backside 360 WHITEOUT"; A.LastPoints = 3000; ++A.TrickCount; A.Combo = 1; A.ComboPoints = 3000; A.bAir = false; A.GrabNow = Grab::None;
+		S.Update(A, 0.01, false);
+		S.Trick.Age = 0.5;
+		HudLayout::Build(List, S, A, 1600, 900, {});
+		CHECK(S.Trick.bBig && Has("WHITEOUT") && Has("Backside 360") && Has("+3 000"));
+		for (const HudLayout::Text& T : List.Texts) CHECK(T.Edge > 0 && T.EdgeColor.A > 0); // Readable over trees and snow.
 	}
 
 	// The limit holds when far too many particles are asked for.

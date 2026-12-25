@@ -22,8 +22,10 @@ namespace SnowEffectsData
 		{TEXT("/Game/Generated/M_FxSnow.M_FxSnow"), 0.0f},
 		{TEXT("/Game/Generated/M_FxStreak.M_FxStreak"), 2.0f},
 		{TEXT("/Game/Generated/M_FxGlow.M_FxGlow"), 0.0f},
+		{TEXT("/Game/Generated/M_FxShadow.M_FxShadow"), 0.0f},
 		{TEXT("/Game/Generated/M_FxSnow.M_FxSnow"), 0.0f},
 		{TEXT("/Game/Generated/M_FxStreak.M_FxStreak"), 0.0f},
+		{TEXT("/Game/Generated/M_FxShadow.M_FxShadow"), 0.0f},
 	};
 	static_assert(UE_ARRAY_COUNT(LayerLooks) == SnowFx::LayerCount, "Each layer needs a material");
 
@@ -120,8 +122,8 @@ void ASnowEffects::MakeLayers()
 			for (int32 Corner = 0; Corner < 4; ++Corner)
 			{
 				float U = 0.0f, V = 0.0f;
-				SnowFx::System::Corner(Corner, U, V);
-				Coordinates.Add(FVector2D(SnowFx::System::IsRibbon(Index, Quad) ? 0.5f : U, V));
+				SnowFx::System::Corner(Index, Quad, Corner, U, V);
+				Coordinates.Add(FVector2D(U, V));
 			}
 			const int32 A = Quad * 4;
 			Triangles.Append({A, A + 1, A + 2, A, A + 2, A + 3});
