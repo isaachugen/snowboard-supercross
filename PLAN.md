@@ -144,6 +144,22 @@ courses, characters, art or audio. These notes come from memory: confirm them on
 | Rails | Strong help to lock on |
 | Flow | Few full stops; quick recovery |
 
+### Facts found about the PS3 game (written sources)
+
+- Standard layout: left stick steers and spins; right stick jumps and does grabs; boost is on the right trigger.
+- Shoulder-button grabs are also available. One preview preferred Cross to jump.
+- Boost works on the ground only. Boost on the ground is almost always faster than time in the air.
+- Two-button grabs give about 1.5 times the points and boost, but take longer.
+- Pre-wind: hold the direction opposite to the spin or flip before the jump.
+- A review reports an almost constant 60 fps.
+
+Result for our game: offer two layouts, **Modern** (right stick and R2) and **Classic**
+(Cross, Square and shoulder buttons). Each player selects one. Boost works on the ground only.
+
+Sources: https://kb.speeddemosarchive.com/SSX_(2012),
+https://www.trueachievements.com/game/SSX/walkthrough/2,
+https://www.gamesradar.com/uk/ssx-review
+
 **Measure on the PS3 first.** Record the screen with a phone at 60 fps or more, then count frames:
 1. Time from a stop to full speed, without and with boost.
 2. Time in the air from one medium jump and one large jump.
