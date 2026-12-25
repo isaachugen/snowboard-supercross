@@ -59,7 +59,40 @@ int main()
 		R.Vel = Vec{36, 0, -36 * Slope::Grade};
 		while (R.Pos.X < 255) R.Step({}, 1 / 120.0);
 		std::printf("cruise %.0f km/h\n", R.SpeedKmh());
-		CHECK(R.SpeedKmh() > 130 && R.SpeedKmh() < 150);
+		CHECK(R.SpeedKmh() > 145 && R.SpeedKmh() < 162);
+
+		Rider K; // Tuck is clearly faster, turns more slowly and does not jump.
+		K.Vel = Vec{36, 0, -36 * Slope::Grade};
+		Controls C;
+		C.bTuck = true;
+		while (K.Pos.X < 255) { K.Step(C, 1 / 120.0); CHECK(!K.bAir); }
+		std::printf("tuck %.0f km/h\n", K.SpeedKmh());
+		CHECK(K.SpeedKmh() > R.SpeedKmh() + 15);
+	}
+	{
+		// The landing assist never turns against the spin, for every release time and both directions.
+		for (const double Dir : {1.0, -1.0})
+		for (const bool bFlip : {false, true})
+		for (int Release = 2; Release < 180; ++Release)
+		{
+			Rider R;
+			R.Pos = Vec{200, 0, Slope::Height(200, 0) + 400}; // High, so that the assist can finish.
+			R.bAir = true;
+			R.Vel = Vec{36, 0, 0};
+			double Last = 0;
+			for (int I = 0; I < Release + 240; ++I)
+			{
+				Controls C;
+				if (I < Release) (bFlip ? C.SpinFlip : C.SpinYaw) = Dir;
+				R.Step(C, 1 / 120.0);
+				const double Now = Dir * (bFlip ? R.Flip : R.Yaw);
+				CHECK(Now >= Last - 1e-9);
+				Last = Now;
+			}
+			const double Period = bFlip ? 360 : 180;
+			const double Past = Last - std::floor(Last / Period + 1e-6) * Period;
+			CHECK(R.bAir && Past <= (bFlip ? R.T.HoldFlip : R.T.HoldYaw) + 0.1);
+		}
 	}
 	const Result Plain = Run([](const Rider&) { return Controls{}; });
 	Print("no input", Plain);
@@ -83,7 +116,7 @@ int main()
 	Print("tricks+boost", Trick);
 	CHECK(Trick.R.Crashes == 0 && Trick.R.Score > 0);
 	CHECK(Trick.R.Time < Jump.R.Time);
-	CHECK(Trick.MaxKmh <= 231);
+	CHECK(Trick.MaxKmh <= Trick.R.T.MaxSpeed * 3.6 + 1);
 
 	const Result Bad = Run([](const Rider& R) {
 		Controls C = Jumper(R);
@@ -92,6 +125,7 @@ int main()
 	});
 	Print("never stop", Bad);
 	CHECK(Bad.R.Crashes > 0 && Bad.R.bFinished);
+	CHECK(Bad.R.Score < Trick.R.Score);
 
 	{
 		// Pre-hold: the same jump, with the spin held before or only after take-off.

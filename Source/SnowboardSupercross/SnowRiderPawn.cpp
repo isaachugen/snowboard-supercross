@@ -94,6 +94,7 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 		Controls.SpinFlip = Input.Spin.Y;
 	}
 	Controls.bCrouch = Input.bCrouch;
+	Controls.bTuck = Input.Steer.Y > 0.5;
 	Controls.bBoost = Input.bBoost;
 	Controls.bGrab = Input.bL1 || Input.bR1 || Input.bL2 || (Layout == ERiderLayout::Classic && Input.bR2);
 
@@ -105,7 +106,7 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 		TimeLeft -= StepTime;
 	}
 
-	const double Height = Input.bCrouch && !Rider.bAir ? 0.9 : 1.5;
+	const double Height = Rider.bAir ? 1.5 : Rider.bTucked ? 0.75 : Input.bCrouch ? 0.9 : 1.5;
 	Body->SetRelativeScale3D(FVector(0.35, 0.5, Height));
 	Body->SetRelativeLocation(FVector(0.0, 0.0, 10.0 + 50.0 * Height));
 	// The body twists away from the spin while it charges.
@@ -119,12 +120,12 @@ void ASnowRiderPawn::UpdateView(float DeltaSeconds, bool bSnap)
 	const FVector Forward = ToUnreal(Rider.Forward()).GetSafeNormal();
 	const FVector Up = Rider.bAir ? FVector::UpVector : ToUnreal(Normal).GetSafeNormal();
 	FQuat Rotation = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
-	if (Rider.bAir)
+	if (Rider.CrashLeft <= 0.0)
 	{
 		// FRotator pitch is nose up, so a front flip is negative.
 		Rotation = Rotation * FRotator(0.0, Rider.Yaw, 0.0).Quaternion() * FRotator(-Rider.Flip, 0.0, 0.0).Quaternion();
 	}
-	else if (Rider.CrashLeft > 0.0)
+	else if (!Rider.bAir)
 	{
 		Rotation = Rotation * FRotator(0.0, 0.0, 90.0).Quaternion();
 	}
@@ -141,6 +142,6 @@ void ASnowRiderPawn::UpdateView(float DeltaSeconds, bool bSnap)
 	Camera->SetWorldLocationAndRotation(Eye, (Target - Eye).Rotation());
 
 	// A wider view at high speed increases the sense of speed.
-	const float WantedFov = static_cast<float>(FMath::GetMappedRangeValueClamped(FVector2D(60.0, 220.0), FVector2D(85.0, 108.0), Rider.SpeedKmh()));
-	Camera->SetFieldOfView(bSnap ? WantedFov : FMath::FInterpTo(Camera->FieldOfView, WantedFov, DeltaSeconds, 3.0f));
+	const float WantedFov = static_cast<float>(FMath::GetMappedRangeValueClamped(FVector2D(60.0, 250.0), FVector2D(85.0, 110.0), Rider.SpeedKmh()) + 14.0 * Rider.Kick);
+	Camera->SetFieldOfView(bSnap ? WantedFov : FMath::FInterpTo(Camera->FieldOfView, WantedFov, DeltaSeconds, Rider.Kick > 0.3 ? 12.0f : 3.0f));
 }

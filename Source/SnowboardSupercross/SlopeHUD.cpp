@@ -20,7 +20,7 @@ void ASlopeHUD::DrawHUD()
 		DrawText(Text, Color, 30.0f, Y, GEngine->GetMediumFont(), 1.6f);
 		Y += 28.0f;
 	};
-	Line(FString::Printf(TEXT("%.0f km/h"), R.SpeedKmh()));
+	Line(FString::Printf(TEXT("%.0f km/h%s"), R.SpeedKmh(), R.bTucked && !R.bAir ? TEXT("   TUCK") : TEXT("")));
 	Line(FString::Printf(TEXT("Time %.2f    %.0f m to finish"), R.Time, FMath::Max(0.0, RiderSim::Slope::Finish - R.Pos.X)));
 	Line(FString::Printf(TEXT("Score %d"), R.Score));
 	if (R.LastPoints > 0)
@@ -30,7 +30,7 @@ void ASlopeHUD::DrawHUD()
 	}
 	if (R.CrashLeft > 0.0)
 	{
-		Line(TEXT("CRASH"), FLinearColor::Red);
+		Line(FString::Printf(TEXT("CRASH  -%d"), R.T.CrashPenalty), FLinearColor::Red);
 	}
 	if (R.bFinished)
 	{

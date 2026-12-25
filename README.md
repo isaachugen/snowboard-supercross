@@ -3,7 +3,7 @@
 An original arcade snowboard racer for macOS. See `PLAN.md` for the full plan.
 
 **Status:** the movement math is tested without Unreal (`Tests/run.sh`). The
-controller test compiles and runs on a Mac. The snow code is not confirmed on a Mac yet.
+controller test compiles and runs on a Mac. The snow run also works on a Mac (commit 136161e).
 
 ## Start
 
@@ -22,6 +22,7 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 |---|---|---|---|
 | Steer | A, D | Left stick or D-pad | Left stick or D-pad |
 | Crouch, then jump | Hold, then release Space | Cross | Cross |
+| Tuck for speed (turns are slower, no jump) | W | Left stick or D-pad up | Left stick or D-pad up |
 | Spin and flip in the air | Arrow keys | Right stick | Left stick or D-pad |
 | Grab in the air | Q or E | L1, L2, R1 | L1, L2, R1, R2 |
 | Boost on the snow | Left Shift | R2 | Square |

@@ -168,6 +168,15 @@ Hold a spin, flip or grab before take-off to charge it. At take-off the rotation
 up to 1.7 times the normal speed, then the extra speed fades. It works for jumps and for edges.
 Values: `WindTime`, `WindBoost` and `WindFade` in `RiderSim.h`.
 
+### Changes from the first play test
+
+The player's opinion has priority over the measured values below.
+- Cruise speed is now near 150 km/h. A tuck (hold forward) gives about 25 km/h more, but turns are slower.
+- A charged jump also adds forward speed, most at a ramp lip, with a short camera effect.
+- The landing assist only continues in the direction of the spin. Up to 40 degrees past a safe spin angle
+  (45 for a flip) it stops. Past that, it finishes at the next safe angle.
+- A crash costs 1000 points, and the trick before the crash still counts as a repeat.
+
 ### Timing measured from video
 
 The PS3 is broken, so these values come from one official New Zealand gameplay clip

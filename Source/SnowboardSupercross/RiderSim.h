@@ -30,16 +30,20 @@ struct Tuning
 	double GravityUp = 29.0;
 	double GravityDown = 21.0;
 	double Friction = 0.05;
-	double Drag = 0.0047;          // Sets the cruise speed, near 140 km/h.
-	double CrouchDrag = 0.0042;
+	double Drag = 0.0040;          // Sets the cruise speed, near 153 km/h.
+	double CrouchDrag = 0.0036;
+	double TuckDrag = 0.0027;      // Sets the tuck speed, near 185 km/h.
+	double TuckTurn = 0.55;        // Part of the normal turn rate that stays in a tuck.
 	double BoostAccel = 5.5;
-	double MaxSpeed = 230.0 / 3.6;
+	double MaxSpeed = 290.0 / 3.6;
 	double Grip = 6.0;             // How fast sideways slip stops.
 	double TurnSlow = 110.0;       // Degrees per second at low speed.
 	double TurnFast = 55.0;        // Degrees per second at cruise speed.
 	double JumpMin = 4.0;
 	double JumpMax = 11.0;
 	double JumpChargeTime = 0.6;
+	double LaunchFlat = 2.0;       // Forward speed added by a full jump on the open slope, m/s.
+	double LaunchLip = 6.0;        // The same at a ramp lip.
 	double SpinRate = 650.0;
 	double SpinResponse = 9.0;     // How fast a spin starts and stops.
 	double WindTime = 0.5;         // Seconds of pre-hold on the snow for a full spin charge.
@@ -47,7 +51,11 @@ struct Tuning
 	double WindBoost = 1.7;        // Spin speed at take-off with a full charge. 1 = normal speed.
 	double WindFade = 1.6;         // How fast the extra speed fades in the air while the player holds the spin.
 	double GrabWind = 0.25;        // Grab time given at take-off for a full grab charge.
-	double LandAssist = 7.0;       // Turns the board to a safe angle when there is no spin input.
+	double LandAssist = 7.0;       // Finishes a rotation when there is no spin input. Never turns back.
+	double AssistSpeed = 420.0;    // Highest assist speed, degrees per second.
+	double HoldYaw = 40.0;         // This far past a safe angle, the assist stops. It does not add a half turn.
+	double HoldFlip = 45.0;
+	int CrashPenalty = 1000;
 	double CrashYaw = 60.0;
 	double CrashFlip = 75.0;
 	double CrashTime = 1.2;
@@ -104,6 +112,7 @@ struct Controls
 	double SpinYaw = 0;   // -1 left, 1 right
 	double SpinFlip = 0;  // 1 front flip, -1 back flip
 	bool bCrouch = false; // Release to jump.
+	bool bTuck = false;   // Less drag, slower turns. Does not jump.
 	bool bBoost = false;
 	bool bGrab = false;
 };
@@ -117,6 +126,9 @@ struct Rider
 	bool bAir = false;
 	double Yaw = 0, Flip = 0; // Rotation since take-off.
 	double YawRate = 0, FlipRate = 0;
+	double YawDir = 0, FlipDir = 0; // Last spin direction: -1, 0 or 1.
+	double Kick = 0;          // Take-off strength for camera effects. Fades from 1 to 0.
+	bool bTucked = false;
 	double AirTime = 0, LastAirTime = 0, GrabTime = 0;
 	double Charge = 0;
 	double WindYaw = 0, WindFlip = 0, WindGrab = 0; // Pre-hold charge: -1 to 1, grab 0 to 1.
@@ -137,6 +149,7 @@ struct Rider
 		if (!bFinished) Time += Dt;
 		const Controls C = CrashLeft > 0 ? Controls{} : In;
 		CrashLeft = std::max(0.0, CrashLeft - Dt);
+		Kick *= std::exp(-2.5 * Dt);
 		if (bAir) StepAir(C, Dt); else StepGround(C, Dt);
 		Pos.Y = std::clamp(Pos.Y, -Slope::HalfWidth, Slope::HalfWidth);
 		if (Pos.X >= Slope::Finish) bFinished = true;
@@ -170,16 +183,63 @@ private:
 		return Rate + (Target - Rate) * (1.0 - std::exp(-(bExtra ? T.WindFade : T.SpinResponse) * Dt));
 	}
 
+	/**
+	 * Rotates one axis for one step. With no input, a rotation only continues in its own
+	 * direction: it stops just past a safe angle, or finishes at the next safe angle.
+	 */
+	void Rotate(double& Angle, double& Rate, double& Dir, double Held, double Period, double Hold, double Dt) const
+	{
+		if (Held != 0)
+		{
+			Rate = SpinTo(Rate, Held, Dt);
+			if (Rate != 0) Dir = Rate > 0 ? 1 : -1;
+			Angle += Rate * Dt;
+			return;
+		}
+		if (Dir == 0) return;
+		const double A = Angle * Dir;
+		double R = std::max(0.0, Rate * Dir);
+		const double End = A + R / T.SpinResponse; // Where the rotation stops without help.
+		const double Safe = std::floor(End / Period + 1e-9) * Period;
+		const double Blend = 1.0 - std::exp(-T.SpinResponse * Dt);
+		if (End - Safe <= Hold)
+		{
+			R -= R * Blend;
+			Angle += Dir * R * Dt;
+		}
+		else
+		{
+			const double Next = Safe + Period;
+			const double Want = std::clamp((Next - A) * T.LandAssist, 60.0, T.AssistSpeed);
+			R += (Want - R) * Blend;
+			if (A + R * Dt >= Next)
+			{
+				Angle = Dir * Next;
+				R = 0;
+			}
+			else
+			{
+				Angle += Dir * R * Dt;
+			}
+		}
+		Rate = Dir * R;
+	}
+
 	void StepGround(const Controls& C, double Dt)
 	{
 		const double Speed = Vel.Size();
 		const double Fast = std::min(Speed / 39.0, 1.0);
-		Heading = std::clamp(Heading + C.Steer * (T.TurnSlow + (T.TurnFast - T.TurnSlow) * Fast) * Dt, -85.0, 85.0);
+		bTucked = C.bTuck;
+		const double Turn = C.bTuck ? T.TuckTurn : 1.0;
+		// Any small angle that is left after a landing settles on the snow.
+		Yaw *= std::exp(-12.0 * Dt);
+		Flip *= std::exp(-12.0 * Dt);
+		Heading = std::clamp(Heading + C.Steer * Turn * (T.TurnSlow + (T.TurnFast - T.TurnSlow) * Fast) * Dt, -85.0, 85.0);
 
 		const Vec N = Slope::Normal(Pos.X, Pos.Y);
 		const Vec G{0, 0, -T.GroundGravity};
 		Vec A = G - N * G.Dot(N);
-		A = A - Vel.Unit() * (T.Friction * T.GroundGravity * N.Z + (C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
+		A = A - Vel.Unit() * (T.Friction * T.GroundGravity * N.Z + (C.bTuck ? T.TuckDrag : C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
 
 		const Vec F = Forward();
 		bBoosting = C.bBoost && Boost > 0;
@@ -205,7 +265,14 @@ private:
 		}
 		else if (Charge > 0)
 		{
+			// A lip is where the snow is much less steep than the course.
+			const double Rise = -(N.X * F.X + N.Y * F.Y) / N.Z / std::max(0.2, std::hypot(F.X, F.Y));
+			const double Lip = std::clamp((Rise + Slope::Grade) / 0.6, 0.0, 1.0);
+			const double Flat = std::max(1e-6, std::hypot(Vel.X, Vel.Y));
+			const double Launch = (T.LaunchFlat + (T.LaunchLip - T.LaunchFlat) * Lip) * Charge;
+			Vel = Vel + Vec{Vel.X / Flat, Vel.Y / Flat, 0} * Launch;
 			Vel.Z += T.JumpMin + (T.JumpMax - T.JumpMin) * Charge;
+			Kick = Charge * (0.4 + 0.6 * Lip);
 			TakeOff();
 		}
 
@@ -231,6 +298,8 @@ private:
 		// The charge works for a jump and for riding off an edge.
 		YawRate = WindYaw * T.SpinRate * T.WindBoost;
 		FlipRate = WindFlip * T.SpinRate * T.WindBoost;
+		YawDir = YawRate > 0 ? 1 : YawRate < 0 ? -1 : 0;
+		FlipDir = FlipRate > 0 ? 1 : FlipRate < 0 ? -1 : 0;
 		GrabTime = WindGrab * T.GrabWind;
 	}
 
@@ -243,13 +312,8 @@ private:
 
 		// Keep the charge through small bumps, so that it is still there at the ramp.
 		if (AirTime > 0.3) WindYaw = WindFlip = WindGrab = 0;
-		YawRate = SpinTo(YawRate, C.SpinYaw, Dt);
-		FlipRate = SpinTo(FlipRate, C.SpinFlip, Dt);
-		Yaw += YawRate * Dt;
-		Flip += FlipRate * Dt;
-		const double Assist = 1.0 - std::exp(-T.LandAssist * Dt);
-		if (C.SpinYaw == 0 && std::abs(YawRate) < 120) Yaw -= Off(Yaw, 180) * Assist;
-		if (C.SpinFlip == 0 && std::abs(FlipRate) < 120) Flip -= Off(Flip, 360) * Assist;
+		Rotate(Yaw, YawRate, YawDir, C.SpinYaw, 180, T.HoldYaw, Dt);
+		Rotate(Flip, FlipRate, FlipDir, C.SpinFlip, 360, T.HoldFlip, Dt);
 		if (C.bGrab) GrabTime += Dt;
 
 		const double Ground = Slope::Height(Pos.X, Pos.Y);
@@ -275,14 +339,18 @@ private:
 			CrashLeft = T.CrashTime;
 			Vel = Vel * 0.35;
 			Boost *= 0.5;
-			LastSpin = LastFlips = LastPoints = 0;
-			bLastGrab = bLastRepeat = false;
+			// The last trick stays in memory, so that a crash does not make a repeat worth full points.
+			LastPoints = 0;
+			if (!bFinished) Score = std::max(0, Score - T.CrashPenalty);
+			Yaw = Flip = 0;
 			return;
 		}
 
 		const int Spin = static_cast<int>(std::lround(std::abs(Yaw) / 180.0)) * 180;
 		const int Flips = static_cast<int>(std::lround(std::abs(Flip) / 360.0));
 		const bool bGrabbed = GrabTime > 0.25;
+		Yaw = Off(Yaw, 180);
+		Flip = Off(Flip, 360);
 		int Points = Spin / 180 * 100 + Flips * 400 + (bGrabbed ? static_cast<int>(GrabTime * 300) : 0);
 		if (Points == 0 || bFinished) return;
 		bLastRepeat = Spin == LastSpin && Flips == LastFlips && bGrabbed == bLastGrab;
