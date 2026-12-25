@@ -170,20 +170,22 @@ Only the timing is used. The clip is not in this repository, and no content from
 
 | Quantity | Measured | Start value for our game |
 |---|---|---|
-| Ground speed before a jump | 135 to 180 km/h | Cruise 150 km/h |
+| Ground speed before a jump | 135 to 180 km/h; steady riding at 130 to 150 km/h | Cruise 140 km/h |
 | Highest speed seen | 216 km/h, near the end of a long drop | Limit 230 km/h |
-| Lowest speed, at the top of a jump | 53 and 73 km/h | Result of the physics |
-| Time in the air, two large jumps | About 3.7 s and 5 s | 3 to 5 s on large jumps |
-| Effective gravity | 19 to 28 m/s2, by jump and direction | 23 m/s2 |
+| Lowest speed, at the top of a jump | 53 to 79 km/h | Result of the physics |
+| Time in the air, five large jumps | About 3.3 to 5 s | 3 to 5 s on large jumps |
+| Effective gravity, going up | 26 to 39 m/s2 | 29 m/s2 |
+| Effective gravity, coming down | 19 to 23 m/s2 | 21 m/s2 |
 | Spin rate | About 560 and 750 degrees/s | 650 degrees/s |
 
 Conclusions:
 - Gravity is more than twice the real value. Jumps are large because the ramps send
   the rider up steeply at high speed, not because gravity is low.
-- Gravity can be stronger going up than coming down. Keep two separate values.
+- In all five jumps, gravity is stronger going up than coming down: a fast rise, then a long fall with
+  time for tricks. Use two separate values. Air drag can cause part of this effect.
 - Course ramps must be steep. Movement values alone will not give this feel.
 
-Limits: two jumps from one edited promotional clip. Air times are estimated from when
+Limits: five jumps from one edited promotional clip. Air times are estimated from when
 the distance display stops. Speeds are read by eye. Not measured: acceleration, boost, turn rate,
 flip rate and crash recovery. Tune those by play.
 
