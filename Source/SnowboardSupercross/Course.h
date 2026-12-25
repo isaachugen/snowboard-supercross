@@ -63,7 +63,7 @@ namespace Slope
 			Course& Test = List[0];
 			Test.Name = "Test Slope";
 			Test.Ramps = {{260, 0}, {610, -20}, {960, 18}, {1310, 0}, {1660, 24}, {2010, 0}};
-			Test.Rails = {{400, 12, 460, 12}, {760, 4, 820, -4}, {1500, -10, 1570, -10}};
+			Test.Rails = {{400, 12, 460, 12}, {760, 16, 820, 12}, {1500, -10, 1570, -10}};
 
 			// A fast forest valley. A ridge divides it two times: the left side has rails, the right side has jumps.
 			Course& Larch = List[1];
