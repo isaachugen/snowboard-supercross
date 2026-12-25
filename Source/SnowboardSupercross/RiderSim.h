@@ -32,7 +32,8 @@ struct Tuning
 	double Friction = 0.05;
 	double Drag = 0.0040;          // Sets the cruise speed, near 153 km/h.
 	double CrouchDrag = 0.0036;
-	double TuckDrag = 0.0027;      // Sets the tuck speed, near 185 km/h.
+	double TuckDrag = 0.0027;
+	double TuckAccel = 3.5;        // Extra push in a tuck, m/s2.
 	double TuckTurn = 0.55;        // Part of the normal turn rate that stays in a tuck.
 	double BoostAccel = 5.5;
 	double MaxSpeed = 290.0 / 3.6;
@@ -81,21 +82,45 @@ namespace Slope
 		return {260.0 + 350.0 * I, Side[I]};
 	}
 
+	constexpr double DropLength = 1.0; // The ice face below a lip.
+
+	/** The course without ramps. */
+	inline double BaseHeight(double X, double Y)
+	{
+		const double Edge = std::max(0.0, std::abs(Y) - 45.0);
+		return -Grade * X + 0.012 * Edge * Edge;
+	}
+
+	/** Part of the full ramp height across the ramp, 0 to 1. */
+	inline double RampAcross(const Ramp& R, double Y)
+	{
+		return std::clamp(1.0 - (std::abs(Y - R.Y) - RampHalfWidth) / 8.0, 0.0, 1.0);
+	}
+
 	inline double Height(double X, double Y)
 	{
-		double Z = -Grade * X;
-		const double Edge = std::abs(Y) - 45.0;
-		if (Edge > 0) Z += 0.012 * Edge * Edge;
+		double Z = BaseHeight(X, Y);
 		for (int I = 0; I < RampCount; ++I)
 		{
 			const Ramp R = GetRamp(I);
 			const double U = X - R.X;
-			if (U <= 0 || U >= RampLength + 3.0) continue;
-			const double Along = U < RampLength ? (U / RampLength) * (U / RampLength) : 1.0 - (U - RampLength) / 3.0;
-			const double Across = std::clamp(1.0 - (std::abs(Y - R.Y) - RampHalfWidth) / 8.0, 0.0, 1.0);
-			Z += RampHeight * Along * Across;
+			if (U <= 0 || U >= RampLength + DropLength) continue;
+			const double Along = U < RampLength ? (U / RampLength) * (U / RampLength) : 1.0 - (U - RampLength) / DropLength;
+			Z += RampHeight * Along * RampAcross(R, Y);
 		}
 		return Z;
+	}
+
+	/** True on the ice face below a lip. The snow mesh leaves this part open. */
+	inline bool IsDrop(double X, double Y)
+	{
+		for (int I = 0; I < RampCount; ++I)
+		{
+			const Ramp R = GetRamp(I);
+			const double U = X - R.X - RampLength;
+			if (U > 0 && U < DropLength && RampAcross(R, Y) > 0) return true;
+		}
+		return false;
 	}
 
 	inline Vec Normal(double X, double Y)
@@ -127,6 +152,7 @@ struct Rider
 	double Yaw = 0, Flip = 0; // Rotation since take-off.
 	double YawRate = 0, FlipRate = 0;
 	double YawDir = 0, FlipDir = 0; // Last spin direction: -1, 0 or 1.
+	double Impact = 0;        // Landing strength for camera effects. Fades from 1 to 0.
 	double Kick = 0;          // Take-off strength for camera effects. Fades from 1 to 0.
 	bool bTucked = false;
 	double AirTime = 0, LastAirTime = 0, GrabTime = 0;
@@ -136,6 +162,7 @@ struct Rider
 	int Crashes = 0;
 	double Boost = 0.3;       // Meter, 0 to 1.
 	bool bBoosting = false;
+	bool bBoostEmpty = false; // The player asks for boost, but the meter is empty.
 	int Score = 0;
 	int LastSpin = 0, LastFlips = 0, LastPoints = 0;
 	bool bLastGrab = false, bLastRepeat = false;
@@ -150,6 +177,7 @@ struct Rider
 		const Controls C = CrashLeft > 0 ? Controls{} : In;
 		CrashLeft = std::max(0.0, CrashLeft - Dt);
 		Kick *= std::exp(-2.5 * Dt);
+		Impact *= std::exp(-5.0 * Dt);
 		if (bAir) StepAir(C, Dt); else StepGround(C, Dt);
 		Pos.Y = std::clamp(Pos.Y, -Slope::HalfWidth, Slope::HalfWidth);
 		if (Pos.X >= Slope::Finish) bFinished = true;
@@ -242,7 +270,9 @@ private:
 		A = A - Vel.Unit() * (T.Friction * T.GroundGravity * N.Z + (C.bTuck ? T.TuckDrag : C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
 
 		const Vec F = Forward();
+		if (C.bTuck) A = A + F * T.TuckAccel;
 		bBoosting = C.bBoost && Boost > 0;
+		bBoostEmpty = C.bBoost && !bBoosting;
 		if (bBoosting)
 		{
 			A = A + F * T.BoostAccel;
@@ -293,7 +323,7 @@ private:
 	void TakeOff()
 	{
 		bAir = true;
-		bBoosting = false;
+		bBoosting = bBoostEmpty = false;
 		Yaw = Flip = AirTime = Charge = 0;
 		// The charge works for a jump and for riding off an edge.
 		YawRate = WindYaw * T.SpinRate * T.WindBoost;
@@ -330,6 +360,7 @@ private:
 		LastAirTime = AirTime;
 		Charge = 0;
 		const Vec N = Slope::Normal(Pos.X, Pos.Y);
+		Impact = std::clamp(-Vel.Dot(N) / 25.0, 0.0, 1.0);
 		Vel = Vel - N * std::min(0.0, Vel.Dot(N));
 
 		// Small bumps are not tricks and cannot cause a crash.
@@ -352,6 +383,7 @@ private:
 		Yaw = Off(Yaw, 180);
 		Flip = Off(Flip, 360);
 		int Points = Spin / 180 * 100 + Flips * 400 + (bGrabbed ? static_cast<int>(GrabTime * 300) : 0);
+		if (Spin > 0 && Flips > 0) Points = Points * 3 / 2; // Combined rotations are worth more.
 		if (Points == 0 || bFinished) return;
 		bLastRepeat = Spin == LastSpin && Flips == LastFlips && bGrabbed == bLastGrab;
 		if (bLastRepeat) Points /= 2;

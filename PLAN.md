@@ -175,6 +175,11 @@ The player's opinion has priority over the measured values below.
 - A charged jump also adds forward speed, most at a ramp lip, with a short camera effect.
 - The landing assist only continues in the direction of the spin. Up to 40 degrees past a safe spin angle
   (45 for a flip) it stops. Past that, it finishes at the next safe angle.
+- Second play test: the tuck was too weak and the player used boost (Shift) as the tuck. The tuck now has its
+  own push, a low and near camera, shake and a clear label. After 2 s: 178 km/h with tuck, 146 without.
+- A flip always goes over the take-off direction, also during a spin. The rider rotates around the middle
+  of the body. A spin and a flip together give 1.5 times the points.
+- The snow is a real surface that the board presses down. Ramps have an ice wall with icicles below the lip.
 - A crash costs 1000 points, and the trick before the crash still counts as a repeat.
 
 ### Timing measured from video

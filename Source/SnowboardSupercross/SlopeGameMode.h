@@ -19,7 +19,6 @@ public:
 	virtual void RestartPlayer(AController* NewPlayer) override;
 
 private:
-	void BuildSnow();
 	void SpawnPole(double X, double Y, const FLinearColor& Color);
 
 	UPROPERTY(Config)

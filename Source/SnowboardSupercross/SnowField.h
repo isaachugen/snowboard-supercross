@@ -1,0 +1,52 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "SnowTrack.h"
+#include "SnowField.generated.h"
+
+class UMaterialInterface;
+class UProceduralMeshComponent;
+
+/**
+ * The snow surface of the test course. Coarse bands cover the whole slope. Where a rider
+ * touches the snow, a fine tile replaces that part of the band and is pressed down.
+ */
+UCLASS()
+class ASnowField : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ASnowField();
+	void Build();
+
+	/** Presses a groove between two points. Units: metres. */
+	void Press(const FVector2D& From, const FVector2D& To, double HalfWidth, double Depth);
+
+private:
+	struct FTile
+	{
+		SnowTrack::Tile Data;
+		TWeakObjectPtr<UProceduralMeshComponent> Mesh;
+	};
+
+	UProceduralMeshComponent* NewMesh();
+	void BuildBand(int32 Band);
+	void BuildIce();
+	void UpdateTile(FTile& Tile, bool bCreate);
+	void AddTile(int32 Key);
+	void RemoveOldestTile();
+
+	UPROPERTY()
+	TArray<TObjectPtr<UProceduralMeshComponent>> Bands;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> SnowMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> IceMaterial;
+
+	TMap<int32, FTile> Tiles;
+	TArray<int32> TileOrder; // Oldest first.
+};

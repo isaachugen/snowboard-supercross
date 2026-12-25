@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: Scripts/mac.sh check | build | slope | controllers | package
+# Usage: Scripts/mac.sh check | build | materials | slope | controllers | package
 # Set UE_ROOT if Unreal is not in "/Users/Shared/Epic Games".
 set -euo pipefail
 
@@ -18,6 +18,15 @@ build() {
   "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" SnowboardSupercrossEditor Mac Development -project="$PROJECT" -waitmutex
 }
 
+# Makes the snow and ice materials one time. The game uses plain colours if this fails.
+materials() {
+  [[ -f "$ROOT/Content/Generated/M_Snow.uasset" && -f "$ROOT/Content/Generated/M_Ice.uasset" ]] && return 0
+  local editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor-Cmd"
+  [[ -x "$editor" ]] || editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
+  "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/make_materials.py" -unattended -nosplash \
+    || echo "WARNING: the materials were not made. The game will use plain colours." >&2
+}
+
 case "${1:-}" in
   check)
     echo "Unreal: $UE_ROOT"
@@ -26,16 +35,20 @@ case "${1:-}" in
     df -h "$ROOT" | tail -1
     ;;
   build) build ;;
+  materials) build; materials ;;
   slope | controllers)
     MODE=SlopeGameMode
     [[ "$1" == controllers ]] && MODE=TestGameMode
     build
+    materials
     "$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$PROJECT" \
       "/Engine/Maps/Entry?game=/Script/SnowboardSupercross.$MODE" -game -windowed -ResX=1600 -ResY=900 -log
     ;;
   package)
+    build
+    materials
     "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$PROJECT" \
       -platform=Mac -clientconfig=Development -build -cook -stage -pak -archive -archivedirectory="$ROOT/Packaged"
     ;;
-  *) echo "Usage: $0 check | build | slope | controllers | package" >&2; exit 1 ;;
+  *) echo "Usage: $0 check | build | materials | slope | controllers | package" >&2; exit 1 ;;
 esac

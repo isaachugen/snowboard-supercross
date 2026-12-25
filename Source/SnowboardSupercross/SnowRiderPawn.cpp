@@ -4,8 +4,10 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "SnowField.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -62,7 +64,9 @@ void ASnowRiderPawn::Restart()
 	Rider = RiderSim::Rider();
 	Rider.Pos.Y = StartOffset;
 	TimeLeft = 0.0;
-	UpdateView(0.0f, true);
+	bWasOnSnow = false;
+	UpdateRider(0.0f, true);
+	UpdateCamera(0.0f, true);
 }
 
 void ASnowRiderPawn::Tick(float DeltaSeconds)
@@ -111,37 +115,105 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	Body->SetRelativeLocation(FVector(0.0, 0.0, 10.0 + 50.0 * Height));
 	// The body twists away from the spin while it charges.
 	Body->SetRelativeRotation(Rider.bAir ? FRotator::ZeroRotator : FRotator(12.0 * Rider.WindFlip, -45.0 * Rider.WindYaw, 0.0));
-	UpdateView(DeltaSeconds, false);
+	PressSnow(Input.Steer.X);
+	UpdateRider(DeltaSeconds, false);
+	UpdateCamera(DeltaSeconds, false);
 }
 
-void ASnowRiderPawn::UpdateView(float DeltaSeconds, bool bSnap)
+void ASnowRiderPawn::PressSnow(double Steer)
 {
-	const RiderSim::Vec Normal = RiderSim::Slope::Normal(Rider.Pos.X, Rider.Pos.Y);
-	const FVector Forward = ToUnreal(Rider.Forward()).GetSafeNormal();
-	const FVector Up = Rider.bAir ? FVector::UpVector : ToUnreal(Normal).GetSafeNormal();
-	FQuat Rotation = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
-	if (Rider.CrashLeft <= 0.0)
+	if (!Snow.IsValid())
 	{
-		// FRotator pitch is nose up, so a front flip is negative.
-		Rotation = Rotation * FRotator(0.0, Rider.Yaw, 0.0).Quaternion() * FRotator(-Rider.Flip, 0.0, 0.0).Quaternion();
+		TActorIterator<ASnowField> It(GetWorld());
+		Snow = It ? *It : nullptr;
 	}
-	else if (!Rider.bAir)
+	const FVector2D Now(Rider.Pos.X, Rider.Pos.Y);
+	const bool bOnSnow = !Rider.bAir;
+	if (bOnSnow && Snow.IsValid())
 	{
-		Rotation = Rotation * FRotator(0.0, 0.0, 90.0).Quaternion();
+		if (!bWasOnSnow && Rider.Impact > 0.15)
+		{
+			Snow->Press(Now, Now, 0.4 + 0.6 * Rider.Impact, 0.16 + 0.16 * Rider.Impact); // Landing mark.
+		}
+		// A hard turn cuts a wider and deeper groove.
+		const double Carve = FMath::Abs(Steer);
+		Snow->Press(bWasOnSnow ? LastPress : Now, Now, 0.20 + 0.10 * Carve, 0.14 + 0.08 * Carve);
 	}
-	const FVector Location = ToUnreal(Rider.Pos);
+	bWasOnSnow = bOnSnow;
+	LastPress = Now;
+}
+
+void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
+{
+	// Direction of the board without tricks. In the air, use the course without ramps, so that
+	// the rider does not tilt when a ramp passes below.
+	FVector Forward, Up;
+	if (Rider.bAir)
+	{
+		const double Heading = FMath::DegreesToRadians(Rider.Heading);
+		Up = FVector(RiderSim::Slope::Grade * 0.6, 0.0, 1.0).GetSafeNormal();
+		Forward = FVector::VectorPlaneProject(FVector(FMath::Cos(Heading), FMath::Sin(Heading), 0.0), Up).GetSafeNormal();
+	}
+	else
+	{
+		Up = ToUnreal(RiderSim::Slope::Normal(Rider.Pos.X, Rider.Pos.Y)).GetSafeNormal();
+		Forward = ToUnreal(Rider.Forward()).GetSafeNormal();
+	}
+	const FQuat Wanted = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
+	BaseRotation = bSnap ? Wanted : FMath::QInterpTo(BaseRotation, Wanted, DeltaSeconds, Rider.bAir ? 5.0f : 22.0f);
+
+	// The rider spins around the body, and flips over the board direction at take-off.
+	// So a front flip always goes forward, also during a spin. FRotator pitch is nose up.
+	FQuat Trick = FQuat::Identity;
+	if (Rider.CrashLeft > 0.0)
+	{
+		Trick = FRotator(0.0, 0.0, 90.0).Quaternion();
+	}
+	else
+	{
+		Trick = FRotator(-Rider.Flip, 0.0, 0.0).Quaternion() * FRotator(0.0, Rider.Yaw, 0.0).Quaternion();
+	}
+	const FQuat Rotation = BaseRotation * Trick;
+
+	// Rotate around the middle of the body, not the feet.
+	const FVector Middle(0.0, 0.0, Rider.CrashLeft > 0.0 ? 20.0 : 85.0);
+	Sink = bSnap ? 0.0 : FMath::FInterpTo(Sink, Rider.bAir ? 0.0 : 12.0, static_cast<double>(DeltaSeconds), 15.0);
+	const FVector Location = ToUnreal(Rider.Pos) + BaseRotation.RotateVector(Middle) - Rotation.RotateVector(Middle)
+		- FVector(0.0, 0.0, Sink);
 	SetActorLocationAndRotation(Location, Rotation);
+}
+
+void ASnowRiderPawn::UpdateCamera(float DeltaSeconds, bool bSnap)
+{
+	const FVector Location = ToUnreal(Rider.Pos);
 
 	// The camera follows the direction of travel, not the spin.
 	const FVector Travel = ToUnreal(Rider.Vel).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	LookDirection = bSnap ? Travel : FMath::VInterpTo(LookDirection, Travel, DeltaSeconds, 4.0f).GetSafeNormal();
-	FVector Eye = Location - LookDirection * 750.0 + FVector(0.0, 0.0, 300.0);
-	const double Lowest = (RiderSim::Slope::Height(Eye.X / 100.0, Eye.Y / 100.0) + 1.2) * 100.0;
+
+	// In a tuck the camera goes low and near the rider.
+	const bool bTuck = Rider.bTucked && !Rider.bAir;
+	TuckView = bSnap ? 0.0f : FMath::FInterpTo(TuckView, bTuck ? 1.0f : 0.0f, DeltaSeconds, bTuck ? 6.0f : 3.0f);
+	const double Back = FMath::Lerp(750.0, 430.0, static_cast<double>(TuckView));
+	const double High = FMath::Lerp(300.0, 130.0, static_cast<double>(TuckView));
+	FVector Eye = Location - LookDirection * Back + FVector(0.0, 0.0, High);
+	const double Lowest = (RiderSim::Slope::Height(Eye.X / 100.0, Eye.Y / 100.0) + 0.9) * 100.0;
 	Eye.Z = FMath::Max(Eye.Z, Lowest);
 	const FVector Target = Location + LookDirection * 500.0 + FVector(0.0, 0.0, 100.0);
-	Camera->SetWorldLocationAndRotation(Eye, (Target - Eye).Rotation());
+	FRotator View = (Target - Eye).Rotation();
 
-	// A wider view at high speed increases the sense of speed.
-	const float WantedFov = static_cast<float>(FMath::GetMappedRangeValueClamped(FVector2D(60.0, 250.0), FVector2D(85.0, 110.0), Rider.SpeedKmh()) + 14.0 * Rider.Kick);
-	Camera->SetFieldOfView(bSnap ? WantedFov : FMath::FInterpTo(Camera->FieldOfView, WantedFov, DeltaSeconds, Rider.Kick > 0.3 ? 12.0f : 3.0f));
+	// Shake: speed on the snow, more in a tuck or boost, plus take-off and landing.
+	const double Speed = FMath::GetMappedRangeValueClamped(FVector2D(120.0, 270.0), FVector2D(0.0, 1.0), Rider.SpeedKmh());
+	const double Ground = Rider.bAir ? 0.15 : 0.35 + 0.35 * TuckView + (Rider.bBoosting ? 0.35 : 0.0);
+	const double Shake = CameraShake * (Speed * Ground + 0.5 * Rider.Kick + 1.6 * Rider.Impact);
+	const float Clock = static_cast<float>(GetWorld()->GetTimeSeconds()) * 11.0f;
+	const auto Noise = [Clock](float Offset) { return static_cast<double>(FMath::PerlinNoise1D(Clock + Offset)); };
+	Eye += FVector(0.0, Noise(17.3f), Noise(41.7f)) * (9.0 * Shake);
+	View += FRotator(Noise(73.1f) * 1.1, Noise(97.9f) * 0.8, Noise(131.3f) * 1.6) * Shake;
+	Camera->SetWorldLocationAndRotation(Eye, View);
+
+	// A wider view increases the sense of speed.
+	const float WantedFov = static_cast<float>(FMath::GetMappedRangeValueClamped(FVector2D(60.0, 250.0), FVector2D(85.0, 105.0),
+		Rider.SpeedKmh()) + 12.0 * TuckView + 14.0 * Rider.Kick + (Rider.bBoosting ? 6.0 : 0.0));
+	Camera->SetFieldOfView(bSnap ? WantedFov : FMath::FInterpTo(Camera->FieldOfView, WantedFov, DeltaSeconds, Rider.Kick > 0.3 ? 12.0f : 5.0f));
 }

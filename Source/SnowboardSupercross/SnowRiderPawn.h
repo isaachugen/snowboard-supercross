@@ -7,10 +7,11 @@
 #include "SnowRiderPawn.generated.h"
 
 class UCameraComponent;
+class ASnowField;
 class UStaticMeshComponent;
 
 /** Milestone 1: a placeholder rider made of boxes. RiderSim.h does all movement. */
-UCLASS()
+UCLASS(Config = Game)
 class ASnowRiderPawn : public APawn
 {
 	GENERATED_BODY()
@@ -25,7 +26,13 @@ public:
 
 private:
 	void Restart();
-	void UpdateView(float DeltaSeconds, bool bSnap);
+	void UpdateRider(float DeltaSeconds, bool bSnap);
+	void UpdateCamera(float DeltaSeconds, bool bSnap);
+	void PressSnow(double Steer);
+
+	/** Camera shake strength. 0 = off. Set this in Config/DefaultGame.ini. */
+	UPROPERTY(Config)
+	float CameraShake = 1.0f;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USceneComponent> Base;
@@ -44,4 +51,10 @@ private:
 	double StartOffset = 0.0;
 	double TimeLeft = 0.0;
 	FVector LookDirection = FVector::ForwardVector;
+	FQuat BaseRotation = FQuat::Identity;
+	double Sink = 0.0;
+	float TuckView = 0.0f;
+	bool bWasOnSnow = false;
+	FVector2D LastPress = FVector2D::ZeroVector;
+	TWeakObjectPtr<ASnowField> Snow;
 };

@@ -1,4 +1,5 @@
 #include "../Source/SnowboardSupercross/RiderSim.h"
+#include "../Source/SnowboardSupercross/SnowTrack.h"
 
 #include <cstdio>
 #include <functional>
@@ -67,7 +68,12 @@ int main()
 		C.bTuck = true;
 		while (K.Pos.X < 255) { K.Step(C, 1 / 120.0); CHECK(!K.bAir); }
 		std::printf("tuck %.0f km/h\n", K.SpeedKmh());
-		CHECK(K.SpeedKmh() > R.SpeedKmh() + 15);
+		CHECK(K.SpeedKmh() > R.SpeedKmh() + 35);
+		Rider P, Q; // The tuck must be easy to feel in the first two seconds.
+		P.Vel = Q.Vel = Vec{36, 0, -36 * Slope::Grade};
+		for (int I = 0; I < 240; ++I) { P.Step({}, 1 / 120.0); Q.Step(C, 1 / 120.0); }
+		std::printf("after 2 s: tuck %.0f, normal %.0f km/h\n", Q.SpeedKmh(), P.SpeedKmh());
+		CHECK(Q.SpeedKmh() > P.SpeedKmh() + 20);
 	}
 	{
 		// The landing assist never turns against the spin, for every release time and both directions.
@@ -162,6 +168,25 @@ int main()
 		CHECK(R.WindYaw > 0.99);
 		for (int I = 0; I < 120; ++I) R.Step({}, 1 / 120.0);
 		CHECK(R.WindYaw < 0.1);
+	}
+
+	{
+		// The board presses a groove, pushes snow to the sides, and tiles agree at their shared edge.
+		using namespace SnowTrack;
+		Tile A, B;
+		B.X0 = TileSize;
+		for (Tile* T : {&A, &B}) CHECK(T->Stamp(1, 2.5, 9, 2.5, 0.25, 0.16));
+		const int Mid = Cells / 2;
+		CHECK(std::abs(A.Offset(Mid, Mid) + 0.16) < 1e-6);
+		double Top = 0;
+		for (int J = 0; J <= Cells; ++J)
+		{
+			Top = std::max(Top, A.Offset(Mid, J));
+			CHECK(std::abs(A.Offset(Cells, J) - B.Offset(0, J)) < 1e-6);
+		}
+		CHECK(Top > 0.03 && A.Offset(Mid, 0) == 0);
+		CHECK(!A.Stamp(1, 2.5, 9, 2.5, 0.25, 0.16)); // No change the second time.
+		CHECK(!A.Stamp(50, 50, 51, 50, 0.25, 0.16));
 	}
 
 	const Result Slow = Run(Jumper, 60);

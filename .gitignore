@@ -13,3 +13,5 @@ Packaged/
 *.pkg
 DiscDump/
 Content/Fab/
+Content/Generated/
+__pycache__/

@@ -10,9 +10,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "ProceduralMeshComponent.h"
 #include "RiderSim.h"
 #include "SlopeHUD.h"
+#include "SnowField.h"
 #include "SnowRiderPawn.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -33,7 +33,10 @@ ASlopeGameMode::ASlopeGameMode()
 void ASlopeGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	BuildSnow();
+	if (ASnowField* Snow = GetWorld()->SpawnActor<ASnowField>())
+	{
+		Snow->Build();
+	}
 
 	for (double X = 0.0; X < Slope::Finish; X += 60.0)
 	{
@@ -79,56 +82,6 @@ void ASlopeGameMode::RestartPlayer(AController* NewPlayer)
 	if (ASnowRiderPawn* Rider = NewPlayer ? Cast<ASnowRiderPawn>(NewPlayer->GetPawn()) : nullptr)
 	{
 		Rider->SetStartOffset(4.0 * RidersSpawned++);
-	}
-}
-
-void ASlopeGameMode::BuildSnow()
-{
-	AActor* Actor = GetWorld()->SpawnActor<AActor>();
-	if (!Actor)
-	{
-		return;
-	}
-	UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(Actor, TEXT("Snow"));
-	Actor->SetRootComponent(Mesh);
-	Mesh->RegisterComponent();
-
-	// Bands of two greys show the speed. Each band is one mesh section.
-	constexpr double Cell = 1.0;
-	constexpr int32 BandCells = 20;
-	const int32 Across = FMath::RoundToInt32(2.0 * (Slope::HalfWidth + 10.0) / Cell);
-	const int32 Bands = FMath::CeilToInt32(Slope::Length / (BandCells * Cell));
-
-	UMaterialInstanceDynamic* Greys[2] = {
-		UMaterialInstanceDynamic::Create(BlockMaterial, this), UMaterialInstanceDynamic::Create(BlockMaterial, this)};
-	Greys[0]->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.62f, 0.66f, 0.72f));
-	Greys[1]->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.50f, 0.54f, 0.60f));
-
-	for (int32 Band = 0; Band < Bands; ++Band)
-	{
-		TArray<FVector> Vertices;
-		TArray<FVector> Normals;
-		TArray<int32> Triangles;
-		for (int32 I = 0; I <= BandCells; ++I)
-		{
-			for (int32 J = 0; J <= Across; ++J)
-			{
-				const double X = (Band * BandCells + I) * Cell - 20.0;
-				const double Y = (J - Across / 2) * Cell;
-				const RiderSim::Vec N = Slope::Normal(X, Y);
-				Vertices.Add(FVector(X, Y, Slope::Height(X, Y)) * 100.0);
-				Normals.Add(FVector(N.X, N.Y, N.Z));
-				if (I < BandCells && J < Across)
-				{
-					const int32 A = I * (Across + 1) + J;
-					const int32 Down = A + Across + 1;
-					Triangles.Append({A, A + 1, Down, A + 1, Down + 1, Down});
-				}
-			}
-		}
-		Mesh->CreateMeshSection_LinearColor(Band, Vertices, Triangles, Normals, TArray<FVector2D>(),
-			TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
-		Mesh->SetMaterial(Band, Greys[Band % 2]);
 	}
 }
 
