@@ -133,7 +133,7 @@ class Builder:
             grade -= 0.03 * smooth((x - rx + 90) / 50) * smooth((rx - x) / 30)
         # After the finish the slope becomes a valley floor. It never goes up, so nothing looks like a wall.
         after = x - c["finish"]
-        grade = np.where(after > 0, 0.035 + (grade - 0.035) * (1 - smooth(after / 330)), grade)
+        grade = np.where(after > 0, 0.035 + (grade - 0.035) * (1 - smooth(after / 180)), grade)
         grade = gaussian_filter1d(grade, 3)
         real = gaussian_filter1d(self.real(x, self.centre, 25), 25)
         start = np.interp(0, x, real)

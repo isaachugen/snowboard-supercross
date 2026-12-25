@@ -283,6 +283,15 @@ void Top(const std::string& Path)
 	const auto Block = [&](double X, double Y, int S, const Color& K) {
 		for (int I = -S; I <= S; ++I) for (int J = -S; J <= S; ++J) Out.Dot(static_cast<int>(X) + 60 + I, Row(Y) + J, K);
 	};
+	// The routes, as lines of dots. The colours are in the order of the list in Scripts/terrain/courses.py.
+	const Color Lines[] = {{0.02f, 0.25f, 0.9f}, {0.0f, 0.5f, 0.12f}, {0.6f, 0.02f, 0.55f}, {0.75f, 0.45f, 0.0f}};
+	for (size_t K = 0; K < C.Routes.size(); ++K)
+	{
+		const std::vector<Slope::Point>& P = C.Routes[K].Points;
+		for (size_t I = 1; I < P.size(); ++I)
+			for (double X = P[I - 1].X; X < P[I].X; X += 9)
+				Block(X, Slope::Center(X) + P[I - 1].Y + (P[I].Y - P[I - 1].Y) * (X - P[I - 1].X) / (P[I].X - P[I - 1].X), 1, Lines[K % 4]);
+	}
 	for (const Slope::Rail& R : C.Rails)
 	{
 		const Slope::RailLine L = Slope::GetRail(R);
@@ -313,7 +322,7 @@ int main(int Count, char** Args)
 		std::vector<CourseMesh::Mesh> Bands;
 		for (int B = 0; B < CourseMesh::BandCount(); ++B) Bands.push_back(Band(B));
 		const CourseMesh::Mesh Far = CourseMesh::MakeFar();
-		// X, distance from the centre line, height above the snow.
+		// X, distance from the centre line, height above the snow. A negative height looks uphill.
 		std::vector<Vec> Places;
 		for (int A = 3; A + 2 < Count; A += 3) Places.push_back({std::atof(Args[A]), std::atof(Args[A + 1]), std::atof(Args[A + 2])});
 		if (Places.empty()) Places = {{60, 0, 1.7}, {C.Finish * 0.40, 0, 1.7}, {C.Finish * 0.68, 0, 1.7}, {C.Finish - 130, 0, 1.7}};
@@ -321,11 +330,11 @@ int main(int Count, char** Args)
 		for (const Vec& P : Places)
 		{
 			Picture Out(2560, 1440);
-			const double Y = Slope::Center(P.X) + P.Y, AheadX = P.X + 110, AheadY = Slope::Center(AheadX) + P.Y * 0.7;
-			const Vec Eye{P.X, Y, Slope::Height(P.X, Y) + P.Z}, Look{AheadX, AheadY, Slope::BaseHeight(AheadX, AheadY) + 14};
+			const double Y = Slope::Center(P.X) + P.Y, AheadX = P.X + (P.Z < 0 ? -110 : 110), AheadY = Slope::Center(AheadX) + P.Y * 0.7;
+			const Vec Eye{P.X, Y, Slope::Height(P.X, Y) + std::abs(P.Z)}, Look{AheadX, AheadY, Slope::BaseHeight(AheadX, AheadY) + 14};
 			Camera Cam(Out, Eye, Look - Eye, 95);
 			Cam.Draw(Far);
-			for (const CourseMesh::Mesh& M : Bands) if (M.Points.back().X > P.X - 5) Cam.Draw(M);
+			for (const CourseMesh::Mesh& M : Bands) if (P.Z < 0 || M.Points.back().X > P.X - 5) Cam.Draw(M);
 			DrawProps(Cam, P.X - 5, P.X + 1500);
 			Out.Save(Folder + "/" + Name + "-view" + std::to_string(++Number) + ".ppm");
 		}
