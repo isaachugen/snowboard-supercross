@@ -27,7 +27,12 @@ void ASlopeHUD::DrawHUD()
 	Line(FString::Printf(TEXT("Score %d"), R.Score));
 	if (R.LastPoints > 0)
 	{
-		Line(FString::Printf(TEXT("Last trick +%d%s"), R.LastPoints, R.bLastRepeat ? TEXT(" (repeat)") : TEXT("")));
+		Line(FString::Printf(TEXT("%s  +%d%s"), UTF8_TO_TCHAR(R.LastTrick.c_str()), R.LastPoints, R.bLastRepeat ? TEXT(" (repeat)") : TEXT("")));
+	}
+	const std::string Now = R.CurrentTrick();
+	if (!Now.empty())
+	{
+		Line(FString(UTF8_TO_TCHAR(Now.c_str())), FLinearColor(0.0f, 0.15f, 0.9f));
 	}
 	if (R.Combo > 0)
 	{
@@ -35,7 +40,7 @@ void ASlopeHUD::DrawHUD()
 	}
 	if (R.Rail >= 0)
 	{
-		Line(R.Charge > 0.0 ? TEXT("RAIL   release jump") : TEXT("RAIL   hold jump + spin, then release"), FLinearColor(0.7f, 0.3f, 0.0f));
+		Line(R.Charge > 0.0 ? TEXT("RAIL   release jump") : TEXT("RAIL   steer: slide   W/S: press   jump + spin: off"), FLinearColor(0.7f, 0.3f, 0.0f));
 	}
 	if (R.bRush)
 	{

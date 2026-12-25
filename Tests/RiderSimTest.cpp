@@ -296,7 +296,7 @@ int main()
 	const auto PlayTricks = [](const Rider& R) {
 		Controls C = Jumper(R);
 		// Stops the spin before the landing, as a player does.
-		if (R.bAir && (R.Vel.Z > 0 || R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y) > 14)) { C.SpinYaw = 1; C.bGrab = true; }
+		if (R.bAir && (R.Vel.Z > 0 || R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y) > 20)) { C.SpinYaw = 1; C.bGrabRear = true; }
 		C.bBoost = !R.bAir;
 		return C;
 	};
@@ -342,7 +342,7 @@ int main()
 				C.bCrouch = bJump && !R.bAir && R.Pos.X < 293;
 				const double Held = R.bAir || bPreHold ? 1 : 0;
 				(bFlip ? C.SpinFlip : C.SpinYaw) = Held;
-				C.bGrab = Held > 0;
+				C.bGrabRear = Held > 0;
 				R.Step(C, 1 / 120.0);
 			}
 			CHECK(R.bAir);
@@ -432,6 +432,82 @@ int main()
 		}
 	}
 
+	{
+		// Grabs: one jump with chosen buttons. Returns the rider after the landing.
+		struct Buttons { bool bFront, bRear, bBoth; double Lean, Steer, Hold; };
+		const auto JumpWith = [](const Buttons& B, bool bRush, double Spin = 0) {
+			Rider R;
+			R.bRush = bRush;
+			R.RushLeft = 99;
+			R.Pos = Vec{200, 0, Slope::Height(200, 0)};
+			R.Vel = Vec{40, 0, -40 * Slope::Active().Grade};
+			bool bFlew = false;
+			while (R.Time < 9 && !(bFlew && !R.bAir))
+			{
+				Controls C;
+				C.bCrouch = !bFlew && R.Pos.X < Slope::Active().Ramps[0].Lip() - 1;
+				if (R.bAir && R.AirTime > 0.3) bFlew = true;
+				if (R.bAir && R.AirTime > 0.2 && R.AirTime < 0.2 + B.Hold)
+				{
+					C.bGrabFront = B.bFront;
+					C.bGrabRear = B.bRear && (!B.bFront || R.AirTime > 0.27); // The second finger is late.
+					C.bGrabBoth = B.bBoth;
+					C.Lean = B.Lean;
+					C.Steer = B.Steer;
+				}
+				if (R.bAir && Spin != 0 && std::abs(R.Yaw) < std::abs(Spin) - 90) C.SpinYaw = Spin > 0 ? 1 : -1;
+				R.Step(C, 1 / 120.0);
+			}
+			return R;
+		};
+		const struct { Buttons B; const char* Name; } Grabs[] = {
+			{{false, true, false, 0, 0, 1}, "Indy"}, {{true, false, false, 0, 0, 1}, "Mute"},
+			{{true, false, false, -1, 0, 1}, "Melon"}, {{false, true, false, 1, 0, 1}, "Stalefish"},
+			{{true, false, false, 1, 0, 1}, "Nose Grab"}, {{false, true, false, -1, 0, 1}, "Tail Grab"},
+			{{true, true, false, 0, 0, 1}, "Method"}, {{false, false, true, 0, 0, 1}, "Method"},
+			{{false, false, true, 1, 0, 1}, "CORNICE BREAKER"}, {{false, false, true, -1, 0, 1}, "WHITEOUT"},
+			{{false, false, true, 0, 1, 1}, "POLAR TWIST"}};
+		for (const auto& G : Grabs)
+		{
+			const Rider R = JumpWith(G.B, true);
+			std::printf("grab %-16s %d points\n", R.LastTrick.c_str(), R.LastPoints);
+			CHECK(R.LastTrick == G.Name && R.Crashes == 0 && R.TrickCount == 1);
+		}
+		// Without a rush, the same buttons are a Method. A signature that is still held at the landing gives nothing.
+		CHECK(JumpWith({false, false, true, 1, 0, 1}, false).LastTrick == "Method");
+		CHECK(JumpWith({false, false, true, 1, 0, 99}, true).LastPoints == 0);
+		// A longer hold gives more points per second.
+		const int Short = JumpWith({false, true, false, 0, 0, 0.4}, false).LastPoints;
+		const int Long = JumpWith({false, true, false, 0, 0, 1.2}, false).LastPoints;
+		CHECK(Long > 3.3 * Short);
+		const Rider Left = JumpWith({false, true, false, 0, 0, 1}, false, -540), Right = JumpWith({false, true, false, 0, 0, 1}, false, 720);
+		std::printf("%s, %s\n", Left.LastTrick.c_str(), Right.LastTrick.c_str());
+		CHECK(Left.LastTrick == "Frontside 540 Indy" && Left.bSwitch && Right.LastTrick == "Backside 720 Indy" && !Right.bSwitch);
+		CHECK(RotationName(180, -2, true) == "Switch Frontside 180 Double Backflip");
+	}
+	{
+		// Rail tricks: ride onto the first rail and hold one input.
+		const struct { double Lean, Steer; const char* Name; } Moves[] = {
+			{0, 0, "50-50"}, {0, 1, "Boardslide"}, {1, 0, "Nose Press"}, {-1, 0, "Tail Press"}};
+		for (const auto& M : Moves)
+		{
+			Rider R;
+			const Slope::RailLine L = Slope::GetRail(Slope::Active().Rails[0]);
+			R.Pos = Vec{L.A.X - 5, L.A.Y, Slope::Height(L.A.X - 5, L.A.Y)};
+			R.Vel = Vec{25, 0, -25 * Slope::Active().Grade};
+			double Turned = 0;
+			while (R.Time < 6 && R.TrickCount == 0)
+			{
+				Controls C;
+				if (R.Rail >= 0) { C.Lean = M.Lean; C.Steer = M.Steer; }
+				R.Step(C, 1 / 120.0);
+				Turned = std::max(Turned, std::abs(R.SlideYaw) + std::abs(R.PressPitch));
+			}
+			std::printf("rail %-12s %d points, board angle %.0f\n", R.LastTrick.c_str(), R.LastPoints, Turned);
+			CHECK(R.LastTrick == M.Name && R.bFromRail && (Turned > 10) == (M.Lean != 0 || M.Steer != 0));
+		}
+	}
+
 	// Every course: features fit, and riders of different skill can finish.
 	for (int Index = 0; Index < static_cast<int>(Slope::All().size()); ++Index)
 	{
@@ -472,7 +548,7 @@ int main()
 				X.bTuck = !R.bAir;
 				X.bBoost = !R.bAir;
 				const double Up = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
-				if (R.bAir && (R.Vel.Z > 0 || Up > 14)) { X.SpinYaw = 1; X.SpinFlip = R.AirTime < 0.7; X.bGrab = true; }
+				if (R.bAir && (R.Vel.Z > 0 || Up > 14)) { X.SpinYaw = 1; X.SpinFlip = R.AirTime < 0.7; X.bGrabRear = true; }
 				return X;
 			});
 			Print("fast", Fast);
@@ -496,7 +572,7 @@ int main()
 					Controls X = Jumper(R);
 					X.Steer = Follow(R, RouteSide(Line, R.Pos.X + 45));
 					const double Up = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
-					X.bGrab = R.bAir && Up > 3;
+					X.bGrabFront = R.bAir && Up > 3;
 					if (R.bAir && R.Vel.Z > 0) X.SpinYaw = 1;
 					X.bTuck = bHard && !R.bAir;
 					X.bBoost = bHard && !R.bAir;
