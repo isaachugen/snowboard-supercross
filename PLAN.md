@@ -196,6 +196,8 @@ The player's opinion has priority over the measured values below.
 - A flip always goes over the take-off direction, also during a spin. The rider rotates around the middle
   of the body. A spin and a flip together give 1.5 times the points.
 - The snow is a real surface that the board presses down. Ramps have an ice wall with icicles below the lip.
+- Third play test: the spin was a little too fast. Spin and flip speed went from 650 to 540 degrees per second.
+  Tuck, shake, combined rotation, grooves and ice were good.
 - A crash costs 1000 points, and the trick before the crash still counts as a repeat.
 
 ### Timing measured from video

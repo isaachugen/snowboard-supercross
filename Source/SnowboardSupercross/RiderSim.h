@@ -33,7 +33,7 @@ struct Tuning
 	double JumpChargeTime = 0.6;
 	double LaunchFlat = 2.0;       // Forward speed added by a full jump on the open slope, m/s.
 	double LaunchLip = 6.0;        // The same at a ramp lip.
-	double SpinRate = 650.0;
+	double SpinRate = 540.0;      // Also sets the flip speed.
 	double SpinResponse = 9.0;     // How fast a spin starts and stops.
 	double WindTime = 0.5;         // Seconds of pre-hold on the snow for a full spin charge.
 	double WindRelease = 3.0;      // How fast the charge fades when the player lets go.

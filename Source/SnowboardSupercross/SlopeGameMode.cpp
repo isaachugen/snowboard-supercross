@@ -6,7 +6,9 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "RiderSim.h"
 #include "SlopeHUD.h"
 #include "SnowField.h"
@@ -18,6 +20,7 @@ ASlopeGameMode::ASlopeGameMode()
 {
 	DefaultPawnClass = ASnowRiderPawn::StaticClass();
 	HUDClass = ASlopeHUD::StaticClass();
+	PrimaryActorTick.bCanEverTick = true;
 }
 
 void ASlopeGameMode::BeginPlay()
@@ -56,8 +59,44 @@ void ASlopeGameMode::RestartPlayer(AController* NewPlayer)
 	}
 }
 
+void ASlopeGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	// Real time, because Unreal limits DeltaSeconds after a long stop.
+	const double Seconds = FApp::GetDeltaTime();
+	if (SettleLeft > 0.0)
+	{
+		SettleLeft -= FMath::Min(Seconds, 0.1); // Do not count the course build.
+		return;
+	}
+	++Frames;
+	SlowFrames += Seconds > 1.0 / 30.0 ? 1 : 0;
+	FrameSeconds += Seconds;
+	WorstFrame = FMath::Max(WorstFrame, Seconds);
+}
+
+void ASlopeGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	LogFrames();
+	Super::EndPlay(Reason);
+}
+
+void ASlopeGameMode::LogFrames()
+{
+	if (Frames > 0 && FrameSeconds > 0.0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("FRAMES %s: average %.1f fps, worst %.1f ms, %d of %d frames over 33 ms"),
+			ANSI_TO_TCHAR(Slope::Active().Name), Frames / FrameSeconds, WorstFrame * 1000.0, SlowFrames, Frames);
+	}
+	Frames = SlowFrames = 0;
+	FrameSeconds = WorstFrame = 0.0;
+	SettleLeft = 2.0;
+}
+
 void ASlopeGameMode::SetCourse(int32 Index)
 {
+	LogFrames();
+	const double BuildStart = FPlatformTime::Seconds();
 	Slope::Select(Index);
 	if (Snow)
 	{
@@ -81,4 +120,5 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	{
 		It->Restart();
 	}
+	UE_LOG(LogTemp, Display, TEXT("COURSE %s built in %.2f s"), ANSI_TO_TCHAR(Slope::Active().Name), FPlatformTime::Seconds() - BuildStart);
 }

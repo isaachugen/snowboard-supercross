@@ -16,12 +16,17 @@ class ASlopeGameMode : public AGameModeBase
 public:
 	ASlopeGameMode();
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 
 	/** Removes the old course, builds a new one and restarts all riders. */
 	void SetCourse(int32 Index);
 
 private:
+	/** Writes the frame times of the active course to the log. */
+	void LogFrames();
+
 	UPROPERTY(Config)
 	int32 LocalPlayers = 1;
 
@@ -36,4 +41,9 @@ private:
 	TObjectPtr<ACourseProps> Props;
 
 	int32 RidersSpawned = 0;
+	int32 Frames = 0;
+	int32 SlowFrames = 0;
+	double FrameSeconds = 0.0;
+	double WorstFrame = 0.0;
+	double SettleLeft = 0.0;
 };
