@@ -14,56 +14,77 @@ Track B is not a copy of SSX. It uses its own name, riders, courses, art, trick
 names, interface and music. It uses general features of the genre: high speed,
 large jumps, a boost meter, rails and downhill races.
 
-## 2. Track A: play the originals
+## 2. Track A: play your SSX (2012) disc
 
-SSX Tricky (2001) and SSX 3 (2003) were released on PS2, Xbox and GameCube.
-The PS3 game is SSX (2012). Find out which game you have before you select a tool.
+You own SSX for PS3, so the tool is **RPCS3**. It has native arm64 Mac builds.
 
-| Disc | Emulator | Status |
-|---|---|---|
-| GameCube: Tricky or 3 | Dolphin | **Try first.** Runs natively on Apple Silicon. Tricky has a bug report for slowdown at launch; its current state is not checked |
-| PS2: Tricky or 3 | PCSX2 | Native Apple Silicon build not confirmed. ARMSX2 is a community fork that states native arm64 support |
-| PS3: SSX (2012) | RPCS3 | Highest risk. Its wiki reports that performance decreases during play |
+- Dump your own disc and keep the files out of this repository.
+- The RPCS3 wiki reports that performance decreases as you continue to play. It recommends default settings.
+- No result was found for this game on an M4. One user with an M4 Pro reported that no games ran.
+- A new graphics driver (KosmicKrisp) needs macOS 26 or newer.
 
-GitHub also has community recompilation projects (for example
-`GiZcesi/OpenTricky` and `koenhendriks/SSX3-recomp`). Their descriptions tell
-you to supply your own disc, or show a Windows target. Mac support is not checked.
-
-Use your own disc. Do not put disc files or extracted game files in this repository.
+Do not depend on this track. If it fails, use the PS3 to compare the controls and speed.
 
 ## 3. Track B: engine
 
-**Decision: Godot 4, GDScript, with Terrain3D.**
+**Decision: Unreal Engine 5.8, C++ for logic, Blueprints for assets and tuning.**
+This replaces the first choice (Godot 4), because realistic art is now the target.
 
-| Option | For | Against |
+| Item | Unreal 5 | Godot 4 |
 |---|---|---|
-| **Godot 4** | Free, MIT licence, arm64 Mac build, small, text files work well with git | Fewer ready-made assets |
-| Unreal 5 | Best graphics | Large, slow builds, binary files |
-| Unity | Large asset store | Account and licence terms, heavier project |
-| Bevy (Rust) | Fast, all code | No mature editor for courses |
-| Extreme Tux Racer (fork) | Complete downhill game | GPL, old renderer, no trick system |
+| Realistic snow, light and terrain | Strong tools included | Much more work by hand |
+| Ready-made assets and add-ons | Many on Fab | Few |
+| Rider animation | Control Rig, motion warping, ragdoll included | Basic tools |
+| 16 GB memory | **Tight** | Comfortable |
+| Two gamepads on a Mac | **Forum reports of faults** | Not tested |
+| Work from a cloud session | Text edits to C++ only | Can also run tests |
 
-Version rule: Terrain3D 1.0.2 documents support for Godot 4.4 to 4.6 "and
-possibly later". Godot 4.8 is the newest version found. Start on **4.6.x** and
-upgrade only after Terrain3D documents support.
+**Why 5.8 and not 5.9:** 5.9 was released on 10 December 2026. The board and
+gamepad add-ons found list support up to 5.8. Move to 5.9 when the add-ons support it.
+
+**Mac setup:** Epic recommends Xcode 26.1.1. Do not install Xcode 26.4; Epic
+says that it is not compatible. Epic's page recommends an M3 or newer processor.
+
+**Limits for M4 with 16 GB**
+- Epic lists Nanite and Virtual Shadow Maps as beta on M2 and newer, and hardware
+  ray tracing for Lumen and MegaLights as experimental. Do not depend on them.
+- Start with Lumen off, baked or simple light, and normal LOD meshes. Add one feature at a time and measure.
+- Use 2K textures. Use 4K only for the riders and the near snow.
+- Use World Partition, so that only part of the mountain is in memory.
+- Close other apps when you compile or build shaders.
+- Use Git LFS for `.uasset` and `.umap` files.
+
+**Fallback:** if milestone 0 fails, go back to Godot 4.6 with Terrain3D.
+
+### Fab add-ons to examine
+No snowboard system was found. These are the nearest:
+- Epic Skateboarding Engine: carve, jump and grind.
+- Single-Wheel Board Arcade Riding System: UE 5.8, 28 rider and board animations.
+- Futuristic Hoverboard system: UE 5.8.
+
+Use them for animation and ideas. Write our own snow movement. Examine price,
+Mac support and Fab licence before you buy. Do not put Fab files in a public repository.
 
 ### Existing projects to study
 Check each licence before you use code. A repository with no licence is read-only reference.
 
 - `ethanplusai/downhill` (MIT): native snowboard game for Apple Silicon. Closest match; examine it first.
 - `mrbid/Snowboarder` (MIT): small, simple 3D game.
-- `TokisanGames/Terrain3D` (MIT): terrain.
-- `DanilKhmyrov/godot-active-ragdoll` (MIT): crashes and falls.
 - `drodin/extremetuxracer` (GPL-2.0): downhill physics, reference only.
 
 ## 4. Assets
+
+**Order:** use grey boxes and simple shapes first. Replace them with realistic art at milestone 6.
+This lets you change courses quickly while you tune the movement.
 
 | Need | Source | Licence (confirm at download) |
 |---|---|---|
 | Snow, rock, ice textures | ambientCG, Poly Haven | CC0 |
 | Sky and light (HDRI) | Poly Haven | CC0 |
 | Trees, rocks, props | Quaternius, Kenney | CC0 |
-| Rider body and base animation | Quaternius Universal Animation Library, or Mixamo | CC0 / free in games; do not share raw Mixamo files |
+| Test rider and base animation | Unreal mannequin, or Mixamo | Free in games; do not share raw Mixamo files |
+| Final realistic riders | MetaHuman, with clothing made in Blender | Epic terms |
+| Realistic rocks, trees, snow | Fab, including Megascans | Differs per item; some cost money |
 | Snowboard, rails, ramps, gates | Make in Blender | Ours |
 | Trick poses | Make in Blender | Ours |
 | Wind, board and crash sounds | Sonniss GDC bundles, Freesound | Royalty-free / differs per file |
@@ -75,33 +96,33 @@ Keep raw Mixamo files out of git if the repository is public.
 ## 5. Technical design
 
 **Rider physics (highest risk).** Use a custom controller, not a free rigid body.
-- Use a `CharacterBody3D` with ray casts at the nose and tail to find the slope.
+- Write a C++ `UPawnMovementComponent` with sweeps at the nose and tail to find the slope.
 - Ground: gravity along the slope, low drag along the board, high grip across it.
 - Carve: the edge angle sets the turn radius. A tight carve loses speed.
 - Air: spin and flip rates come from input. Slow the spin near the ground to help landings.
 - Landing: compare the board direction with the velocity and the slope. Result: clean, unstable or crash.
-- Rails: a `Path3D` curve. Lock to the curve when the rider is near and the angle is correct.
+- Rails: a `USplineComponent`. Lock to the curve when the rider is near and the angle is correct.
 - Run physics at 120 Hz to prevent missed contacts at high speed.
-- Keep all tuning values in one resource file, so that you can change them during play.
+- Keep all tuning values in one Data Asset, so that you can change them during play.
 
 **Game loop.** Tricks fill a boost meter. Boost gives speed. Speed gives larger jumps.
 Repeated tricks give fewer points. A crash removes part of the meter.
 
-**Courses.** Terrain3D gives the mountain. A main spline gives race progress,
+**Courses.** An Unreal Landscape gives the mountain. Make the height map in Blender. A main spline gives race progress,
 position, reset points and the AI line. Add side routes with separate splines.
 
-**Two players.** Two `SubViewport` nodes, one per player, with one gamepad each.
+**Two players.** Use Unreal's built-in split screen, with one local player per gamepad.
 Design for this from milestone 1; it is difficult to add later.
 
-**Performance target.** 60 fps in split screen on your Mac.
+**Performance target.** 60 fps for one player and for split screen at 1080p. Use upscaling. If split screen is too slow, decrease its quality first.
 
 ```
-project.godot
-scenes/   rider, course, ui, race
-scripts/  rider, tricks, race, ai, camera
-data/     tuning, tricks, riders
-assets/   models, textures, audio, CREDITS.md
-tests/    trick score, landing and race order tests
+SnowboardSupercross.uproject
+Source/     Rider, Tricks, Race, AI, Input (C++)
+Content/    Riders, Courses, UI, Audio, Data
+Plugins/    SDLGamepad (if necessary)
+Art/        Blender source files
+CREDITS.md
 ```
 
 ## 6. Controls and gamepads
@@ -125,52 +146,61 @@ All buttons can be changed in the menu.
 SDL3 already has one, and its documentation shows it on by default on macOS.
 SDL3 also supports DualSense (PS5) controllers.
 
-**Not confirmed:** whether Godot on macOS uses the SDL3 PS3 driver. Test this first:
-1. Connect each gamepad by USB, then by Bluetooth. Print all button and axis values in Godot.
-2. If the DualShock 3 fails, add a small GDExtension that reads gamepads through SDL3.
-3. Send both paths to the same input actions, so that game code does not change.
+**Unreal on macOS.** Forum reports describe faults with more than one gamepad.
+No result confirms DualShock 3 support. Test in this order, by USB and by Bluetooth:
+1. Two DualSense controllers with the built-in Unreal input.
+2. One DualShock 3 with the built-in Unreal input.
+3. If either test fails, write a small Unreal plugin that reads gamepads through SDL3
+   and sends them to Enhanced Input. A commercial SDL3 plugin exists, but its Mac support is not confirmed.
 
-Test in an exported app. Users report gamepad faults in the embedded editor window on macOS.
+Test in a packaged app, not only in the editor.
 Do not use pressure-sensitive buttons or the touchpad for necessary actions.
 Vibration is optional.
 
 ## 7. Milestones
 
-Do each milestone in order. Do not continue until the exit test passes.
+Races come first. All other modes come later. Do not continue until the exit test passes.
 
 | # | Build | Exit test |
 |---|---|---|
-| 0 | Godot project, Mac export, gamepad input | App opens on your Mac; a DualShock 3 and a DualSense each move a box at the same time |
-| 1 | Grey slope, carve, jump, land, chase camera, split screen | You and your dad play for 10 minutes and want to continue |
-| 2 | Spins, flips, grabs, score, boost, crash | You can link jump, trick, boost, jump |
-| 3 | Rails and one complete grey course, 2 to 3 minutes long | No places where the rider gets stuck |
-| 4 | Race rules, timer, reset, 4 AI riders | A full race finishes with correct positions |
-| 5 | Rider models, animation, snow spray, trails, sound, music | 60 fps in split screen |
-| 6 | Menus, 4 riders, 3 courses, saved records | Full session without the editor |
+| 0 | Unreal project, packaged Mac app, gamepads, snow test map | DualShock 3 and DualSense each move a box in split screen; 60 fps; memory stays below 16 GB without heavy swap |
+| 1 | Grey slope, carve, jump, land, chase camera | You and your dad play for 10 minutes and want to continue |
+| 2 | Spins, flips, grabs, boost, crash | You can link jump, trick, boost, jump |
+| 3 | One grey race course with rails and side routes | No places where the rider gets stuck |
+| 4 | **Race mode:** timer, positions, reset, 4 AI riders | A full race finishes with correct positions |
+| 5 | Trick score mode, free ride, menus, saved records | Full session without the editor |
+| 6 | Realistic art on one course: snow, light, riders, spray, sound | 60 fps in split screen |
+| 7 | More courses and riders at the same quality | All modes work on all courses |
 
 Milestone 1 is the most important. If the movement is not fun on a grey slope,
 better art will not correct it.
+
+**Modern additions** (after milestone 5): snow that keeps your tracks, a quick
+rewind after a crash, ghost riders, changing weather, photo mode, remappable controls.
 
 ## 8. Risks
 
 | Risk | Action |
 |---|---|
 | Movement does not feel good | Tune at milestone 1 before any art work |
-| Scope becomes too large | One course until milestone 5 |
-| DualShock 3 does not work in Godot | Test at milestone 0; use the SDL3 extension |
-| Terrain3D and Godot versions do not agree | Pin both versions |
+| Scope becomes too large | One course until milestone 7 |
+| 16 GB is not sufficient | Measure at milestone 0; use the Godot fallback |
+| DualShock 3 or two gamepads do not work | Test at milestone 0; use the SDL3 plugin |
+| Add-ons do not support the engine version | Stay on 5.8 until they do |
 | Fast rider goes through the terrain | 120 Hz physics and swept ray casts |
 | Trick animation takes too long | Blend a few poses in code, not one clip per trick |
 | macOS blocks an unsigned app | Build on the Mac that runs it, or use ad-hoc signing |
 
-## 9. Open questions
+## 9. Answers and open questions
 
-1. Which Mac do you have (chip, memory, macOS version)?
-2. Which discs do you own, and for which console?
-3. How many DualShock 3 and DualSense gamepads do you have? USB or Bluetooth?
-4. Do you want realistic or stylized art? Default: stylized.
-5. Do you want races, trick scores, or free ride first? Default: races.
-6. Do you know Godot, Blender or GDScript?
+Known: M4 Mac with 16 GB, SSX (2012) on PS3, USB and Bluetooth gamepads, races
+first, placeholder art first, realistic art at the end, Godot and Blender experience.
+
+Open:
+1. Which macOS version, and how much free disk space?
+2. Which M4 Mac: MacBook Air, MacBook Pro, Mac mini or iMac? An Air has no fan and slows down when hot.
+3. How many DualShock 3 and DualSense controllers?
+4. Is there a budget for Fab assets, or free assets only?
 
 ## 10. What was not checked
 
