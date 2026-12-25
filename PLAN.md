@@ -129,6 +129,31 @@ Art/        Blender source files
 CREDITS.md
 ```
 
+### Feel target: SSX (2012) on PS3
+
+We match the general feel by play and measurement. We do not copy its code, data,
+courses, characters, art or audio. These notes come from memory: confirm them on the PS3.
+
+| Quality | Target for our game |
+|---|---|
+| Speed | Very fast early in the run; boost is clearly faster |
+| Air | Long, high jumps with time for several tricks |
+| Rotation | Quick to start; easy to stop for a landing |
+| Landing | Forgiving; only a clearly wrong angle causes a crash |
+| Steering | Quick response, with wide and stable carves at high speed |
+| Rails | Strong help to lock on |
+| Flow | Few full stops; quick recovery |
+
+**Measure on the PS3 first.** Record the screen with a phone at 60 fps or more, then count frames:
+1. Time from a stop to full speed, without and with boost.
+2. Time in the air from one medium jump and one large jump.
+3. Time for one full spin and one full flip.
+4. Time to turn from full left to full right.
+5. Time from a crash until you have control again.
+
+Put the results in the tuning Data Asset as start values. Then play both games,
+one after the other, and adjust.
+
 ## 6. Controls and gamepads
 
 The default layout follows the classic PS2 pattern, so your hands already know it.
