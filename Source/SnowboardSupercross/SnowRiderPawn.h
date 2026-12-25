@@ -39,7 +39,6 @@ private:
 	void UpdateCamera(float DeltaSeconds, bool bSnap);
 	void PressSnow(double Steer);
 	void LoadModels();
-	void UpdateGrab(const FRiderInput& Input, float DeltaSeconds);
 	void UpdateBody(const FRiderInput& Input, float DeltaSeconds, bool bSnap);
 
 	/** Camera shake strength. 0 = off. Set this in Config/DefaultGame.ini. */
@@ -69,11 +68,8 @@ private:
 	ERiderLayout Layout = ERiderLayout::Modern;
 	bool bHasModels = false;
 	RiderPose::Mover Pose;
-	RiderPose::GrabChooser GrabChoice;
-	double GrabTweak = 0.0;
 	double PoseTime = 0.0;
 	double CrashView = 0.0;  // 0 = upright, 1 = on the side.
-	bool bSwitch = false;    // The tail is in front after a half turn.
 	double StartOffset = 0.0;
 	double TimeLeft = 0.0;
 	FVector LookDirection = FVector::ForwardVector;

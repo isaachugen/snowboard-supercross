@@ -33,21 +33,6 @@ static double Angle(const Body& B, int Upper, int Lower)
 	return std::acos(std::clamp(A.Dot(C), -1.0, 1.0)) / Rad;
 }
 
-static void Expect(const char* Name, bool bGood)
-{
-	if (!bGood) { ++Faults; std::fprintf(stderr, "FAULT grab choice: %s\n", Name); }
-}
-
-/** Presses A for Gap seconds, then A and B. Returns the grab. */
-static int Choose(bool L1, bool R1, bool L2, bool Extra, double Forward, bool ThenBoth = false, double Gap = 0)
-{
-	GrabChooser G;
-	G.Step(L1, R1, L2, Extra, Forward, 0.01);
-	for (double T = 0; T < Gap; T += 0.01) G.Step(L1, R1, L2, Extra, 0, 0.01);
-	if (ThenBoth) G.Step(true, true, L2, Extra, 0, 0.01);
-	return G.Style;
-}
-
 int main()
 {
 	std::vector<std::pair<const char*, State>> List;
@@ -69,10 +54,15 @@ int main()
 	Add("rail", [](State& S) { S.bRail = true; });
 	Add("switch", [](State& S) { S.bSwitch = true; });
 	Add("crash", [](State& S) { S.bCrash = true; S.Time = 0.1; });
+	Add("boardslide right", [](State& S) { S.bRail = true; S.SlideYaw = 90; });
+	Add("boardslide left", [](State& S) { S.bRail = true; S.SlideYaw = -90; });
+	Add("nose press", [](State& S) { S.bRail = true; S.PressPitch = 16; });
+	Add("tail press", [](State& S) { S.bRail = true; S.PressPitch = -16; });
 	const size_t FirstGrab = List.size();
-	for (int Style = GrabMute; Style < GrabCount; ++Style)
+	for (int Index = 1; Index < RiderSim::GrabCount; ++Index)
 	{
-		Add(GrabName(Style), [Style](State& S) { S.bAir = true; S.Style = Style; S.Tweak = 1; });
+		const Grab Style = static_cast<Grab>(Index);
+		Add(RiderSim::Info(Style).Name, [Style](State& S) { S.bAir = true; S.Style = Style; S.Tweak = 1; });
 	}
 
 	// All blends between two poses must keep the joints closed.
@@ -105,29 +95,17 @@ int main()
 				S.YawRate = Spin;
 				const Pose P = Target(S);
 				const Body B = Solve(P);
-				const int Hand = P.HoldFront > 0 ? 0 : 1;
-				Worst = std::max(Worst, (B[HandL + Hand].Pos + B[HandL + Hand].Rot * Vec{0, 0, -Grip} - HoldPoint(P, Hand)).Size());
+				for (int Hand = 0; Hand < 2; ++Hand)
+				{
+					if ((Hand == 0 ? P.HoldFront : P.HoldBack) <= 0) continue;
+					const Vec Edge = B[Board].Pos + B[Board].Rot * (Hand == 0 ? P.HoldFrontAt : P.HoldBackAt);
+					Worst = std::max(Worst, (B[HandL + Hand].Pos + B[HandL + Hand].Rot * Vec{0, 0, -Grip} - Edge).Size());
+				}
 			}
 		}
-		std::fprintf(stderr, "grab %-10s largest gap %.1f cm\n", List[I].first, Worst * 100);
+		std::fprintf(stderr, "grab %-16s largest gap %.1f cm\n", List[I].first, Worst * 100);
 		if (Worst > 0.04) ++Faults;
 	}
-
-	Expect("L1", Choose(true, false, false, false, 0) == GrabMute);
-	Expect("R1", Choose(false, true, false, false, 0) == GrabIndy);
-	Expect("L1 forward", Choose(true, false, false, false, 1) == GrabNose);
-	Expect("R1 back", Choose(false, true, false, false, -1) == GrabTail);
-	Expect("L1 back", Choose(true, false, false, false, -1) == GrabMelon);
-	Expect("R1 forward", Choose(false, true, false, false, 1) == GrabStalefish);
-	Expect("L2", Choose(false, false, true, false, 0) == GrabMethod);
-	Expect("L1 and R1", Choose(true, true, false, false, 1) == GrabMethod);
-	Expect("R1 soon after L1", Choose(true, false, false, false, 0, true, 0.1) == GrabMethod);
-	Expect("R1 late after L1", Choose(true, false, false, false, 0, true, 0.3) == GrabMute);
-	Expect("Classic R2", Choose(false, false, false, true, 1) == GrabIndy);
-	GrabChooser Released;
-	Released.Step(true, false, false, false, 0, 0.01);
-	Released.Step(false, false, false, false, 0, 0.01);
-	Expect("release", Released.Style == GrabNone);
 
 	std::printf("[\n");
 	for (size_t I = 0; I < List.size(); ++I)

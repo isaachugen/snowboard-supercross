@@ -20,11 +20,6 @@ namespace
 	{
 		return FVector(V.X, V.Y, V.Z) * 100.0; // Metres to centimetres.
 	}
-
-	bool IsAirborne(const RiderSim::Rider& R)
-	{
-		return R.bAir && R.CrashLeft <= 0.0;
-	}
 }
 
 ASnowRiderPawn::ASnowRiderPawn()
@@ -102,7 +97,7 @@ void ASnowRiderPawn::LoadModels()
 
 FString ASnowRiderPawn::GetGrabName() const
 {
-	return FString(ANSI_TO_TCHAR(RiderPose::GrabName(IsAirborne(Rider) ? GrabChoice.Style : RiderPose::GrabNone)));
+	return FString(ANSI_TO_TCHAR(RiderSim::Info(Rider.GrabNow).Name));
 }
 
 void ASnowRiderPawn::BuildMenu()
@@ -159,8 +154,6 @@ void ASnowRiderPawn::Restart()
 	Rider.Pos.Y = StartOffset;
 	TimeLeft = 0.0;
 	bWasOnSnow = false;
-	bSwitch = false;
-	GrabChoice = RiderPose::GrabChooser();
 	UpdateBody(FRiderInput(), 0.0f, true);
 	UpdateRider(0.0f, true);
 	UpdateCamera(0.0f, true);
@@ -201,7 +194,10 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	Controls.bCrouch = Input.bCrouch;
 	Controls.bTuck = Input.Steer.Y > 0.5;
 	Controls.bBoost = Input.bBoost;
-	Controls.bGrab = Input.bL1 || Input.bR1 || Input.bL2 || (Layout == ERiderLayout::Classic && Input.bR2);
+	Controls.Lean = Input.Steer.Y;
+	Controls.bGrabFront = Input.bL1;
+	Controls.bGrabRear = Input.bR1 || (Layout == ERiderLayout::Classic && Input.bR2);
+	Controls.bGrabBoth = Input.bL2;
 
 	// Fixed steps make the movement equal at every frame rate.
 	if (bFreeBoost)
@@ -211,29 +207,14 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	TimeLeft += FMath::Min(DeltaSeconds, 0.1f) * GameSpeed;
 	while (TimeLeft >= StepTime)
 	{
-		const double YawBefore = Rider.Yaw;
 		Rider.Step(Controls, StepTime);
-		// A landing takes whole half turns out of Yaw. After an odd number the rider rides with the tail in front.
-		if (FMath::RoundToInt32((YawBefore - Rider.Yaw) / 180.0) % 2 != 0)
-		{
-			bSwitch = !bSwitch;
-		}
 		TimeLeft -= StepTime;
 	}
 
-	UpdateGrab(Input, DeltaSeconds);
 	UpdateBody(Input, DeltaSeconds, false);
 	PressSnow(Input.Steer.X);
 	UpdateRider(DeltaSeconds, false);
 	UpdateCamera(DeltaSeconds, false);
-}
-
-void ASnowRiderPawn::UpdateGrab(const FRiderInput& Input, float DeltaSeconds)
-{
-	const bool bExtraIndy = Layout == ERiderLayout::Classic && Input.bR2;
-	GrabChoice.Step(Input.bL1, Input.bR1, Input.bL2, bExtraIndy, Input.Steer.Y, DeltaSeconds);
-	const bool bHeld = IsAirborne(Rider) && GrabChoice.Style != RiderPose::GrabNone;
-	GrabTweak = FMath::Clamp(GrabTweak + (bHeld ? 1.0 : -2.0) * DeltaSeconds / 0.4, 0.0, 1.0);
 }
 
 void ASnowRiderPawn::UpdateBody(const FRiderInput& Input, float DeltaSeconds, bool bSnap)
@@ -257,9 +238,11 @@ void ASnowRiderPawn::UpdateBody(const FRiderInput& Input, float DeltaSeconds, bo
 	Now.bTuck = Rider.bTucked;
 	Now.bRail = Rider.Rail >= 0;
 	Now.bCrash = bCrashed;
-	Now.bSwitch = bSwitch;
-	Now.Style = GrabChoice.Style;
-	Now.Tweak = GrabTweak;
+	Now.bSwitch = Rider.bSwitch;
+	Now.Style = Rider.GrabNow;
+	Now.Tweak = Rider.Tweak;
+	Now.SlideYaw = Rider.SlideYaw;
+	Now.PressPitch = Rider.PressPitch;
 	Now.Steer = Input.Steer.X;
 	Now.WindYaw = Rider.WindYaw;
 	Now.WindFlip = Rider.WindFlip;
@@ -284,11 +267,12 @@ void ASnowRiderPawn::UpdateBody(const FRiderInput& Input, float DeltaSeconds, bo
 	else
 	{
 		// Time for most of the way: fast for a grab, a landing or a crash, slower for the rest.
-		const bool bGrabs = IsAirborne(Rider) && GrabChoice.Style != RiderPose::GrabNone;
-		const double Seconds = bCrashed || Rider.Impact > 0.2 ? 0.10 : bGrabs ? 0.12 : Rider.bAir ? 0.20 : 0.25;
+		const bool bGrabs = Rider.GrabNow != RiderSim::Grab::None;
+		const double Seconds = bCrashed || Rider.Impact > 0.2 ? 0.10 : RiderSim::Info(Rider.GrabNow).bSignature || Pose.Now.Loose > 0.02 ? 0.25 : bGrabs ? 0.12 : Rider.bAir ? 0.20 : 0.25;
 		Pose.Step(Wanted, Seconds, FMath::Min(DeltaSeconds, 0.1f));
+		Pose.StepSpin(Rider.GrabNow == RiderSim::Grab::PolarTwist, FMath::Min(DeltaSeconds, 0.1f));
 	}
-	const RiderPose::Body Placed = RiderPose::Solve(Pose.Now);
+	const RiderPose::Body Placed = RiderPose::Solve(Pose.Now, Pose.Spin);
 	for (int32 Index = 0; Index < Parts.Num(); ++Index)
 	{
 		const RiderPose::Placed& One = Placed[Index];
@@ -341,7 +325,7 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 	// The rider spins around the body, and flips over the board direction at take-off.
 	// So a front flip always goes forward, also during a spin. FRotator pitch is nose up.
 	// In switch the body is turned by 180 degrees, so the turn on the snow continues without a jump.
-	const FQuat Trick = FRotator(-Rider.Flip, 0.0, 0.0).Quaternion() * FRotator(0.0, Rider.Yaw + (bSwitch ? 180.0 : 0.0), 0.0).Quaternion()
+	const FQuat Trick = FRotator(-Rider.Flip, 0.0, 0.0).Quaternion() * FRotator(0.0, Rider.Yaw + Rider.SlideYaw + (Rider.bSwitch ? 180.0 : 0.0), 0.0).Quaternion()
 		* FRotator(0.0, 0.0, 90.0 * CrashView).Quaternion();
 	const FQuat Rotation = BaseRotation * Trick;
 
