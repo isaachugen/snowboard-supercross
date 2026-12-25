@@ -61,6 +61,7 @@ FRiderInput FRiderInput::Read(const APlayerController& Controller, ERiderLayout 
 	In.bBoost |= Down(EKeys::LeftShift);
 	In.bL1 |= Down(EKeys::Q);
 	In.bR1 |= Down(EKeys::E);
+	In.bL2 |= Down(EKeys::F);
 	In.bRestart |= Down(EKeys::R);
 
 	In.Spin = Layout == ERiderLayout::Modern ? In.RightStick : In.Steer;

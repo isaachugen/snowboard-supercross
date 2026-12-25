@@ -24,7 +24,7 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 | Crouch, then jump | Hold, then release Space | Cross | Cross |
 | Tuck for speed (turns are slower, no jump) | W | Left stick or D-pad up | Left stick or D-pad up |
 | Spin and flip in the air | Arrow keys | Right stick | Left stick or D-pad |
-| Grab in the air | Q or E | L1, L2, R1 | L1, L2, R1, R2 |
+| Grab in the air (see Tricks) | Q, E, F | L1, R1, L2 | L1, R1 or R2, L2 |
 | Boost on the snow | Left Shift | R2 | Square |
 | Restart the run | R | Triangle | Triangle |
 | Change gamepad layout | Tab | Options / Start | Options / Start |
@@ -59,6 +59,20 @@ and the game loads that file at the next start.
 Poles: blue = course edge, red = ramp, green = finish.
 Hold Space on a ramp and release it near the red poles. Stop the spin before you land.
 All feel values are in `Tuning`, at the top of `Source/SnowboardSupercross/RiderSim.h`.
+
+### Tricks
+
+| Grab | Keyboard | Gamepad |
+|---|---|---|
+| Mute, Indy | Q, E | L1, R1 |
+| Nose, Melon | W + Q, S + Q | Stick up + L1, stick down + L1 |
+| Stalefish, Tail | W + E, S + E | Stick up + R1, stick down + R1 |
+| Method | F, or Q + E | L2, or L1 + R1 |
+| Signature trick, only in a RUSH | F with W, S, or A/D | L2 with the stick |
+
+Hold a grab longer for a stronger pose and more points. Let go of a signature trick before you land, or it gives nothing.
+On a rail: A/D = boardslide, W = nose press, S = tail press. A rotation onto or off a rail gives extra points.
+The same air trick again gives half points until you do three different ones.
 
 **Charge a trick:** hold a spin, flip or grab on the snow for half a second before the jump.
 The body twists while it charges. The trick then starts at once with extra speed, both from a
