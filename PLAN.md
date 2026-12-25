@@ -104,13 +104,43 @@ assets/   models, textures, audio, CREDITS.md
 tests/    trick score, landing and race order tests
 ```
 
-## 6. Milestones
+## 6. Controls and gamepads
+
+The default layout follows the classic PS2 pattern, so your hands already know it.
+Action names in the game are ours.
+
+| Input | On snow | In the air |
+|---|---|---|
+| D-pad or left stick | Steer; pre-wind a spin or flip while crouched | Spin and flip |
+| Cross (hold, then release) | Crouch, then jump | - |
+| Square | Boost; recover after a crash | Tweak the grab |
+| L1, L2, R1, R2 | Push a rival | Grab; combinations give other grabs |
+| Right stick | Board press | - |
+
+A PS2 controls guide confirms the snow column. The grab and tweak inputs come
+from a guide to the PS3 version. Check both against your game manual.
+All buttons can be changed in the menu.
+
+**Library: SDL3** (zlib licence). Do not write or fork a DualShock 3 driver.
+SDL3 already has one, and its documentation shows it on by default on macOS.
+SDL3 also supports DualSense (PS5) controllers.
+
+**Not confirmed:** whether Godot on macOS uses the SDL3 PS3 driver. Test this first:
+1. Connect each gamepad by USB, then by Bluetooth. Print all button and axis values in Godot.
+2. If the DualShock 3 fails, add a small GDExtension that reads gamepads through SDL3.
+3. Send both paths to the same input actions, so that game code does not change.
+
+Test in an exported app. Users report gamepad faults in the embedded editor window on macOS.
+Do not use pressure-sensitive buttons or the touchpad for necessary actions.
+Vibration is optional.
+
+## 7. Milestones
 
 Do each milestone in order. Do not continue until the exit test passes.
 
 | # | Build | Exit test |
 |---|---|---|
-| 0 | Godot project, Mac export, gamepad input | App opens on your Mac; the gamepad moves a box |
+| 0 | Godot project, Mac export, gamepad input | App opens on your Mac; a DualShock 3 and a DualSense each move a box at the same time |
 | 1 | Grey slope, carve, jump, land, chase camera, split screen | You and your dad play for 10 minutes and want to continue |
 | 2 | Spins, flips, grabs, score, boost, crash | You can link jump, trick, boost, jump |
 | 3 | Rails and one complete grey course, 2 to 3 minutes long | No places where the rider gets stuck |
@@ -121,27 +151,28 @@ Do each milestone in order. Do not continue until the exit test passes.
 Milestone 1 is the most important. If the movement is not fun on a grey slope,
 better art will not correct it.
 
-## 7. Risks
+## 8. Risks
 
 | Risk | Action |
 |---|---|
 | Movement does not feel good | Tune at milestone 1 before any art work |
 | Scope becomes too large | One course until milestone 5 |
+| DualShock 3 does not work in Godot | Test at milestone 0; use the SDL3 extension |
 | Terrain3D and Godot versions do not agree | Pin both versions |
 | Fast rider goes through the terrain | 120 Hz physics and swept ray casts |
 | Trick animation takes too long | Blend a few poses in code, not one clip per trick |
 | macOS blocks an unsigned app | Build on the Mac that runs it, or use ad-hoc signing |
 
-## 8. Open questions
+## 9. Open questions
 
 1. Which Mac do you have (chip, memory, macOS version)?
 2. Which discs do you own, and for which console?
-3. Which gamepads do you have?
+3. How many DualShock 3 and DualSense gamepads do you have? USB or Bluetooth?
 4. Do you want realistic or stylized art? Default: stylized.
 5. Do you want races, trick scores, or free ride first? Default: races.
 6. Do you know Godot, Blender or GDScript?
 
-## 9. What was not checked
+## 10. What was not checked
 
 The cloud session could not open most websites or read other GitHub repositories.
 Facts here come from search results and repository descriptions. Confirm
