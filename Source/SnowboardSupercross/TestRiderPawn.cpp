@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -14,6 +15,7 @@ namespace
 	constexpr double TurnRate = 120.0;    // degrees/s
 	constexpr double JumpSpeed = 900.0;   // cm/s
 	constexpr double Gravity = 1800.0;    // cm/s^2
+	constexpr double SpinRate = 650.0;    // degrees/s, start value from PLAN.md
 }
 
 ATestRiderPawn::ATestRiderPawn()
@@ -48,10 +50,20 @@ void ATestRiderPawn::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	Input = FRiderInput::Read(*PC);
+	// The Options button changes the layout for this player.
+	if (PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right) || PC->WasInputKeyJustPressed(EKeys::Tab))
+	{
+		Layout = Layout == ERiderLayout::Modern ? ERiderLayout::Classic : ERiderLayout::Modern;
+	}
+	Input = FRiderInput::Read(*PC, Layout);
 	bSeenGamepad |= Input.bFromGamepad;
 
-	AddActorWorldRotation(FRotator(0.0, Input.Steer.X * TurnRate * DeltaSeconds, 0.0));
+	// In the Classic layout, the left stick spins the rider in the air and does not steer.
+	const bool bInAir = GetActorLocation().Z > 0.0;
+	if (!bInAir || Layout == ERiderLayout::Modern)
+	{
+		AddActorWorldRotation(FRotator(0.0, Input.Steer.X * TurnRate * DeltaSeconds, 0.0));
+	}
 
 	FVector Location = GetActorLocation();
 	const double Speed = MoveSpeed * (Input.bBoost ? BoostFactor : 1.0);
@@ -74,6 +86,12 @@ void ATestRiderPawn::Tick(float DeltaSeconds)
 	{
 		Location.Z = 0.0;
 		VerticalSpeed = 0.0;
+		Box->SetRelativeRotation(FRotator::ZeroRotator);
+	}
+	else
+	{
+		// Only the box rotates. The camera stays level.
+		Box->AddLocalRotation(FRotator(-Input.Spin.Y, Input.Spin.X, 0.0) * (SpinRate * DeltaSeconds));
 	}
 	SetActorLocation(Location);
 

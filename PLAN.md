@@ -155,8 +155,7 @@ courses, characters, art or audio. These notes come from memory: confirm them on
 - Pre-wind: hold the direction opposite to the spin or flip before the jump.
 - A review reports an almost constant 60 fps.
 
-Result for our game: offer two layouts, **Modern** (right stick and R2) and **Classic**
-(Cross, Square and shoulder buttons). Each player selects one. Boost works on the ground only.
+Result for our game: offer two layouts, **Modern** and **Classic** (see section 6). Each player selects one. Boost works on the ground only.
 
 Sources: https://kb.speeddemosarchive.com/SSX_(2012),
 https://www.trueachievements.com/game/SSX/walkthrough/2,
@@ -191,20 +190,20 @@ flip rate and crash recovery. Tune those by play.
 
 ## 6. Controls and gamepads
 
-The default layout follows the classic PS2 pattern, so your hands already know it.
-Action names in the game are ours.
+Each player selects a layout. **Modern is the default**, because the right stick
+is how the players remember the PS3 game.
 
-| Input | On snow | In the air |
+| Action | Modern (default) | Classic |
 |---|---|---|
-| D-pad or left stick | Steer; pre-wind a spin or flip while crouched | Spin and flip |
-| Cross (hold, then release) | Crouch, then jump | - |
-| Square | Boost; recover after a crash | Tweak the grab |
-| L1, L2, R1, R2 | Push a rival | Grab; combinations give other grabs |
-| Right stick | Board press | - |
+| Steer | Left stick or D-pad | Left stick or D-pad |
+| Crouch, then jump | Hold, then release Cross | Same |
+| Spin and flip in the air | Right stick | Left stick or D-pad |
+| Boost on the ground | R2 | Square |
+| Grab | L1, L2, R1; combinations give other grabs | L1, L2, R1, R2 |
+| Tweak the grab | R2 | Square |
 
-A PS2 controls guide confirms the snow column. The grab and tweak inputs come
-from a guide to the PS3 version. Check both against your game manual.
-All buttons can be changed in the menu.
+One review gives a different PS3 layout: spins on the left stick, grabs on the right stick.
+Players can change all buttons in the menu, so either preference works.
 
 **Library: SDL3** (zlib licence). Do not write or fork a DualShock 3 driver.
 SDL3 already has one, and its documentation shows it on by default on macOS.

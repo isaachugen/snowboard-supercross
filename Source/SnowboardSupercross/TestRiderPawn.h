@@ -19,6 +19,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	const FRiderInput& GetRiderInput() const { return Input; }
+	ERiderLayout GetLayout() const { return Layout; }
 	bool HasSeenGamepad() const { return bSeenGamepad; }
 
 private:
@@ -32,6 +33,7 @@ private:
 	TObjectPtr<UCameraComponent> Camera;
 
 	FRiderInput Input;
+	ERiderLayout Layout = ERiderLayout::Modern;
 	double VerticalSpeed = 0.0;
 	bool bWasCrouched = false;
 	bool bSeenGamepad = false;

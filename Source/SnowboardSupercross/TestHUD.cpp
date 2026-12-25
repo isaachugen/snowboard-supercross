@@ -37,10 +37,14 @@ void ATestHUD::DrawHUD()
 		bSeen ? TEXT("GAMEPAD OK") : TEXT("press a gamepad button")),
 		bSeen ? FLinearColor::Green : FLinearColor::Yellow);
 
+	Line(Rider->GetLayout() == ERiderLayout::Modern
+		? TEXT("Modern: right stick spins, R2 boosts   (Options: change)")
+		: TEXT("Classic: left stick spins, Square boosts   (Options: change)"), FLinearColor::White);
+
 	const FRiderInput& In = Rider->GetRiderInput();
 	Line(FString::Printf(TEXT("Steer %+.2f %+.2f   Right stick %+.2f %+.2f"),
-		In.Steer.X, In.Steer.Y, In.BoardPress.X, In.BoardPress.Y), FLinearColor::White);
-	Line(Mark(TEXT("CROSS"), In.bCrouch) + Mark(TEXT("SQUARE"), In.bBoost) + Mark(TEXT("L1"), In.bL1)
+		In.Steer.X, In.Steer.Y, In.RightStick.X, In.RightStick.Y), FLinearColor::White);
+	Line(Mark(TEXT("CROSS"), In.bCrouch) + Mark(TEXT("BOOST"), In.bBoost) + Mark(TEXT("L1"), In.bL1)
 		+ Mark(TEXT("L2"), In.bL2) + Mark(TEXT("R1"), In.bR1) + Mark(TEXT("R2"), In.bR2), FLinearColor::White);
 
 	TArray<FInputDeviceId> Devices;

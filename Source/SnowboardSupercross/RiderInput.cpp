@@ -20,7 +20,7 @@ namespace
 	}
 }
 
-FRiderInput FRiderInput::Read(const APlayerController& Controller)
+FRiderInput FRiderInput::Read(const APlayerController& Controller, ERiderLayout Layout)
 {
 	const auto Down = [&Controller](const FKey& Key) { return Controller.IsInputKeyDown(Key); };
 	const auto Axis = [&Down](const FKey& Positive, const FKey& Negative)
@@ -30,7 +30,7 @@ FRiderInput FRiderInput::Read(const APlayerController& Controller)
 
 	FRiderInput In;
 	In.Steer = ReadStick(Controller, EKeys::Gamepad_LeftX, EKeys::Gamepad_LeftY);
-	In.BoardPress = ReadStick(Controller, EKeys::Gamepad_RightX, EKeys::Gamepad_RightY);
+	In.RightStick = ReadStick(Controller, EKeys::Gamepad_RightX, EKeys::Gamepad_RightY);
 
 	const FVector2D DPad(
 		Axis(EKeys::Gamepad_DPad_Right, EKeys::Gamepad_DPad_Left),
@@ -41,13 +41,13 @@ FRiderInput FRiderInput::Read(const APlayerController& Controller)
 	}
 
 	In.bCrouch = Down(EKeys::Gamepad_FaceButton_Bottom);
-	In.bBoost = Down(EKeys::Gamepad_FaceButton_Left);
 	In.bL1 = Down(EKeys::Gamepad_LeftShoulder);
 	In.bR1 = Down(EKeys::Gamepad_RightShoulder);
 	In.bL2 = Down(EKeys::Gamepad_LeftTrigger);
 	In.bR2 = Down(EKeys::Gamepad_RightTrigger);
+	In.bBoost = Layout == ERiderLayout::Modern ? In.bR2 : Down(EKeys::Gamepad_FaceButton_Left);
 
-	In.bFromGamepad = !In.Steer.IsZero() || !In.BoardPress.IsZero() || In.bCrouch || In.bBoost
+	In.bFromGamepad = !In.Steer.IsZero() || !In.RightStick.IsZero() || In.bCrouch || In.bBoost
 		|| In.bL1 || In.bR1 || In.bL2 || In.bR2;
 
 	// Keyboard fallback, so that player 1 can test without a gamepad.
@@ -58,5 +58,12 @@ FRiderInput FRiderInput::Read(const APlayerController& Controller)
 	}
 	In.bCrouch |= Down(EKeys::SpaceBar);
 	In.bBoost |= Down(EKeys::LeftShift);
+
+	In.Spin = Layout == ERiderLayout::Modern ? In.RightStick : In.Steer;
+	const FVector2D SpinKeys(Axis(EKeys::Right, EKeys::Left), Axis(EKeys::Up, EKeys::Down));
+	if (!SpinKeys.IsZero())
+	{
+		In.Spin = SpinKeys;
+	}
 	return In;
 }

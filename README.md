@@ -17,12 +17,17 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 
 ## Controls in the test
 
-| PS5 / PS3 | Keyboard (player 1) | Result |
-|---|---|---|
-| Left stick or D-pad | W A S D | Move and turn |
-| Cross: hold, then release | Space | Crouch, then jump |
-| Square | Left Shift | Boost |
-| L1, L2, R1, R2, right stick | - | Shown on the screen only |
+Press **Options** (PS5) or **Start** (PS3) to change the layout for your player.
+
+| Action | Modern (default) | Classic | Keyboard (player 1) |
+|---|---|---|---|
+| Move and turn | Left stick or D-pad | Left stick or D-pad | W A S D |
+| Crouch, then jump | Hold, then release Cross | Same | Space |
+| Spin and flip in the air | **Right stick** | Left stick or D-pad | Arrow keys |
+| Boost | R2 | Square | Left Shift |
+| Change layout | Options / Start | Same | Tab |
+
+L1, L2 and R1 only show on the screen for now.
 
 ## Test list
 
