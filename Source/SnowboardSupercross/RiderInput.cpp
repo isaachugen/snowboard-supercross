@@ -47,8 +47,9 @@ FRiderInput FRiderInput::Read(const APlayerController& Controller, ERiderLayout 
 	In.bR2 = Down(EKeys::Gamepad_RightTrigger);
 	In.bBoost = Layout == ERiderLayout::Modern ? In.bR2 : Down(EKeys::Gamepad_FaceButton_Left);
 
+	In.bRestart = Down(EKeys::Gamepad_FaceButton_Top);
 	In.bFromGamepad = !In.Steer.IsZero() || !In.RightStick.IsZero() || In.bCrouch || In.bBoost
-		|| In.bL1 || In.bR1 || In.bL2 || In.bR2;
+		|| In.bRestart || In.bL1 || In.bR1 || In.bL2 || In.bR2;
 
 	// Keyboard fallback, so that player 1 can test without a gamepad.
 	const FVector2D Keys(Axis(EKeys::D, EKeys::A), Axis(EKeys::W, EKeys::S));
@@ -58,6 +59,9 @@ FRiderInput FRiderInput::Read(const APlayerController& Controller, ERiderLayout 
 	}
 	In.bCrouch |= Down(EKeys::SpaceBar);
 	In.bBoost |= Down(EKeys::LeftShift);
+	In.bL1 |= Down(EKeys::Q);
+	In.bR1 |= Down(EKeys::E);
+	In.bRestart |= Down(EKeys::R);
 
 	In.Spin = Layout == ERiderLayout::Modern ? In.RightStick : In.Steer;
 	const FVector2D SpinKeys(Axis(EKeys::Right, EKeys::Left), Axis(EKeys::Up, EKeys::Down));

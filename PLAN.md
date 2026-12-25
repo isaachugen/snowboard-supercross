@@ -1,7 +1,8 @@
 # Project plan: "Cornice Rush" (working title)
 
 An original arcade snowboard racer for macOS, for two players on one Mac.
-Status: milestone 0 code is written. It is not compiled or tested on a Mac yet.
+Status: code for the controller test (0) and the snow movement (1) is written. The movement math
+passes its tests. The Unreal code is not compiled on a Mac yet.
 
 ## 1. Two tracks
 
@@ -222,7 +223,8 @@ Vibration is optional.
 
 ## 7. Milestones
 
-Races come first. All other modes come later. Do not continue until the exit test passes.
+Races and trick events come first, because the players played these the most. Other modes come later.
+Milestone 1 can start with a keyboard while the gamepads are not available.
 
 | # | Build | Exit test |
 |---|---|---|
@@ -230,8 +232,8 @@ Races come first. All other modes come later. Do not continue until the exit tes
 | 1 | Grey slope, carve, jump, land, chase camera | You and your dad play for 10 minutes and want to continue |
 | 2 | Spins, flips, grabs, boost, crash | You can link jump, trick, boost, jump |
 | 3 | One grey race course with rails and side routes | No places where the rider gets stuck |
-| 4 | **Race mode:** timer, positions, reset, 4 AI riders | A full race finishes with correct positions |
-| 5 | Trick score mode, free ride, menus, saved records | Full session without the editor |
+| 4 | **Race mode:** timer, positions, reset, 4 AI riders. **Trick mode:** score, combos, target scores | A full race and a full trick event finish with correct results |
+| 5 | Free ride, menus, saved records | Full session without the editor |
 | 6 | Realistic art on one course: snow, light, riders, spray, sound | 60 fps in split screen |
 | 7 | More courses and riders at the same quality | All modes work on all courses |
 

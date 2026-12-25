@@ -27,6 +27,7 @@ struct FRiderInput
 	bool bR1 = false;
 	bool bL2 = false;
 	bool bR2 = false;
+	bool bRestart = false;                        // Triangle.
 	bool bFromGamepad = false;
 
 	static FRiderInput Read(const APlayerController& Controller, ERiderLayout Layout);

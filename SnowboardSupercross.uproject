@@ -5,5 +5,8 @@
 	"Description": "Cornice Rush: an original arcade snowboard racer",
 	"Modules": [
 		{ "Name": "SnowboardSupercross", "Type": "Runtime", "LoadingPhase": "Default" }
+	],
+	"Plugins": [
+		{ "Name": "ProceduralMeshComponent", "Enabled": true }
 	]
 }

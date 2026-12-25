@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: Scripts/mac.sh check | build | play | package
+# Usage: Scripts/mac.sh check | build | slope | controllers | package
 # Set UE_ROOT if Unreal is not in "/Users/Shared/Epic Games".
 set -euo pipefail
 
@@ -26,14 +26,16 @@ case "${1:-}" in
     df -h "$ROOT" | tail -1
     ;;
   build) build ;;
-  play)
+  slope | controllers)
+    MODE=SlopeGameMode
+    [[ "$1" == controllers ]] && MODE=TestGameMode
     build
     "$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$PROJECT" \
-      -game -windowed -ResX=1600 -ResY=900 -log
+      "/Engine/Maps/Entry?game=/Script/SnowboardSupercross.$MODE" -game -windowed -ResX=1600 -ResY=900 -log
     ;;
   package)
     "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun -project="$PROJECT" \
       -platform=Mac -clientconfig=Development -build -cook -stage -pak -archive -archivedirectory="$ROOT/Packaged"
     ;;
-  *) echo "Usage: $0 check | build | play | package" >&2; exit 1 ;;
+  *) echo "Usage: $0 check | build | slope | controllers | package" >&2; exit 1 ;;
 esac
