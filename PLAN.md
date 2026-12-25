@@ -23,7 +23,9 @@ You own SSX for PS3, so the tool is **RPCS3**. It has native arm64 Mac builds.
 - No result was found for this game on an M4. One user with an M4 Pro reported that no games ran.
 - A new graphics driver (KosmicKrisp) needs macOS 26 or newer.
 
-Do not depend on this track. If it fails, use the PS3 to compare the controls and speed.
+The PS3 is broken, so RPCS3 is the only way to play your disc now. A Mac has no disc drive:
+you need a USB Blu-ray drive that can read PS3 discs. Check the RPCS3 list of compatible
+drives before you buy one. Do not depend on this track.
 
 ## 3. Track B: engine
 
@@ -160,15 +162,30 @@ Sources: https://kb.speeddemosarchive.com/SSX_(2012),
 https://www.trueachievements.com/game/SSX/walkthrough/2,
 https://www.gamesradar.com/uk/ssx-review
 
-**Measure on the PS3 first.** Record the screen with a phone at 60 fps or more, then count frames:
-1. Time from a stop to full speed, without and with boost.
-2. Time in the air from one medium jump and one large jump.
-3. Time for one full spin and one full flip.
-4. Time to turn from full left to full right.
-5. Time from a crash until you have control again.
+### Timing measured from video
 
-Put the results in the tuning Data Asset as start values. Then play both games,
-one after the other, and adjust.
+The PS3 is broken, so these values come from one official New Zealand gameplay clip
+(Internet Archive, `youtube-2D7kLkJhyjU`, 30 fps). Its display shows time, speed and distance.
+Only the timing is used. The clip is not in this repository, and no content from it goes into our game.
+
+| Quantity | Measured | Start value for our game |
+|---|---|---|
+| Ground speed before a jump | 135 to 180 km/h | Cruise 150 km/h |
+| Highest speed seen | 216 km/h, near the end of a long drop | Limit 230 km/h |
+| Lowest speed, at the top of a jump | 53 and 73 km/h | Result of the physics |
+| Time in the air, two large jumps | About 3.7 s and 5 s | 3 to 5 s on large jumps |
+| Effective gravity | 19 to 28 m/s2, by jump and direction | 23 m/s2 |
+| Spin rate | About 560 and 750 degrees/s | 650 degrees/s |
+
+Conclusions:
+- Gravity is more than twice the real value. Jumps are large because the ramps send
+  the rider up steeply at high speed, not because gravity is low.
+- Gravity can be stronger going up than coming down. Keep two separate values.
+- Course ramps must be steep. Movement values alone will not give this feel.
+
+Limits: two jumps from one edited promotional clip. Air times are estimated from when
+the distance display stops. Speeds are read by eye. Not measured: acceleration, boost, turn rate,
+flip rate and crash recovery. Tune those by play.
 
 ## 6. Controls and gamepads
 
