@@ -1,8 +1,12 @@
+#include "../Source/SnowboardSupercross/CourseMesh.h"
 #include "../Source/SnowboardSupercross/RiderSim.h"
 #include "../Source/SnowboardSupercross/SnowTrack.h"
 
+#include <chrono>
 #include <cstdio>
 #include <functional>
+#include <map>
+#include <tuple>
 #include <vector>
 
 using namespace RiderSim;
@@ -51,6 +55,179 @@ static void Print(const char* Name, const Result& X)
 	std::printf("%-12s time %5.1f s  max %3.0f km/h  score %5d  crashes %d  air:", Name, X.R.Time, X.MaxKmh, X.R.Score, X.R.Crashes);
 	for (double A : X.Airs) std::printf(" %.1f", A);
 	std::printf("\n");
+}
+
+/** Side of a route at X. Outside the route, the rider uses the main line. */
+static double RouteSide(const Slope::Route& Line, double X)
+{
+	const auto& P = Line.Points;
+	if (X < P.front().X || X > P.back().X)
+	{
+		const Slope::Route& Main = Slope::Active().Routes[0];
+		return &Main == &Line ? (X < P.front().X ? P.front().Y : P.back().Y) : RouteSide(Main, X);
+	}
+	size_t I = 1;
+	while (P[I].X < X) ++I;
+	return P[I - 1].Y + (P[I].Y - P[I - 1].Y) * (X - P[I - 1].X) / (P[I].X - P[I - 1].X);
+}
+
+/** The snow has no holes, no uphill parts, no steps and no places that hold a rider. */
+static void CheckGround()
+{
+	const Slope::Course& C = Slope::Active();
+	const Slope::Terrain& T = *C.Land;
+	CHECK(std::abs(Slope::Center(0)) < 0.5 && std::abs(Slope::Center(30)) < 1.5); // Riders start near Y = 0, heading downhill.
+
+	double Steepest = 0;
+	for (double X = -10; X < C.Length(); X += 5)
+	{
+		const double Middle = Slope::Center(X);
+		CHECK(std::abs(Middle) + Slope::HalfWidth + 20 < -CourseMesh::StartY);
+		CHECK(std::abs(Slope::Center(X + 1) - Slope::Center(X - 1)) / 2 < 0.5);
+		for (double Off = -75; Off <= 75; Off += 5)
+		{
+			// Downhill everywhere on the course, along the direction of the centre line.
+			if (X > 0 && X < C.Finish - 5)
+			{
+				CHECK(Slope::BaseHeight(X + 4, Slope::Center(X + 4) + Off) < Slope::BaseHeight(X, Middle + Off) - 0.1);
+			}
+		}
+	}
+	// Continuous in both directions, also where the fine grid changes to the far mountains. Only lips have a step.
+	const auto NearRamp = [&](double X, double Y) {
+		for (const Slope::Ramp& R : C.Ramps)
+			if (X > R.X - 1 && X < R.Lip() + 2 && Slope::RampAcross(R, Y) + Slope::RampAcross(R, Y + 0.05) > 0) return true;
+		return false;
+	};
+	for (double X = -120; X < C.Length() + 200; X += 7.3)
+	{
+		const double Middle = Slope::Center(X);
+		double Last = Slope::Height(X, Middle - 260);
+		for (double Off = -259.95; Off < 260; Off += 0.05)
+		{
+			const double Now = Slope::Height(X, Middle + Off);
+			const bool bCourse = std::abs(Off) < 78 && X > 0 && X < C.Finish;
+			if (!NearRamp(X, Middle + Off - 0.05)) { CHECK(std::abs(Now - Last) < (bCourse ? 0.18 : 0.6)); if (std::abs(Now - Last) > (bCourse ? 0.18 : 0.6)) std::printf("step X %.0f off %.0f: %.2f\n", X, Off, Now - Last); if (bCourse) Steepest = std::max(Steepest, std::abs(Now - Last) / 0.05); }
+			Last = Now;
+		}
+	}
+	for (double Off = -190; Off <= 190; Off += 9.7)
+	{
+		const auto At = [&](double X) { return Slope::Height(X, Slope::Center(X) + Off); };
+		double Last = At(-120);
+		for (double X = -119.95; X < C.Length() + 200; X += 0.05)
+		{
+			const double Now = At(X);
+			if (!NearRamp(X, Slope::Center(X) + Off)) CHECK(std::abs(Now - Last) < 0.4);
+			Last = Now;
+		}
+	}
+	// Each ramp has a lip across its full width, and a landing that goes down.
+	for (const Slope::Ramp& R : C.Ramps)
+	{
+		const double Y = Slope::RampY(R);
+		double Low = 1e9, High = -1e9;
+		for (double Side = -R.HalfWidth; Side <= R.HalfWidth; Side += 1)
+		{
+			const double Z = Slope::Height(R.Lip(), Y + Side);
+			Low = std::min(Low, Z);
+			High = std::max(High, Z);
+			CHECK(Z - Slope::Height(R.Lip() + Slope::DropLength, Y + Side) > R.Height * 0.8);
+		}
+		CHECK(High - Low < R.HalfWidth * 0.35);
+		const auto Landing = [&](double After) { return Slope::BaseHeight(R.Lip() + After, Slope::Center(R.Lip() + After) + R.Y); };
+		for (double After = 40; After < 240; After += 20) CHECK(Landing(After) - Landing(After + 20) > 20 * 0.18);
+		CHECK((Landing(40) - Landing(200)) / 160 > 0.33);
+	}
+
+	// A rider who stops at any place, also on a ramp, moves on without input.
+	int Places = 0;
+	for (double X = 10; X < C.Finish - 100; X += 23)
+	{
+		for (double Off = -72; Off <= 72; Off += 12)
+		{
+			Rider R;
+			const double Y = Slope::Center(X) + Off;
+			R.Pos = {X, Y, Slope::Height(X, Y)};
+			R.Vel = {0.1, 0, 0};
+			for (int I = 0; I < 120 * 25 && R.Pos.X < X + 80; ++I) R.Step({}, 1 / 120.0);
+			CHECK(R.Pos.X >= X + 80);
+			if (R.Pos.X < X + 80) std::printf("stuck: X %.0f, side %.0f\n", X, Off);
+			++Places;
+		}
+	}
+
+	// The snow is one closed surface: each edge has two triangles, except at the far border of the mountains.
+	std::map<std::tuple<long, long, long>, int> Ids;
+	std::map<std::pair<int, int>, int> Edges;
+	const auto Id = [&](const Vec& P) {
+		return Ids.emplace(std::tuple{std::lround(P.X * 1000), std::lround(P.Y * 1000), std::lround(P.Z * 1000)}, static_cast<int>(Ids.size())).first->second;
+	};
+	const auto Face = [&](const Vec& P, const Vec& Q, const Vec& O) {
+		const double Area = (Q.X - P.X) * (O.Y - P.Y) - (Q.Y - P.Y) * (O.X - P.X);
+		CHECK(Area < 0); // Every triangle shows its upper side.
+		if (Area >= 0) std::printf("step X %.1f off %.1f: turned %f (%.1f %.1f) (%.1f %.1f)\n", P.X, P.Y - Slope::Center(P.X), Area, Q.X, Q.Y - Slope::Center(Q.X), O.X, O.Y - Slope::Center(O.X));
+		const int K[3] = {Id(P), Id(Q), Id(O)};
+		for (int I = 0; I < 3; ++I) ++Edges[{std::min(K[I], K[(I + 1) % 3]), std::max(K[I], K[(I + 1) % 3])}];
+	};
+	const CourseMesh::Mesh Far = CourseMesh::MakeFar();
+	const auto FarPoint = [&](size_t K) { return Far.Points[static_cast<size_t>(Far.Triangles[K])]; };
+	for (size_t K = 0; K < Far.Triangles.size(); K += 3) Face(FarPoint(K), FarPoint(K + 1), FarPoint(K + 2));
+	size_t BandPoints = 0;
+	for (int Band = 0; Band < CourseMesh::BandCount(); ++Band)
+	{
+		const CourseMesh::Mesh M = CourseMesh::BandPoints(Band);
+		BandPoints += M.Points.size();
+		constexpr size_t Row = CourseMesh::Across + 1;
+		const double Edge = Slope::Center(CourseMesh::StartX + Band * CourseMesh::BandCells);
+		CHECK(M.Points[0].Y < Edge - Slope::HalfWidth - 2 && M.Points[Row - 1].Y > Edge + Slope::HalfWidth + 2);
+		for (size_t I = 0; I < CourseMesh::BandCells; ++I)
+			for (size_t J = 0; J < CourseMesh::Across; ++J)
+			{
+				const size_t A = I * Row + J;
+				Face(M.Points[A], M.Points[A + 1], M.Points[A + Row]);
+				Face(M.Points[A + 1], M.Points[A + Row + 1], M.Points[A + Row]);
+			}
+	}
+	size_t Open = 0;
+	for (const auto& [Key, Count] : Edges) { CHECK(Count <= 2); Open += Count == 1; }
+	CHECK(Open == 2 * (T.FarX.size() - 1) + 2 * (T.FarY.size() - 1));
+
+	// Fine tiles meet the bands and each other without a gap.
+	for (double X0 = 100; X0 < C.Finish; X0 += 355)
+	{
+		using namespace SnowTrack;
+		const double Y0 = std::floor(Slope::Center(X0) / TileSize) * TileSize;
+		for (int K = 0; K <= Cells; ++K)
+		{
+			const auto Line = [&](double AX, double AY, double BX, double BY, double S) { return Slope::Height(AX, AY) * (1 - S) + Slope::Height(BX, BY) * S; };
+			const int Cell = std::min(K / 8, 4);
+			const double S = (K - Cell * 8) / 8.0;
+			CHECK(std::abs(CourseMesh::TileHeight(X0, Y0, 0, K) - Line(X0, Y0 + Cell, X0, Y0 + Cell + 1, S)) < 1e-9);
+			CHECK(std::abs(CourseMesh::TileHeight(X0, Y0, K, Cells) - Line(X0 + Cell, Y0 + 5, X0 + Cell + 1, Y0 + 5, S)) < 1e-9);
+			CHECK(std::abs(CourseMesh::TileHeight(X0, Y0, K, Cells) - CourseMesh::TileHeight(X0, Y0 + TileSize, K, 0)) < 1e-9);
+			CHECK(std::abs(CourseMesh::TileHeight(X0, Y0, Cells, K) - CourseMesh::TileHeight(X0 + TileSize, Y0, 0, K)) < 1e-9);
+		}
+	}
+	std::printf("ground: %d start places, steepest side %.2f, bands %zu points, mountains %zu points and %zu triangles, %zu trees, data %zu KB\n",
+		Places, Steepest, BandPoints, Far.Points.size(), Far.Triangles.size() / 3, CourseMesh::FarTrees().size(),
+		(T.Near.size() + T.Far.size() + T.Center.size()) * sizeof(float) / 1024);
+}
+
+/** Cost of one call on the course, in nanoseconds. */
+static void PrintHeightCost()
+{
+	const Slope::Course& C = Slope::Active();
+	const auto Start = std::chrono::steady_clock::now();
+	double Sum = 0;
+	constexpr int Calls = 2000000;
+	for (int I = 0; I < Calls; ++I)
+	{
+		const double X = 10 + (I * 0.37) - std::floor(I * 0.37 / (C.Finish - 20)) * (C.Finish - 20);
+		Sum += Slope::Height(X, (I % 97) - 48.0);
+	}
+	const double Seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - Start).count();
+	std::printf("Height: %.0f ns%s\n", Seconds / Calls * 1e9, Sum == 0 ? " " : "");
 }
 
 int main()
@@ -264,6 +441,54 @@ int main()
 		}
 		std::printf("best %.1f s on side %.0f, best score %d\n", Best, BestSide, BestScore);
 		CHECK(Best < Easy.R.Time);
+		PrintHeightCost();
+		if (!C.Land) continue;
+
+		CHECK(Easy.R.Time > 60 && Easy.R.Time < 100);
+		CHECK(C.Routes.size() >= 3); // The main line and two choices.
+		for (const Slope::Route& Line : C.Routes)
+		{
+			// Normal skill: jumps on the ramps of the route, one grab or half spin in each long air, and a tuck where the course is open.
+			const auto Ride = [&](bool bHard) {
+				return Run([&](const Rider& R) {
+					Controls X = Jumper(R);
+					X.Steer = Follow(R, RouteSide(Line, R.Pos.X + 45));
+					const double Up = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
+					X.bGrab = R.bAir && Up > 3;
+					if (R.bAir && R.Vel.Z > 0) X.SpinYaw = 1;
+					X.bTuck = bHard && !R.bAir;
+					X.bBoost = bHard && !R.bAir;
+					return X;
+				});
+			};
+			const Result Normal = Ride(false), Hard = Ride(true);
+			std::printf("%s\n", Line.Name);
+			Print("  normal", Normal);
+			Print("  tuck+boost", Hard);
+			for (const Result& X : {Normal, Hard})
+			{
+				CHECK(X.R.bFinished && X.R.Crashes <= 1);
+				for (double A : X.Airs) CHECK(A < 6.5);
+			}
+			CHECK(Normal.R.Time > 55 && Normal.R.Time < 100);
+		}
+		{
+			// After the finish the rider stops on the snow, far before the end of the course, also with full speed and all keys held.
+			for (const double Side : {-60.0, 0.0, 60.0})
+			{
+				Rider R;
+				R.Pos = {C.Finish - 1, Slope::Center(C.Finish - 1) + Side, 0};
+				R.Pos.Z = Slope::Height(R.Pos.X, R.Pos.Y);
+				R.Vel = Vec{1, 0, -C.Grade}.Unit() * R.T.MaxSpeed;
+				R.bRush = true;
+				Controls X;
+				X.bTuck = X.bBoost = true;
+				for (int I = 0; I < 120 * 60; ++I) R.Step(X, 1 / 120.0);
+				std::printf("stops %.0f m after the finish\n", R.Pos.X - C.Finish);
+				CHECK(R.Vel.Size() < 0.5 && R.Crashes == 0 && R.Pos.X - C.Finish > 150 && R.Pos.X < C.Length() - 150);
+			}
+		}
+		CheckGround();
 	}
 	Slope::Select(0);
 	std::printf(Failures ? "%d FAILED\n" : "All tests passed\n", Failures);

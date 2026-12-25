@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <utility>
 #include <vector>
 
 namespace RiderSim
@@ -32,84 +34,108 @@ namespace Slope
 
 	struct Ramp { double X, Y, Length = 35, Height = 17, HalfWidth = 11; double Lip() const { return X + Length; } };
 	struct Rail { double X0, Y0, X1, Y1, Lift = 0.7; };
-	struct Drop { double X, Length, Height; };                 // A steep part that the rider can jump.
-	struct Ridge { double X0, X1, Y, HalfWidth, Height; };     // Divides the course into two routes.
+	struct Grove { double X0, X1, Y, HalfWidth; };             // Scenery that stands between two routes.
+	struct Point { double X, Y; };
+	struct Route { const char* Name; std::vector<Point> Points; }; // A line that a rider can choose.
 	enum class Scenery : uint8_t { None, Trees, IceSpires, Rocks };
+
+	/**
+	 * The ground of one mountain. Near is a grid of 4 m cells that follows the centre line: smooth, for riding.
+	 * Far is one coarse mesh of all the mountains around it. Its rows and columns become wider with the distance.
+	 */
+	struct Terrain
+	{
+		static constexpr double Cell = 4.0, X0 = -32.0, Half = 112.0;
+		static constexpr double Solid = 98.0, Fade = 10.0; // Near is exact up to Solid. It then changes to Far.
+		int Rows = 0, Columns = 0;
+		double Grade = 0;
+		std::vector<float> Center, Near;        // Near = height above the plane -Grade * X.
+		std::vector<double> FarX, FarY;
+		std::vector<float> Far;                 // Full height, one row after the other.
+	};
 
 	struct Course
 	{
 		const char* Name = "";
 		double Finish = 2400;
-		double Grade = 0.42;
-		double Bend1 = 0, Bend1Length = 1000, Bend2 = 0, Bend2Length = 500;
+		double Runout = 200;   // Snow after the finish.
+		double Grade = 0.42;   // Average steepness.
 		double Edge = 45;      // Where the raised sides start.
-		double Bank = 0.012;   // How steep the raised sides are.
-		double Roll = 0, RollLength = 120;
+		double Bank = 0.012;   // How steep the raised sides are. Only for a course without Land.
 		Scenery Props = Scenery::None;
 		double Density = 0;    // Scenery, 0 to 1.
 		double Red = 0.95, Green = 0.98, Blue = 1.0; // Snow tint.
 		std::vector<Ramp> Ramps;
 		std::vector<Rail> Rails;
-		std::vector<Drop> Drops;
-		std::vector<Ridge> Ridges;
-		double Length() const { return Finish + 200; }
+		std::vector<Grove> Groves;
+		std::vector<Route> Routes; // The first one is the main line.
+		std::shared_ptr<const Terrain> Land;
+		double Length() const { return Finish + Runout; }
 	};
 
+	/** Reads one group of numbers from CourseData.h. Each number is the difference from a guess of its neighbours. */
+	inline std::vector<float> Unpack(const char* Text, int Rows, int Columns, double Unit)
+	{
+		const auto Value = [](char C) {
+			return C >= 'a' ? C - 'a' + 26 : C >= 'A' ? C - 'A' : C >= '0' ? C - '0' + 52 : C == '+' ? 62 : 63;
+		};
+		std::vector<float> Out(static_cast<size_t>(Rows) * static_cast<size_t>(Columns));
+		std::vector<int> Above(static_cast<size_t>(Columns), 0);
+		size_t K = 0;
+		for (int I = 0; I < Rows; ++I)
+		{
+			int Left = 0, Corner = 0;
+			for (int& Up : Above)
+			{
+				unsigned Raw = 0;
+				for (int Shift = 0; ; Shift += 5)
+				{
+					const unsigned Part = static_cast<unsigned>(Value(*Text++));
+					Raw |= (Part & 31u) << Shift;
+					if (Part < 32u) break;
+				}
+				const int Delta = (Raw & 1u) ? -static_cast<int>(Raw >> 1) - 1 : static_cast<int>(Raw >> 1);
+				const int Now = Delta + Left + Up - Corner;
+				Corner = Up;
+				Left = Up = Now;
+				Out[K++] = static_cast<float>(Now * Unit);
+			}
+		}
+		return Out;
+	}
+
+	inline std::shared_ptr<const Terrain> MakeTerrain(int Rows, int Columns, double Unit, const char* Center, const char* Near,
+		std::vector<double> FarX, std::vector<double> FarY, double FarUnit, const char* Far, double Grade)
+	{
+		const std::shared_ptr<Terrain> T = std::make_shared<Terrain>();
+		T->Rows = Rows;
+		T->Columns = Columns;
+		T->Grade = Grade;
+		T->Center = Unpack(Center, 1, Rows, Unit);
+		T->Near = Unpack(Near, Rows, Columns, Unit);
+		T->Far = Unpack(Far, static_cast<int>(FarX.size()), static_cast<int>(FarY.size()), FarUnit);
+		T->FarX = std::move(FarX);
+		T->FarY = std::move(FarY);
+		return T;
+	}
+}
+}
+
+#include "CourseData.h" // The designs and the ground of all mountain courses.
+
+namespace RiderSim
+{
+namespace Slope
+{
 	inline const std::vector<Course>& All()
 	{
 		static const std::vector<Course> Courses = [] {
-			std::vector<Course> List(4);
-
+			std::vector<Course> List(1);
 			Course& Test = List[0];
 			Test.Name = "Test Slope";
 			Test.Ramps = {{260, 0}, {610, -20}, {960, 18}, {1310, 0}, {1660, 24}, {2010, 0}};
 			Test.Rails = {{400, 12, 460, 12}, {760, 4, 820, -4}, {1500, -10, 1570, -10}};
-
-			// A fast forest valley. A ridge divides it two times: the left side has rails, the right side has jumps.
-			Course& Larch = List[1];
-			Larch.Name = "Larch Run";
-			Larch.Finish = 3000;
-			Larch.Grade = 0.38;
-			Larch.Bend1 = 34; Larch.Bend1Length = 1500;
-			Larch.Bend2 = 5; Larch.Bend2Length = 700;
-			Larch.Roll = 1.1; Larch.RollLength = 130;
-			Larch.Props = Scenery::Trees; Larch.Density = 0.55;
-			Larch.Red = 0.98; Larch.Green = 0.97; Larch.Blue = 0.95;
-			Larch.Ridges = {{560, 1000, 0, 7, 9}, {1750, 2230, 4, 7, 10}};
-			Larch.Ramps = {{280, 0, 34, 14, 12}, {660, 25, 34, 16, 8}, {860, 25, 34, 16, 8}, {1180, -8, 36, 17, 12},
-				{1480, 12, 36, 18, 11}, {1850, 27, 34, 16, 8}, {2060, 27, 36, 18, 8}, {2380, 0, 38, 20, 13}, {2720, -6, 34, 16, 12}};
-			Larch.Rails = {{620, -22, 690, -24}, {740, -26, 810, -22}, {880, -22, 950, -24}, {1800, -20, 1880, -22},
-				{1940, -24, 2010, -20}, {2070, -20, 2150, -24}, {2560, 14, 2630, 12}};
-
-			// A narrow glacier canyon. The high sides make a natural pipe.
-			Course& Blue = List[2];
-			Blue.Name = "Blue Hollow";
-			Blue.Finish = 2700;
-			Blue.Grade = 0.40;
-			Blue.Bend1 = 26; Blue.Bend1Length = 1250;
-			Blue.Bend2 = 5; Blue.Bend2Length = 620;
-			Blue.Edge = 15; Blue.Bank = 0.020;
-			Blue.Props = Scenery::IceSpires; Blue.Density = 0.30;
-			Blue.Red = 0.78; Blue.Green = 0.90; Blue.Blue = 1.0;
-			Blue.Ramps = {{300, 0, 32, 14, 9}, {760, -8, 34, 16, 8}, {1120, 8, 34, 16, 8}, {1540, 0, 36, 18, 10}, {1980, 0, 34, 16, 9}, {2370, 0, 38, 20, 11}};
-			Blue.Drops = {{520, 45, 14}, {1330, 50, 18}, {2180, 45, 14}};
-			Blue.Rails = {{430, 10, 500, 8}, {920, -10, 990, -8}, {1000, 0, 1070, 2}, {1720, 9, 1800, 10}, {1840, -10, 1910, -8}};
-
-			// A steep high ridge with large drops and the largest jumps.
-			Course& Hammer = List[3];
-			Hammer.Name = "Hammer Ridge";
-			Hammer.Finish = 3300;
-			Hammer.Grade = 0.47;
-			Hammer.Bend1 = 26; Hammer.Bend1Length = 1500;
-			Hammer.Edge = 52; Hammer.Bank = 0.016;
-			Hammer.Roll = 1.4; Hammer.RollLength = 170;
-			Hammer.Props = Scenery::Rocks; Hammer.Density = 0.40;
-			Hammer.Red = 1.0; Hammer.Green = 0.94; Hammer.Blue = 0.88;
-			Hammer.Ridges = {{1250, 1700, -4, 8, 12}};
-			Hammer.Drops = {{480, 55, 26}, {1080, 60, 30}, {1900, 60, 34}, {2750, 55, 28}};
-			Hammer.Ramps = {{250, 0, 38, 19, 13}, {720, -20, 38, 18, 11}, {760, 24, 34, 13, 9}, {1360, 26, 38, 17, 9}, {1540, -30, 36, 12, 9},
-				{2120, 0, 42, 18, 15}, {2480, -18, 38, 16, 11}, {2500, 22, 38, 13, 11}, {3000, 0, 42, 22, 15}};
-			Hammer.Rails = {{900, 0, 980, 4}, {1330, -30, 1410, -28}, {2350, 4, 2430, 0}, {2650, -14, 2720, -12}};
+			AddMountains(List);
 			return List;
 		}();
 		return Courses;
@@ -121,32 +147,93 @@ namespace Slope
 
 	inline double Smooth(double T) { T = std::clamp(T, 0.0, 1.0); return T * T * (3 - 2 * T); }
 
+	/** Weights of a cubic B-spline. It has no corners, so the board does not feel the grid. */
+	struct Spline
+	{
+		int First = 0;
+		double W[4];
+		Spline(double T, int Count)
+		{
+			T = std::clamp(T, 1.0, Count - 2.001);
+			const int I = static_cast<int>(T);
+			const double F = T - I, G = 1 - F;
+			First = I - 1;
+			W[0] = G * G * G / 6;
+			W[1] = (4 - 6 * F * F + 3 * F * F * F) / 6;
+			W[2] = (4 - 6 * G * G + 3 * G * G * G) / 6;
+			W[3] = F * F * F / 6;
+		}
+	};
+
+	inline double CenterOf(const Terrain& T, const Spline& S)
+	{
+		const float* P = T.Center.data() + S.First;
+		return P[0] * S.W[0] + P[1] * S.W[1] + P[2] * S.W[2] + P[3] * S.W[3];
+	}
+
 	/** Y of the centre line. Starts straight. */
 	inline double Center(double X)
 	{
-		const Course& C = Active();
-		const double In = Smooth(X / 200.0);
-		return In * (C.Bend1 * std::sin(2 * Pi * X / C.Bend1Length) + C.Bend2 * std::sin(2 * Pi * X / C.Bend2Length));
+		const Terrain* T = Active().Land.get();
+		return T ? CenterOf(*T, Spline((X - Terrain::X0) / Terrain::Cell, T->Rows)) : 0.0;
 	}
 
 	inline double RampY(const Ramp& R) { return Center(R.Lip()) + R.Y; }
+
+	/** Y of one column of the far mesh. The bends of the course fade in the distance, and the columns open like a fan at both ends. */
+	inline double FarLine(const Terrain& T, double X, double Middle, size_t Column)
+	{
+		const double Last = static_cast<double>(T.FarY.size() - 1);
+		const double U = 2 * static_cast<double>(Column) / Last - 1;
+		const double End = Terrain::X0 + (T.Rows - 1) * Terrain::Cell;
+		const double Fan = Smooth(std::max({0.0, -40 - X, X - End}) / 1800);
+		const double Off = T.FarY[Column] + (7500 * U * (0.3 + 0.7 * U * U) - T.FarY[Column]) * Fan;
+		return Off + Middle * (1.0 - Smooth((std::abs(Off) - 150) / 1500));
+	}
+
+	/** Height of the coarse mountains. Works everywhere, but it is only exact at the points of the far mesh. */
+	inline double FarHeight(const Terrain& T, double X, double Y)
+	{
+		const size_t Row = static_cast<size_t>(std::upper_bound(T.FarX.begin() + 1, T.FarX.end() - 1, X) - T.FarX.begin()) - 1;
+		const double U = std::clamp((X - T.FarX[Row]) / (T.FarX[Row + 1] - T.FarX[Row]), 0.0, 1.0);
+		const double Middle = Center(X);
+		size_t Low = 0, High = T.FarY.size() - 1;
+		while (High - Low > 1)
+		{
+			const size_t Half = (Low + High) / 2;
+			(FarLine(T, X, Middle, Half) <= Y ? Low : High) = Half;
+		}
+		const double Y0 = FarLine(T, X, Middle, Low), Y1 = FarLine(T, X, Middle, High);
+		const double V = std::clamp((Y - Y0) / (Y1 - Y0), 0.0, 1.0);
+		const float* A = T.Far.data() + Row * T.FarY.size() + Low;
+		const float* B = A + T.FarY.size();
+		return (A[0] * (1 - V) + A[1] * V) * (1 - U) + (B[0] * (1 - V) + B[1] * V) * U;
+	}
 
 	/** The course without ramps. */
 	inline double BaseHeight(double X, double Y)
 	{
 		const Course& C = Active();
-		const double Off = Y - Center(X);
-		const double Edge = std::max(0.0, std::abs(Off) - C.Edge);
-		double Z = -C.Grade * X + C.Bank * Edge * Edge;
-		if (C.Roll > 0) Z += C.Roll * Smooth(X / 200.0) * std::sin(2 * Pi * X / C.RollLength);
-		for (const Drop& D : C.Drops) Z -= D.Height * Smooth((X - D.X) / D.Length);
-		for (const Ridge& R : C.Ridges)
+		const Terrain* T = C.Land.get();
+		if (!T)
 		{
-			if (X <= R.X0 || X >= R.X1) continue;
-			const double Along = Smooth((X - R.X0) / 70.0) * Smooth((R.X1 - X) / 70.0);
-			Z += R.Height * Along * Smooth(1.5 - std::abs(Off - R.Y) / R.HalfWidth);
+			const double Edge = std::max(0.0, std::abs(Y) - C.Edge);
+			return -C.Grade * X + C.Bank * Edge * Edge;
 		}
-		return Z;
+		const Spline A((X - Terrain::X0) / Terrain::Cell, T->Rows);
+		const double Off = Y - CenterOf(*T, A);
+		const double Last = Terrain::X0 + (T->Rows - 2) * Terrain::Cell;
+		const double Out = std::max({std::abs(Off) - Terrain::Solid, Terrain::X0 + Terrain::Cell - X, X - Last + Terrain::Fade, 0.0});
+		if (Out >= Terrain::Fade) return FarHeight(*T, X, Y);
+		const Spline B((Off + Terrain::Half) / Terrain::Cell, T->Columns);
+		const float* P = T->Near.data() + A.First * T->Columns + B.First;
+		double Z = 0;
+		for (int I = 0; I < 4; ++I, P += T->Columns)
+		{
+			Z += A.W[I] * (P[0] * B.W[0] + P[1] * B.W[1] + P[2] * B.W[2] + P[3] * B.W[3]);
+		}
+		Z -= T->Grade * X;
+		return Out > 0 ? Z + (FarHeight(*T, X, Y) - Z) * Smooth(Out / Terrain::Fade) : Z;
 	}
 
 	/** Part of the full ramp height across the ramp, 0 to 1. */
@@ -208,7 +295,20 @@ namespace Slope
 	constexpr double PropCell = 9.0;
 	struct Prop { bool bExists = false; double X = 0, Y = 0, Size = 1, Turn = 0; };
 
-	/** Scenery at one grid cell. The same cell always gives the same result. */
+	/** Soft random pattern between 0 and 1. */
+	inline double Patches(double X, double Y)
+	{
+		const double IX = std::floor(X), IY = std::floor(Y);
+		const auto At = [IX, IY](int DX, int DY) {
+			uint32_t H = static_cast<uint32_t>(static_cast<int>(IX) + DX) * 73856093u ^ static_cast<uint32_t>(static_cast<int>(IY) + DY) * 19349663u;
+			H = (H ^ (H >> 13)) * 1274126177u;
+			return ((H ^ (H >> 16)) & 0xffffu) / 65535.0;
+		};
+		const double U = Smooth(X - IX), V = Smooth(Y - IY);
+		return (At(0, 0) * (1 - V) + At(0, 1) * V) * (1 - U) + (At(1, 0) * (1 - V) + At(1, 1) * V) * U;
+	}
+
+	/** Scenery at one grid cell. The same cell always gives the same result. CellY counts from the centre line. */
 	inline Prop GetProp(int CellX, int CellY)
 	{
 		const Course& C = Active();
@@ -216,14 +316,22 @@ namespace Slope
 		const auto Next = [&H] { H ^= H << 13; H ^= H >> 17; H ^= H << 5; H = H * 1664525u + 1013904223u; return (H >> 8) / 16777216.0; };
 		Prop P;
 		Next();
-		if (C.Props == Scenery::None || Next() > C.Density) return P;
+		const double Chance = Next();
+		if (C.Props == Scenery::None) return P;
 		P.X = (CellX + 0.15 + 0.7 * Next()) * PropCell;
-		P.Y = (CellY + 0.15 + 0.7 * Next()) * PropCell;
+		const double Off = (CellY + 0.15 + 0.7 * Next()) * PropCell;
 		P.Size = 0.7 + 0.7 * Next();
 		P.Turn = 360 * Next();
-		// Keep the main route open. The narrow canyon has scenery only high on its sides.
-		const double Clear = std::max(C.Edge + 5.0, 38.0);
-		P.bExists = P.X > 20 && P.X < C.Length() && std::abs(P.Y - Center(P.X)) > Clear;
+		if (P.X < 20 || P.X > C.Length()) return P;
+		for (const Grove& G : C.Groves)
+		{
+			if (P.X > G.X0 && P.X < G.X1 && std::abs(Off - G.Y) < G.HalfWidth) P.bExists = Chance < 0.55;
+		}
+		// Groups of scenery with open places between them. The main route stays open.
+		double Clear = std::max(C.Edge + 5.0, 38.0) + 8 * Patches(P.X / 60, Off > 0 ? 3.5 : 9.5);
+		if (P.X > C.Finish - 80) Clear = HalfWidth + 3; // Nothing to hit in the finish area.
+		if (std::abs(Off) > Clear) P.bExists = Chance < C.Density * (0.35 + 1.3 * Patches(P.X / 45 + 40, Off / 30 + 40));
+		if (P.bExists) P.Y = Center(P.X) + Off;
 		return P;
 	}
 }

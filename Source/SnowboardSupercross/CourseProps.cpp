@@ -1,6 +1,7 @@
 #include "CourseProps.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "CourseMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -171,6 +172,22 @@ void ACourseProps::BuildScenery()
 void ACourseProps::BuildMountains()
 {
 	const Course::Course& C = Course::Active();
+	if (C.Land)
+	{
+		// SnowField shows the mountains. Only the trees on the slopes outside the course are here.
+		const std::vector<CourseMesh::FarTree> Forest = CourseMesh::FarTrees();
+		if (!Forest.empty())
+		{
+			UInstancedStaticMeshComponent* Trees = NewSet(TEXT("Cone"), FLinearColor(0.03f, 0.09f, 0.06f));
+			Trees->SetCastShadow(false);
+			for (const CourseMesh::FarTree& Tree : Forest)
+			{
+				const FVector Foot(Tree.Foot.X, Tree.Foot.Y, Tree.Foot.Z);
+				Place(Trees, Foot + FVector(0.0, 0.0, 5.0 * Tree.Size), FVector(4.8, 4.8, 10.0) * Tree.Size);
+			}
+		}
+		return;
+	}
 	UInstancedStaticMeshComponent* Rock = NewSet(TEXT("Cone"), FLinearColor(0.22f, 0.26f, 0.34f));
 	UInstancedStaticMeshComponent* Snow = NewSet(TEXT("Cone"), FLinearColor(0.75f, 0.81f, 0.90f));
 	Rock->SetCastShadow(false);
