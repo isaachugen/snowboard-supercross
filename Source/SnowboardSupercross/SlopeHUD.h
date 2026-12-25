@@ -1,10 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DebugMenu.h"
 #include "GameFramework/HUD.h"
 #include "SlopeHUD.generated.h"
 
-/** Milestone 1: plain text for speed, time, score and boost. */
+/** Plain text for speed, time, score and boost, and the debug menu. */
 UCLASS()
 class ASlopeHUD : public AHUD
 {
@@ -12,4 +13,7 @@ class ASlopeHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+private:
+	void DrawMenu(const FDebugMenu& Menu);
 };

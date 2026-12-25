@@ -3,10 +3,12 @@
 #include "Camera/CameraComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "SlopeGameMode.h"
 #include "SnowField.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -56,12 +58,62 @@ void ASnowRiderPawn::SetStartOffset(double Metres)
 void ASnowRiderPawn::BeginPlay()
 {
 	Super::BeginPlay();
+	FDebugMenu::Load(Rider.T);
+	BuildMenu();
 	Restart();
+}
+
+void ASnowRiderPawn::BuildMenu()
+{
+	const auto OnOff = [](bool bOn) { return FString(bOn ? TEXT("ON") : TEXT("off")); };
+	Menu.Add(TEXT("Course"), [] { return FString(ANSI_TO_TCHAR(RiderSim::Slope::Active().Name)); }, [this](int32 Direction)
+	{
+		if (ASlopeGameMode* Mode = GetWorld()->GetAuthGameMode<ASlopeGameMode>())
+		{
+			const int32 Count = static_cast<int32>(RiderSim::Slope::All().size());
+			Mode->SetCourse((RiderSim::Slope::Selected() + Direction + Count) % Count);
+		}
+	});
+	Menu.Add(TEXT("Restart run"), nullptr, [this](int32) { Restart(); Menu.Close(); });
+	Menu.Add(TEXT("Move on course"), [this] { return FString::Printf(TEXT("%.0f m"), Rider.Pos.X); },
+		[this](int32 Direction) { MoveAlongCourse(Direction * 100.0); });
+	Menu.Add(TEXT("Game speed"), [this] { return FString::Printf(TEXT("%.2f x"), GameSpeed); },
+		[this](int32 Direction) { GameSpeed = FMath::Clamp(GameSpeed + Direction * 0.25, 0.25, 2.0); });
+	Menu.Add(TEXT("Unlimited boost"), [this, OnOff] { return OnOff(bFreeBoost); }, [this](int32) { bFreeBoost = !bFreeBoost; });
+	Menu.Add(TEXT("No crashes"), [this, OnOff] { return OnOff(Rider.bNoCrash); }, [this](int32) { Rider.bNoCrash = !Rider.bNoCrash; });
+	Menu.Add(TEXT("Show numbers"), [this, OnOff] { return OnOff(bShowStats); }, [this](int32) { bShowStats = !bShowStats; });
+	Menu.Add(TEXT("Camera shake"), [this] { return FString::Printf(TEXT("%.1f"), CameraShake); },
+		[this](int32 Direction) { CameraShake = FMath::Clamp(CameraShake + 0.1f * Direction, 0.0f, 3.0f); });
+	Menu.AddTuning(Rider.T);
+	Menu.Add(TEXT("Save feel values"), nullptr, [this](int32)
+	{
+		const bool bSaved = FDebugMenu::Save(Rider.T);
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 3.0f, FColor::Orange, bSaved ? TEXT("Saved in Saved/DebugTuning.txt") : TEXT("The values were not saved"));
+		}
+	});
+	Menu.Add(TEXT("Reset feel values"), nullptr, [this](int32) { Rider.T = RiderSim::Tuning(); });
+}
+
+void ASnowRiderPawn::MoveAlongCourse(double Metres)
+{
+	const double X = FMath::Clamp(Rider.Pos.X + Metres, 5.0, RiderSim::Slope::Active().Finish - 50.0);
+	Restart();
+	const double Y = RiderSim::Slope::Center(X) + StartOffset;
+	Rider.Pos = {X, Y, RiderSim::Slope::Height(X, Y)};
+	UpdateRider(0.0f, true);
+	UpdateCamera(0.0f, true);
 }
 
 void ASnowRiderPawn::Restart()
 {
+	// Test options stay the same after a restart.
+	const RiderSim::Tuning Tuning = Rider.T;
+	const bool bNoCrash = Rider.bNoCrash;
 	Rider = RiderSim::Rider();
+	Rider.T = Tuning;
+	Rider.bNoCrash = bNoCrash;
 	Rider.Pos.Y = StartOffset;
 	TimeLeft = 0.0;
 	bWasOnSnow = false;
@@ -77,6 +129,10 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	if (!PC)
 	{
 		return;
+	}
+	if (Menu.Update(*PC, DeltaSeconds))
+	{
+		return; // The run waits while the menu is open.
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right) || PC->WasInputKeyJustPressed(EKeys::Tab))
 	{
@@ -103,7 +159,11 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	Controls.bGrab = Input.bL1 || Input.bR1 || Input.bL2 || (Layout == ERiderLayout::Classic && Input.bR2);
 
 	// Fixed steps make the movement equal at every frame rate.
-	TimeLeft += FMath::Min(DeltaSeconds, 0.1f);
+	if (bFreeBoost)
+	{
+		Rider.Boost = 1.0;
+	}
+	TimeLeft += FMath::Min(DeltaSeconds, 0.1f) * GameSpeed;
 	while (TimeLeft >= StepTime)
 	{
 		Rider.Step(Controls, StepTime);
@@ -128,7 +188,7 @@ void ASnowRiderPawn::PressSnow(double Steer)
 		Snow = It ? *It : nullptr;
 	}
 	const FVector2D Now(Rider.Pos.X, Rider.Pos.Y);
-	const bool bOnSnow = !Rider.bAir;
+	const bool bOnSnow = !Rider.bAir && Rider.Rail < 0;
 	if (bOnSnow && Snow.IsValid())
 	{
 		if (!bWasOnSnow && Rider.Impact > 0.15)
@@ -151,7 +211,7 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 	if (Rider.bAir)
 	{
 		const double Heading = FMath::DegreesToRadians(Rider.Heading);
-		Up = FVector(RiderSim::Slope::Grade * 0.6, 0.0, 1.0).GetSafeNormal();
+		Up = FVector(RiderSim::Slope::Active().Grade * 0.6, 0.0, 1.0).GetSafeNormal();
 		Forward = FVector::VectorPlaneProject(FVector(FMath::Cos(Heading), FMath::Sin(Heading), 0.0), Up).GetSafeNormal();
 	}
 	else
@@ -177,7 +237,7 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 
 	// Rotate around the middle of the body, not the feet.
 	const FVector Middle(0.0, 0.0, Rider.CrashLeft > 0.0 ? 20.0 : 85.0);
-	Sink = bSnap ? 0.0 : FMath::FInterpTo(Sink, Rider.bAir ? 0.0 : 12.0, static_cast<double>(DeltaSeconds), 15.0);
+	Sink = bSnap ? 0.0 : FMath::FInterpTo(Sink, Rider.bAir || Rider.Rail >= 0 ? 0.0 : 12.0, static_cast<double>(DeltaSeconds), 15.0);
 	const FVector Location = ToUnreal(Rider.Pos) + BaseRotation.RotateVector(Middle) - Rotation.RotateVector(Middle)
 		- FVector(0.0, 0.0, Sink);
 	SetActorLocationAndRotation(Location, Rotation);

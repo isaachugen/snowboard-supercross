@@ -1,28 +1,16 @@
 #pragma once
 
-// Rider movement and the grey test slope. Plain C++ with no Unreal types, so that
+// Rider movement. Plain C++ with no Unreal types, so that
 // Tests/run.sh can test it without the engine. Units: metres, seconds, degrees.
 // Axes: X = downhill, Y = right, Z = up.
+
+#include "Course.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace RiderSim
 {
-constexpr double Pi = 3.14159265358979323846;
-constexpr double Rad = Pi / 180.0;
-
-struct Vec
-{
-	double X = 0, Y = 0, Z = 0;
-	Vec operator+(const Vec& B) const { return {X + B.X, Y + B.Y, Z + B.Z}; }
-	Vec operator-(const Vec& B) const { return {X - B.X, Y - B.Y, Z - B.Z}; }
-	Vec operator*(double S) const { return {X * S, Y * S, Z * S}; }
-	double Dot(const Vec& B) const { return X * B.X + Y * B.Y + Z * B.Z; }
-	double Size() const { return std::sqrt(Dot(*this)); }
-	Vec Unit() const { const double S = Size(); return S > 1e-9 ? *this * (1.0 / S) : Vec{1, 0, 0}; }
-};
-
 /** All values that change the feel. Start values come from PLAN.md. */
 struct Tuning
 {
@@ -56,80 +44,17 @@ struct Tuning
 	double AssistSpeed = 420.0;    // Highest assist speed, degrees per second.
 	double HoldYaw = 40.0;         // This far past a safe angle, the assist stops. It does not add a half turn.
 	double HoldFlip = 45.0;
-	int CrashPenalty = 1000;
+	double CrashPenalty = 1000;
+	double RushTime = 10.0;        // Seconds of unlimited boost after the meter is full.
+	double ComboTime = 3.5;        // Seconds on the snow before a combo is counted.
+	double RailHelp = 1.8;         // Distance from which a rail catches the rider, metres.
+	double RailPoints = 250;       // Points per second on a rail.
+	double AirTurn = 14.0;         // Steering in the air, degrees per second. Does not change speed or height.
 	double CrashYaw = 60.0;
 	double CrashFlip = 75.0;
 	double CrashTime = 1.2;
 	double BoostUse = 0.25;        // Part of the meter used per second.
 };
-
-/** The grey test course: one steep slope with ramps and raised sides. */
-namespace Slope
-{
-	constexpr double Length = 2600.0;
-	constexpr double Finish = 2400.0;
-	constexpr double HalfWidth = 75.0;
-	constexpr double Grade = 0.42;
-	constexpr double RampLength = 35.0;
-	constexpr double RampHeight = 17.0;
-	constexpr double RampHalfWidth = 11.0;
-	constexpr int RampCount = 6;
-
-	struct Ramp { double X, Y; };
-	inline Ramp GetRamp(int I)
-	{
-		constexpr double Side[RampCount] = {0, -20, 18, 0, 24, 0};
-		return {260.0 + 350.0 * I, Side[I]};
-	}
-
-	constexpr double DropLength = 1.0; // The ice face below a lip.
-
-	/** The course without ramps. */
-	inline double BaseHeight(double X, double Y)
-	{
-		const double Edge = std::max(0.0, std::abs(Y) - 45.0);
-		return -Grade * X + 0.012 * Edge * Edge;
-	}
-
-	/** Part of the full ramp height across the ramp, 0 to 1. */
-	inline double RampAcross(const Ramp& R, double Y)
-	{
-		return std::clamp(1.0 - (std::abs(Y - R.Y) - RampHalfWidth) / 8.0, 0.0, 1.0);
-	}
-
-	inline double Height(double X, double Y)
-	{
-		double Z = BaseHeight(X, Y);
-		for (int I = 0; I < RampCount; ++I)
-		{
-			const Ramp R = GetRamp(I);
-			const double U = X - R.X;
-			if (U <= 0 || U >= RampLength + DropLength) continue;
-			const double Along = U < RampLength ? (U / RampLength) * (U / RampLength) : 1.0 - (U - RampLength) / DropLength;
-			Z += RampHeight * Along * RampAcross(R, Y);
-		}
-		return Z;
-	}
-
-	/** True on the ice face below a lip. The snow mesh leaves this part open. */
-	inline bool IsDrop(double X, double Y)
-	{
-		for (int I = 0; I < RampCount; ++I)
-		{
-			const Ramp R = GetRamp(I);
-			const double U = X - R.X - RampLength;
-			if (U > 0 && U < DropLength && RampAcross(R, Y) > 0) return true;
-		}
-		return false;
-	}
-
-	inline Vec Normal(double X, double Y)
-	{
-		constexpr double E = 0.25;
-		return Vec{(Height(X - E, Y) - Height(X + E, Y)) / (2 * E),
-			(Height(X, Y - E) - Height(X, Y + E)) / (2 * E), 1.0}.Unit();
-	}
-}
 
 struct Controls
 {
@@ -146,7 +71,7 @@ struct Rider
 {
 	Tuning T;
 	Vec Pos{5, 0, Slope::Height(5, 0)};
-	Vec Vel{8, 0, -8 * Slope::Grade};
+	Vec Vel{8, 0, -8 * Slope::Active().Grade};
 	double Heading = 0;       // Board direction on the snow. 0 = downhill.
 	bool bAir = false;
 	double Yaw = 0, Flip = 0; // Rotation since take-off.
@@ -164,6 +89,14 @@ struct Rider
 	bool bBoosting = false;
 	bool bBoostEmpty = false; // The player asks for boost, but the meter is empty.
 	int Score = 0;
+	bool bRush = false;       // Meter was full: unlimited boost for a short time.
+	double RushLeft = 0;
+	int Combo = 0;            // Number of linked tricks.
+	int ComboPoints = 0;
+	double ComboLeft = 0;
+	int Rail = -1;            // Index of the rail below the board, or -1.
+	double RailTime = 0;
+	bool bNoCrash = false;    // Debug.
 	int LastSpin = 0, LastFlips = 0, LastPoints = 0;
 	bool bLastGrab = false, bLastRepeat = false;
 	double Time = 0;
@@ -178,9 +111,17 @@ struct Rider
 		CrashLeft = std::max(0.0, CrashLeft - Dt);
 		Kick *= std::exp(-2.5 * Dt);
 		Impact *= std::exp(-5.0 * Dt);
-		if (bAir) StepAir(C, Dt); else StepGround(C, Dt);
-		Pos.Y = std::clamp(Pos.Y, -Slope::HalfWidth, Slope::HalfWidth);
-		if (Pos.X >= Slope::Finish) bFinished = true;
+		if (Rail >= 0) StepRail(C, Dt); else if (bAir) StepAir(C, Dt); else StepGround(C, Dt);
+		const double Center = Slope::Center(Pos.X);
+		Pos.Y = std::clamp(Pos.Y, Center - Slope::HalfWidth, Center + Slope::HalfWidth);
+		Pos.Z = std::max(Pos.Z, Slope::Height(Pos.X, Pos.Y));
+		HitScenery();
+		StepScore(Dt);
+		if (!bFinished && Pos.X >= Slope::Active().Finish)
+		{
+			BankCombo();
+			bFinished = true;
+		}
 	}
 
 	/** Board direction along the snow surface. */
@@ -271,12 +212,12 @@ private:
 
 		const Vec F = Forward();
 		if (C.bTuck) A = A + F * T.TuckAccel;
-		bBoosting = C.bBoost && Boost > 0;
+		bBoosting = C.bBoost && (bRush || Boost > 0);
 		bBoostEmpty = C.bBoost && !bBoosting;
 		if (bBoosting)
 		{
 			A = A + F * T.BoostAccel;
-			Boost = std::max(0.0, Boost - T.BoostUse * Dt);
+			if (!bRush) Boost = std::max(0.0, Boost - T.BoostUse * Dt);
 		}
 		Vel = Vel + A * Dt;
 
@@ -297,7 +238,7 @@ private:
 		{
 			// A lip is where the snow is much less steep than the course.
 			const double Rise = -(N.X * F.X + N.Y * F.Y) / N.Z / std::max(0.2, std::hypot(F.X, F.Y));
-			const double Lip = std::clamp((Rise + Slope::Grade) / 0.6, 0.0, 1.0);
+			const double Lip = std::clamp((Rise + Slope::Active().Grade) / 0.6, 0.0, 1.0);
 			const double Flat = std::max(1e-6, std::hypot(Vel.X, Vel.Y));
 			const double Launch = (T.LaunchFlat + (T.LaunchLip - T.LaunchFlat) * Lip) * Charge;
 			Vel = Vel + Vec{Vel.X / Flat, Vel.Y / Flat, 0} * Launch;
@@ -306,9 +247,11 @@ private:
 			TakeOff();
 		}
 
+		const Vec Before = Pos;
 		Pos = Pos + Vel * Dt;
 		const double Ground = Slope::Height(Pos.X, Pos.Y);
 		if (bAir) return;
+		if (CrashLeft <= 0 && CatchRail(Before, true)) return;
 		if (Pos.Z > Ground + 0.05)
 		{
 			TakeOff();
@@ -335,9 +278,14 @@ private:
 
 	void StepAir(const Controls& C, double Dt)
 	{
+		const double Turn = std::clamp(Heading + C.Steer * T.AirTurn * Dt, -85.0, 85.0) - Heading;
+		const double Cos = std::cos(Turn * Rad), Sin = std::sin(Turn * Rad);
+		Heading += Turn;
+		Vel = Vec{Vel.X * Cos - Vel.Y * Sin, Vel.X * Sin + Vel.Y * Cos, Vel.Z};
 		AirTime += Dt;
 		Vel.Z -= (Vel.Z > 0 ? T.GravityUp : T.GravityDown) * Dt;
 		if (Vel.Size() > T.MaxSpeed) Vel = Vel.Unit() * T.MaxSpeed;
+		const Vec Before = Pos;
 		Pos = Pos + Vel * Dt;
 
 		// Keep the charge through small bumps, so that it is still there at the ramp.
@@ -345,12 +293,152 @@ private:
 		Rotate(Yaw, YawRate, YawDir, C.SpinYaw, 180, T.HoldYaw, Dt);
 		Rotate(Flip, FlipRate, FlipDir, C.SpinFlip, 360, T.HoldFlip, Dt);
 		if (C.bGrab) GrabTime += Dt;
+		if (AirTime > 0.15 && CatchRail(Before, false)) return;
 
 		const double Ground = Slope::Height(Pos.X, Pos.Y);
 		if (Pos.Z <= Ground)
 		{
 			Pos.Z = Ground;
 			Land();
+		}
+	}
+
+	/** Joins a rail if the rider is near it. Returns true on success. */
+	bool CatchRail(const Vec& Before, bool bFromSnow)
+	{
+		const auto& Rails = Slope::Active().Rails;
+		for (size_t I = 0; I < Rails.size(); ++I)
+		{
+			if (Pos.X < Rails[I].X0 || Pos.X > Rails[I].X1 - 3) continue;
+			if (bFromSnow && Pos.X > Rails[I].X0 + 4) continue; // From the snow, only the start of a rail works.
+			const Slope::RailLine L = Slope::GetRail(Rails[I]);
+			const Vec P = L.A + (L.B - L.A) * ((Pos.X - L.A.X) / (L.B.X - L.A.X));
+			const double Side = std::abs(Pos.Y - P.Y);
+			if (Side > (bFromSnow ? 1.2 : T.RailHelp)) continue;
+			if (!bFromSnow && (Vel.Z > 3 || Pos.Z > P.Z + 0.4 || Before.Z < P.Z - 1.0)) continue;
+			if (!bFromSnow)
+			{
+				Land();
+				if (CrashLeft > 0) return true;
+			}
+			const Vec Along = (L.B - L.A).Unit();
+			Vel = Along * std::max(8.0, Vel.Size() * 0.98);
+			Pos = P;
+			bAir = false;
+			Rail = static_cast<int>(I);
+			RailTime = 0;
+			return true;
+		}
+		return false;
+	}
+
+	void StepRail(const Controls& C, double Dt)
+	{
+		const Slope::RailLine L = Slope::GetRail(Slope::Active().Rails[static_cast<size_t>(Rail)]);
+		const Vec Along = (L.B - L.A).Unit();
+		RailTime += Dt;
+		Heading = std::atan2(Along.Y, Along.X) / Rad;
+		Yaw *= std::exp(-12.0 * Dt);
+		Flip *= std::exp(-12.0 * Dt);
+		WindYaw = Wind(WindYaw, C.SpinYaw, Dt);
+		WindFlip = Wind(WindFlip, C.SpinFlip, Dt);
+		WindGrab = Wind(WindGrab, C.bGrab ? 1.0 : 0.0, Dt);
+		bTucked = C.bTuck;
+		bBoosting = C.bBoost && (bRush || Boost > 0);
+		bBoostEmpty = C.bBoost && !bBoosting;
+		if (bBoosting && !bRush) Boost = std::max(0.0, Boost - T.BoostUse * Dt);
+
+		double Speed = Vel.Size();
+		Speed += (-Along.Z * T.GroundGravity + (bBoosting ? T.BoostAccel : 0) - T.Drag * Speed * Speed) * Dt;
+		Speed = std::clamp(Speed, 6.0, T.MaxSpeed);
+		Vel = Along * Speed;
+		Pos = Pos + Vel * Dt;
+		Pos.Z = L.A.Z + (L.B.Z - L.A.Z) * (Pos.X - L.A.X) / (L.B.X - L.A.X);
+
+		if (C.bCrouch) Charge = std::min(1.0, Charge + Dt / T.JumpChargeTime);
+		const bool bJump = !C.bCrouch && Charge > 0;
+		if (!bJump && Pos.X < L.B.X) return;
+
+		if (RailTime > 0.2) AddTrick(static_cast<int>(RailTime * T.RailPoints));
+		if (bJump)
+		{
+			Vel.Z += T.JumpMin + (T.JumpMax - T.JumpMin) * Charge;
+			Kick = Charge * 0.5;
+		}
+		Rail = -1;
+		TakeOff();
+	}
+
+	void Crash()
+	{
+		++Crashes;
+		CrashLeft = T.CrashTime;
+		Vel = Vel * 0.35;
+		Boost *= 0.5;
+		bRush = false;
+		Combo = ComboPoints = LastPoints = 0;
+		if (!bFinished) Score = std::max(0, Score - static_cast<int>(T.CrashPenalty));
+		Yaw = Flip = 0;
+	}
+
+	void HitScenery()
+	{
+		if (Slope::Active().Props == Slope::Scenery::None || CrashLeft > 0 || bNoCrash) return;
+		if (Pos.Z > Slope::Height(Pos.X, Pos.Y) + 5) return;
+		const int CX = static_cast<int>(std::floor(Pos.X / Slope::PropCell));
+		const int CY = static_cast<int>(std::floor(Pos.Y / Slope::PropCell));
+		for (int I = CX - 1; I <= CX + 1; ++I)
+		{
+			for (int J = CY - 1; J <= CY + 1; ++J)
+			{
+				const Slope::Prop P = Slope::GetProp(I, J);
+				if (!P.bExists || std::hypot(Pos.X - P.X, Pos.Y - P.Y) > 0.9 * P.Size) continue;
+				Rail = -1;
+				Crash();
+				// Move toward the centre line, so that the rider does not hit the same object again.
+				Pos.Y += (Slope::Center(Pos.X) > Pos.Y ? 1.0 : -1.0) * 2.5;
+				Pos.Z = Slope::Height(Pos.X, Pos.Y);
+				bAir = false;
+				return;
+			}
+		}
+	}
+
+	void AddTrick(int Points)
+	{
+		if (bFinished || Points <= 0) return;
+		LastPoints = Points;
+		++Combo;
+		ComboPoints += Points;
+		ComboLeft = T.ComboTime;
+		if (bRush)
+		{
+			RushLeft = std::min(T.RushTime, RushLeft + Points / 250.0);
+			return;
+		}
+		Boost = std::min(1.0, Boost + Points / 2500.0);
+		if (Boost >= 1.0)
+		{
+			bRush = true;
+			RushLeft = T.RushTime;
+		}
+	}
+
+	void BankCombo()
+	{
+		Score += ComboPoints * std::min(Combo, 10);
+		Combo = ComboPoints = 0;
+	}
+
+	void StepScore(double Dt)
+	{
+		// The clocks stop in the air and on rails, so rails keep a combo and a rush alive.
+		if (bAir || Rail >= 0) return;
+		if (Combo > 0 && (ComboLeft -= Dt) <= 0) BankCombo();
+		if (bRush && (RushLeft -= Dt) <= 0)
+		{
+			bRush = false;
+			Boost = 0.35;
 		}
 	}
 
@@ -364,22 +452,17 @@ private:
 		Vel = Vel - N * std::min(0.0, Vel.Dot(N));
 
 		// Small bumps are not tricks and cannot cause a crash.
-		if (AirTime > 0.3 && (std::abs(Off(Yaw, 180)) > T.CrashYaw || std::abs(Off(Flip, 360)) > T.CrashFlip))
+		const bool bBad = std::abs(Off(Yaw, 180)) > T.CrashYaw || std::abs(Off(Flip, 360)) > T.CrashFlip;
+		if (AirTime > 0.3 && bBad && !bNoCrash)
 		{
-			++Crashes;
-			CrashLeft = T.CrashTime;
-			Vel = Vel * 0.35;
-			Boost *= 0.5;
 			// The last trick stays in memory, so that a crash does not make a repeat worth full points.
-			LastPoints = 0;
-			if (!bFinished) Score = std::max(0, Score - T.CrashPenalty);
-			Yaw = Flip = 0;
+			Crash();
 			return;
 		}
 
 		const int Spin = static_cast<int>(std::lround(std::abs(Yaw) / 180.0)) * 180;
 		const int Flips = static_cast<int>(std::lround(std::abs(Flip) / 360.0));
-		const bool bGrabbed = GrabTime > 0.25;
+		const bool bGrabbed = AirTime > 0.3 && GrabTime > 0.25;
 		Yaw = Off(Yaw, 180);
 		Flip = Off(Flip, 360);
 		int Points = Spin / 180 * 100 + Flips * 400 + (bGrabbed ? static_cast<int>(GrabTime * 300) : 0);
@@ -390,9 +473,7 @@ private:
 		LastSpin = Spin;
 		LastFlips = Flips;
 		bLastGrab = bGrabbed;
-		LastPoints = Points;
-		Score += Points;
-		Boost = std::min(1.0, Boost + Points / 2500.0);
+		AddTrick(Points);
 	}
 };
 }

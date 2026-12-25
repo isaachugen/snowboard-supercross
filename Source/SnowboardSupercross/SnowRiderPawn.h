@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DebugMenu.h"
 #include "GameFramework/Pawn.h"
 #include "RiderInput.h"
 #include "RiderSim.h"
@@ -22,10 +23,15 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	const RiderSim::Rider& GetRider() const { return Rider; }
+	const FDebugMenu& GetMenu() const { return Menu; }
 	void SetStartOffset(double Metres);
+	void Restart();
+
+	bool bShowStats = false;
 
 private:
-	void Restart();
+	void BuildMenu();
+	void MoveAlongCourse(double Metres);
 	void UpdateRider(float DeltaSeconds, bool bSnap);
 	void UpdateCamera(float DeltaSeconds, bool bSnap);
 	void PressSnow(double Steer);
@@ -47,6 +53,9 @@ private:
 	TObjectPtr<UCameraComponent> Camera;
 
 	RiderSim::Rider Rider;
+	FDebugMenu Menu;
+	double GameSpeed = 1.0;
+	bool bFreeBoost = false;
 	ERiderLayout Layout = ERiderLayout::Modern;
 	double StartOffset = 0.0;
 	double TimeLeft = 0.0;

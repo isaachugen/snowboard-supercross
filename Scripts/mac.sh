@@ -18,13 +18,19 @@ build() {
   "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" SnowboardSupercrossEditor Mac Development -project="$PROJECT" -waitmutex
 }
 
-# Makes the snow and ice materials one time. The game uses plain colours if this fails.
+# Makes the materials when Scripts/make_materials.py changes. The game uses plain colours if this fails.
 materials() {
-  [[ -f "$ROOT/Content/Generated/M_Snow.uasset" && -f "$ROOT/Content/Generated/M_Ice.uasset" ]] && return 0
+  local out="$ROOT/Content/Generated"
+  cmp -s "$ROOT/Scripts/make_materials.py" "$out/made_by.txt" && return 0
   local editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor-Cmd"
   [[ -x "$editor" ]] || editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
-  "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/make_materials.py" -unattended -nosplash \
-    || echo "WARNING: the materials were not made. The game will use plain colours." >&2
+  rm -rf "$out" # Only generated files are here.
+  if "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/make_materials.py" -unattended -nosplash \
+      -AllowCommandletRendering && [[ -f "$out/M_Snow.uasset" && -f "$out/M_Ice.uasset" && -f "$out/M_Block.uasset" ]]; then
+    cp "$ROOT/Scripts/make_materials.py" "$out/made_by.txt"
+  else
+    echo "WARNING: the materials were not made. The game will use plain colours." >&2
+  fi
 }
 
 case "${1:-}" in

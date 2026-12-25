@@ -23,17 +23,17 @@ static Result Run(const std::function<Controls(const Rider&)>& Play, double Hz =
 		if (bWasAir && !Out.R.bAir && Out.R.LastAirTime > 1) Out.Airs.push_back(Out.R.LastAirTime);
 		bWasAir = Out.R.bAir;
 		CHECK(std::isfinite(Out.R.Pos.X + Out.R.Pos.Z + Out.R.Vel.X));
-		CHECK(Out.R.Pos.Z >= Slope::Height(Out.R.Pos.X, Out.R.Pos.Y) - 1e-6);
+		CHECK(Out.R.Pos.Z >= Slope::Height(Out.R.Pos.X, Out.R.Pos.Y) - 1e-6 || Out.R.bFinished);
 	}
 	return Out;
 }
 
 static bool OnRamp(const Rider& R, double From, double To)
 {
-	for (int I = 0; I < Slope::RampCount; ++I)
+	for (const Slope::Ramp& Ramp : Slope::Active().Ramps)
 	{
-		const double U = R.Pos.X - Slope::GetRamp(I).X;
-		if (U > From && U < To) return true;
+		const double U = R.Pos.X - Ramp.X;
+		if (U > From && U < Ramp.Length + To) return true;
 	}
 	return false;
 }
@@ -42,7 +42,7 @@ static bool OnRamp(const Rider& R, double From, double To)
 static Controls Jumper(const Rider& R)
 {
 	Controls C;
-	C.bCrouch = !R.bAir && OnRamp(R, -30, 33.5);
+	C.bCrouch = !R.bAir && OnRamp(R, -30, -1.5);
 	return C;
 }
 
@@ -57,20 +57,20 @@ int main()
 {
 	{
 		Rider R; // Cruise speed on the open slope, before the first ramp.
-		R.Vel = Vec{36, 0, -36 * Slope::Grade};
+		R.Vel = Vec{36, 0, -36 * Slope::Active().Grade};
 		while (R.Pos.X < 255) R.Step({}, 1 / 120.0);
 		std::printf("cruise %.0f km/h\n", R.SpeedKmh());
 		CHECK(R.SpeedKmh() > 145 && R.SpeedKmh() < 162);
 
 		Rider K; // Tuck is clearly faster, turns more slowly and does not jump.
-		K.Vel = Vec{36, 0, -36 * Slope::Grade};
+		K.Vel = Vec{36, 0, -36 * Slope::Active().Grade};
 		Controls C;
 		C.bTuck = true;
 		while (K.Pos.X < 255) { K.Step(C, 1 / 120.0); CHECK(!K.bAir); }
 		std::printf("tuck %.0f km/h\n", K.SpeedKmh());
 		CHECK(K.SpeedKmh() > R.SpeedKmh() + 35);
 		Rider P, Q; // The tuck must be easy to feel in the first two seconds.
-		P.Vel = Q.Vel = Vec{36, 0, -36 * Slope::Grade};
+		P.Vel = Q.Vel = Vec{36, 0, -36 * Slope::Active().Grade};
 		for (int I = 0; I < 240; ++I) { P.Step({}, 1 / 120.0); Q.Step(C, 1 / 120.0); }
 		std::printf("after 2 s: tuck %.0f, normal %.0f km/h\n", Q.SpeedKmh(), P.SpeedKmh());
 		CHECK(Q.SpeedKmh() > P.SpeedKmh() + 20);
@@ -138,7 +138,7 @@ int main()
 		const auto SpinAfter = [](bool bPreHold, bool bJump, double Seconds, bool bFlip) {
 			Rider R;
 			R.Pos = Vec{200, 0, Slope::Height(200, 0)};
-			R.Vel = Vec{36, 0, -36 * Slope::Grade};
+			R.Vel = Vec{36, 0, -36 * Slope::Active().Grade};
 			while (R.Time < 20 && !(R.bAir && R.AirTime >= Seconds))
 			{
 				Controls C;
@@ -201,6 +201,71 @@ int main()
 		}
 		CHECK(L.Pos.Y < -1 && Rt.Pos.Y > 1);
 	}
+	{
+		// Rails: ride on from the snow, hold the combo, leave at the end.
+		Rider R;
+		const Slope::RailLine L = Slope::GetRail(Slope::Active().Rails[0]);
+		R.Pos = Vec{L.A.X - 15, L.A.Y, Slope::Height(L.A.X - 15, L.A.Y)};
+		R.Vel = Vec{36, 0, -36 * Slope::Active().Grade};
+		double OnRail = 0;
+		while (R.Pos.X < L.B.X + 5) { R.Step({}, 1 / 120.0); OnRail += R.Rail >= 0 ? 1 / 120.0 : 0; }
+		std::printf("rail %.1f s, combo %d, points %d\n", OnRail, R.Combo, R.ComboPoints);
+		CHECK(OnRail > 1 && R.Combo == 1 && R.Crashes == 0);
+	}
+
+	// Every course: features fit, and riders of different skill can finish.
+	for (int Index = 0; Index < static_cast<int>(Slope::All().size()); ++Index)
+	{
+		Slope::Select(Index);
+		const Slope::Course& C = Slope::Active();
+		std::printf("--- %s\n", C.Name);
+		for (const Slope::Ramp& Ramp : C.Ramps)
+		{
+			CHECK(Ramp.X == std::floor(Ramp.X) && Ramp.Length == std::floor(Ramp.Length)); // The mesh needs whole metres.
+			CHECK(Ramp.Lip() < C.Finish - 150);
+		}
+		for (const Slope::Rail& Rail : C.Rails)
+		{
+			const Slope::RailLine L = Slope::GetRail(Rail);
+			CHECK(L.A.Z - Slope::Height(L.A.X, L.A.Y) < 4.5);
+			for (const Slope::Ramp& Ramp : C.Ramps)
+				for (double T = 0; T <= 1; T += 0.05)
+				{
+					const Vec P = L.A + (L.B - L.A) * T;
+					CHECK(P.X < Ramp.X || P.X > Ramp.Lip() + 1 || Slope::RampAcross(Ramp, P.Y) == 0);
+				}
+		}
+		const auto Follow = [](const Rider& R, double Side) {
+			const double Ahead = R.Pos.X + 45;
+			const double Want = std::atan2(Slope::Center(Ahead) + Side - R.Pos.Y, 45.0) / Rad;
+			return std::clamp((Want - R.Heading) / 12.0, -1.0, 1.0);
+		};
+		const Result Easy = Run([&](const Rider& R) { Controls X; X.Steer = Follow(R, 0); return X; });
+		Print("easy", Easy);
+		CHECK(Easy.R.bFinished && Easy.R.Crashes <= 1);
+		double Best = 1e9, BestSide = 0;
+		int BestScore = 0;
+		for (const double Side : {-24.0, -12.0, 0.0, 12.0, 24.0})
+		{
+			const Result Fast = Run([&](const Rider& R) {
+				Controls X = Jumper(R);
+				X.Steer = Follow(R, Side);
+				X.bTuck = !R.bAir;
+				X.bBoost = !R.bAir;
+				const double Up = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
+				if (R.bAir && (R.Vel.Z > 0 || Up > 14)) { X.SpinYaw = 1; X.SpinFlip = R.AirTime < 0.7; X.bGrab = true; }
+				return X;
+			});
+			Print("fast", Fast);
+			CHECK(Fast.R.bFinished && Fast.R.Crashes <= 4);
+			for (double A : Fast.Airs) CHECK(A < 6.5);
+			if (Fast.R.Time < Best) { Best = Fast.R.Time; BestSide = Side; }
+			BestScore = std::max(BestScore, Fast.R.Score);
+		}
+		std::printf("best %.1f s on side %.0f, best score %d\n", Best, BestSide, BestScore);
+		CHECK(Best < Easy.R.Time);
+	}
+	Slope::Select(0);
 	std::printf(Failures ? "%d FAILED\n" : "All tests passed\n", Failures);
 	return Failures != 0;
 }

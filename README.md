@@ -28,6 +28,30 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 | Boost on the snow | Left Shift | R2 | Square |
 | Restart the run | R | Triangle | Triangle |
 | Change gamepad layout | Tab | Options / Start | Options / Start |
+| Debug menu | M | Create / Select | Create / Select |
+
+## Courses
+
+All courses are original. Change the course in the debug menu, or set `StartCourse` in `Config/DefaultGame.ini`.
+
+| Course | Idea |
+|---|---|
+| Test Slope | Simple slope for feel tests |
+| Larch Run | Fast forest valley. A ridge divides it two times: rails on the left, jumps on the right |
+| Blue Hollow | Narrow glacier canyon. The high sides work as a natural pipe |
+| Hammer Ridge | Steep ridge with large drops and the widest jumps |
+
+Rails catch the board when you land on them or ride onto the start. Linked tricks make a combo.
+The combo is counted after 3.5 s on the snow without a trick. A crash loses it.
+A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
+Trees, ice and rocks at the sides cause a crash.
+
+## Debug menu
+
+Press M. The run stops while the menu is open. Up and Down select, Left and Right change, Enter starts an action.
+It can change the course, move along it, change the game speed, give unlimited boost, stop crashes and show numbers.
+It also changes the feel values. A `*` shows a changed value. "Save feel values" writes `Saved/DebugTuning.txt`,
+and the game loads that file at the next start.
 
 ## Slope test
 

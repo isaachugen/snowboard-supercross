@@ -162,6 +162,22 @@ Sources: https://kb.speeddemosarchive.com/SSX_(2012),
 https://www.trueachievements.com/game/SSX/walkthrough/2,
 https://www.gamesradar.com/uk/ssx-review
 
+### Research for courses and scoring
+
+From the SDA page above (read in full):
+- Holding forward adds about 25 km/h and makes turns harder. Our tuck does the same.
+- A full meter gives unlimited boost until the player stops doing tricks. Some boost stays at the end.
+- Rails keep that state and often renew it. A nose or tail press on the snow also makes it longer, but costs speed.
+- Trick points depend on hold time, trick type and rotation. Flips give more than spins.
+- Trick events have four riders, or one rival. Each AI rider has a few fixed scores, and its route shows which one.
+
+From search summaries of reviews (not read in full): players liked rewind and the speed. Complaints: tracks that look
+plain, too many rails, special-gear levels, and pits that end the run.
+
+Our rules from this: each course has one clear idea and colour; every side route gives a different reward; rails are
+few and placed on purpose; no pit ends a run; no gear is necessary. Air steering is small and helps with bends.
+Next ideas: board presses, rewind, 3 AI rivals, target scores and medals.
+
 ### Trick charge (player request)
 
 Hold a spin, flip or grab before take-off to charge it. At take-off the rotation starts at once,

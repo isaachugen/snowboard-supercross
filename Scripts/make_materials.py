@@ -19,6 +19,7 @@ def make(name, build):
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     material = tools.create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
     build(material)
+    Lib.set_material_usage(material, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
     Lib.recompile_material(material)
     unreal.EditorAssetLibrary.save_asset(path)
     unreal.log(f"Made {path}")
@@ -55,5 +56,13 @@ def ice(material):
     constant(material, 0.9, Prop.MP_SPECULAR, 400)
 
 
+def block(material):
+    color = Lib.create_material_expression(material, unreal.MaterialExpressionVectorParameter, -800, 0)
+    color.set_editor_property("parameter_name", "Color")
+    Lib.connect_material_property(color, "", Prop.MP_BASE_COLOR)
+    constant(material, 0.7, Prop.MP_ROUGHNESS, 300)
+
+
+make("M_Block", block)
 make("M_Snow", snow)
 make("M_Ice", ice)

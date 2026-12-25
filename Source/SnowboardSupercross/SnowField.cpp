@@ -12,19 +12,20 @@ namespace SnowFieldLayout
 	namespace Slope = RiderSim::Slope;
 
 	constexpr double StartX = -20.0;
-	constexpr double StartY = -85.0;
-	constexpr int32 Across = 170;       // Coarse cells of 1 m.
+	constexpr double StartY = -150.0;
+	constexpr int32 Total = 300;        // Coarse cells of 1 m across the full area.
+	constexpr int32 Across = 180;       // Cells in one band. Each band follows the centre line.
 	constexpr int32 BandCells = 20;
 	constexpr int32 TileCells = 5;      // One tile covers 5 x 5 coarse cells.
-	constexpr int32 TilesAcross = Across / TileCells;
+	constexpr int32 TilesAcross = Total / TileCells;
 	constexpr int32 MaxTiles = 240;     // Older tracks disappear, to limit memory.
 
 	/** Slope normal for display. It does not mix the ramp and the drop at a lip. */
 	FVector ShadeNormal(double X, double Y)
 	{
-		for (int32 I = 0; I < Slope::RampCount; ++I)
+		for (const Slope::Ramp& Ramp : Slope::Active().Ramps)
 		{
-			const double U = X - Slope::GetRamp(I).X - Slope::RampLength;
+			const double U = X - Ramp.Lip();
 			if (U > -0.3 && U <= 0.5) { X -= U + 0.3; break; }
 			if (U > 0.5 && U < Slope::DropLength + 0.3) { X += Slope::DropLength + 0.3 - U; break; }
 		}
@@ -38,7 +39,8 @@ namespace SnowFieldLayout
 		const float Patch = FMath::PerlinNoise2D(FVector2D(X / 23.0 + 100.0, Y / 17.0 + 100.0));
 		const float Wind = FMath::PerlinNoise2D(FVector2D(X / 5.0 + 300.0, Y / 19.0 + 300.0));
 		const float Shade = FMath::Clamp(0.80f + 0.10f * Patch + 0.10f * Wind, 0.55f, 0.95f);
-		return FLinearColor(Shade * 0.95f, Shade * 0.98f, Shade);
+		const Slope::Course& C = Slope::Active();
+		return FLinearColor(Shade * static_cast<float>(C.Red), Shade * static_cast<float>(C.Green), Shade * static_cast<float>(C.Blue));
 	}
 }
 
@@ -75,7 +77,7 @@ void ASnowField::Build()
 	SnowMaterial = Find(TEXT("/Game/Generated/M_Snow.M_Snow"), FLinearColor(0.78f, 0.82f, 0.88f));
 	IceMaterial = Find(TEXT("/Game/Generated/M_Ice.M_Ice"), FLinearColor(0.16f, 0.45f, 0.70f));
 
-	const int32 Count = FMath::CeilToInt32((Slope::Length - StartX) / BandCells);
+	const int32 Count = FMath::CeilToInt32((Slope::Active().Length() - StartX) / BandCells);
 	for (int32 Band = 0; Band < Count; ++Band)
 	{
 		Bands.Add(NewMesh());
@@ -84,8 +86,49 @@ void ASnowField::Build()
 	BuildIce();
 }
 
+int32 ASnowField::FirstColumn(int32 Band)
+{
+	// A multiple of the tile size, so that all bands use the same grid.
+	const double Middle = Slope::Center(StartX + (Band + 0.5) * BandCells);
+	const int32 First = FMath::RoundToInt32((Middle - Across * 0.5 - StartY) / TileCells) * TileCells;
+	return FMath::Clamp(First, 0, Total - Across);
+}
+
+bool ASnowField::IsOpen(int32 CellX, int32 CellY) const
+{
+	return Slope::IsDrop(StartX + CellX + 0.5, StartY + CellY + 0.5)
+		|| Tiles.Contains((CellX / TileCells) * TilesAcross + CellY / TileCells);
+}
+
+/** Makes the triangles again after a fine tile is added or removed. The points stay the same. */
+void ASnowField::UpdateHoles(int32 Band)
+{
+	const FProcMeshSection* Old = Bands[Band]->GetProcMeshSection(0);
+	if (!Old)
+	{
+		return;
+	}
+	FProcMeshSection Section = *Old;
+	Section.ProcIndexBuffer.Reset();
+	const int32 First = FirstColumn(Band);
+	for (int32 I = 0; I < BandCells; ++I)
+	{
+		for (int32 J = 0; J < Across; ++J)
+		{
+			if (!IsOpen(Band * BandCells + I, First + J))
+			{
+				const uint32 A = static_cast<uint32>(I * (Across + 1) + J);
+				const uint32 Down = A + Across + 1;
+				Section.ProcIndexBuffer.Append({A, A + 1, Down, A + 1, Down + 1, Down});
+			}
+		}
+	}
+	Bands[Band]->SetProcMeshSection(0, Section);
+}
+
 void ASnowField::BuildBand(int32 Band)
 {
+	const int32 First = FirstColumn(Band);
 	TArray<FVector> Vertices, Normals;
 	TArray<FLinearColor> Colors;
 	TArray<int32> Triangles;
@@ -95,12 +138,11 @@ void ASnowField::BuildBand(int32 Band)
 		{
 			const int32 CellX = Band * BandCells + I;
 			const double X = StartX + CellX;
-			const double Y = StartY + J;
+			const double Y = StartY + First + J;
 			Vertices.Add(FVector(X, Y, Slope::Height(X, Y)) * 100.0);
 			Normals.Add(ShadeNormal(X, Y));
 			Colors.Add(SnowColor(X, Y));
-			if (I == BandCells || J == Across || Slope::IsDrop(X + 0.5, Y + 0.5)
-				|| Tiles.Contains((CellX / TileCells) * TilesAcross + J / TileCells))
+			if (I == BandCells || J == Across || IsOpen(CellX, First + J))
 			{
 				continue;
 			}
@@ -182,7 +224,7 @@ void ASnowField::AddTile(int32 Key)
 	Tile.Mesh = NewMesh();
 	TileOrder.Add(Key);
 	UpdateTile(Tile, true);
-	BuildBand(TileX * TileCells / BandCells); // Opens a hole for the fine tile.
+	UpdateHoles(TileX * TileCells / BandCells); // Opens a hole for the fine tile.
 }
 
 void ASnowField::RemoveOldestTile()
@@ -194,7 +236,7 @@ void ASnowField::RemoveOldestTile()
 		Mesh->DestroyComponent();
 	}
 	Tiles.Remove(Key);
-	BuildBand(Key / TilesAcross * TileCells / BandCells);
+	UpdateHoles(Key / TilesAcross * TileCells / BandCells);
 }
 
 void ASnowField::Press(const FVector2D& From, const FVector2D& To, double HalfWidth, double Depth)
@@ -230,11 +272,13 @@ void ASnowField::BuildIce()
 	constexpr int32 Rows = 10;
 	constexpr double Undercut = 3.0; // The wall goes back below the lip.
 
-	for (int32 Index = 0; Index < Slope::RampCount; ++Index)
+	const std::vector<Slope::Ramp>& Ramps = Slope::Active().Ramps;
+	for (int32 Index = 0; Index < static_cast<int32>(Ramps.size()); ++Index)
 	{
-		const Slope::Ramp Ramp = Slope::GetRamp(Index);
-		const double LipX = Ramp.X + Slope::RampLength;
-		const int32 Half = FMath::RoundToInt32(Slope::RampHalfWidth + 8.0);
+		const Slope::Ramp& Ramp = Ramps[Index];
+		const double LipX = Ramp.Lip();
+		const double RampY = Slope::RampY(Ramp);
+		const int32 Half = FMath::RoundToInt32(Ramp.HalfWidth + Slope::RampFade);
 		const int32 Columns = Half * 2;
 
 		TArray<FVector> Vertices;
@@ -243,12 +287,12 @@ void ASnowField::BuildIce()
 		{
 			for (int32 Column = 0; Column <= Columns; ++Column)
 			{
-				const double Y = Ramp.Y - Half + Column;
+				const double Y = RampY - Half + Column;
 				const double Down = static_cast<double>(Row) / Rows;
-				const double Top = Slope::BaseHeight(LipX, Y) + Slope::RampHeight * Slope::RampAcross(Ramp, Y);
+				const double Top = Slope::BaseHeight(LipX, Y) + Ramp.Height * Slope::RampAcross(Ramp, Y);
 				const double Bottom = Slope::BaseHeight(LipX - Undercut, Y);
 				const bool bEdge = Row == 0 || Row == Rows || Column == 0 || Column == Columns;
-				const double Bulge = bEdge ? 0.0 : 1.2 * FMath::PerlinNoise2D(FVector2D(Y * 0.37 + 50.0, Row * 0.6 + Index * 9.0 + 50.0));
+				const double Bulge = bEdge ? 0.0 : 1.2 * FMath::PerlinNoise2D(FVector2D(Y * 0.37 + 90.0, Row * 0.6 + Index * 9.0 + 50.0));
 				Vertices.Add(FVector(LipX - Undercut * Down + Bulge, Y, FMath::Lerp(Top, Bottom, Down)) * 100.0);
 				if (Row < Rows && Column < Columns)
 				{
@@ -287,9 +331,9 @@ void ASnowField::BuildIce()
 			for (int32 Column = 0; Column <= Columns; ++Column)
 			{
 				const double X = Side == 0 ? LipX - Undercut - 0.5 : LipX + Slope::DropLength;
-				const double Y = Ramp.Y - Half + Column;
+				const double Y = RampY - Half + Column;
 				Floor.Add(FVector(X, Y, Slope::BaseHeight(X, Y)) * 100.0);
-				FloorNormals.Add(FVector(Slope::Grade, 0.0, 1.0).GetSafeNormal());
+				FloorNormals.Add(FVector(Slope::Active().Grade, 0.0, 1.0).GetSafeNormal());
 				FloorColors.Add(SnowColor(X, Y));
 				if (Side == 0 && Column < Columns)
 				{
@@ -304,11 +348,11 @@ void ASnowField::BuildIce()
 
 		// Icicles along the lip. The engine cone is 1 m high and points up.
 		FRandomStream Random(Index + 1);
-		for (double Y = Ramp.Y - Slope::RampHalfWidth - 3.0; Y < Ramp.Y + Slope::RampHalfWidth + 3.0; Y += Random.FRandRange(0.5f, 1.4f))
+		for (double Y = RampY - Ramp.HalfWidth - 3.0; Y < RampY + Ramp.HalfWidth + 3.0; Y += Random.FRandRange(0.5f, 1.4f))
 		{
 			const double Length = Random.FRandRange(0.6f, 3.0f);
 			const double Width = 0.10 + Length * 0.07;
-			const double Top = Slope::BaseHeight(LipX, Y) + Slope::RampHeight * Slope::RampAcross(Ramp, Y);
+			const double Top = Slope::BaseHeight(LipX, Y) + Ramp.Height * Slope::RampAcross(Ramp, Y);
 			UStaticMeshComponent* Icicle = NewObject<UStaticMeshComponent>(this);
 			Icicle->SetupAttachment(GetRootComponent());
 			Icicle->SetStaticMesh(Cone);

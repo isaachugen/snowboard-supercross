@@ -33,6 +33,9 @@ private:
 
 	UProceduralMeshComponent* NewMesh();
 	void BuildBand(int32 Band);
+	void UpdateHoles(int32 Band);
+	static int32 FirstColumn(int32 Band);
+	bool IsOpen(int32 CellX, int32 CellY) const;
 	void BuildIce();
 	void UpdateTile(FTile& Tile, bool bCreate);
 	void AddTile(int32 Key);
