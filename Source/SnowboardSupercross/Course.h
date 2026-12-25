@@ -61,7 +61,7 @@ namespace Slope
 		double Runout = 200;   // Snow after the finish.
 		double Grade = 0.42;   // Average steepness.
 		double Edge = 45;      // Where the raised sides start.
-		double Bank = 0.012;   // How steep the raised sides are. Only for a course without Land.
+		double Bank = 0;       // More than 0: the course is a plane with raised sides, and Land is only around it (Test Slope).
 		Scenery Props = Scenery::None;
 		double Density = 0;    // Scenery, 0 to 1.
 		double Red = 0.95, Green = 0.98, Blue = 1.0; // Snow tint.
@@ -69,7 +69,7 @@ namespace Slope
 		std::vector<Rail> Rails;
 		std::vector<Grove> Groves;
 		std::vector<Route> Routes; // The first one is the main line.
-		std::shared_ptr<const Terrain> Land;
+		std::shared_ptr<const Terrain> Land; // Always set.
 		double Length() const { return Finish + Runout; }
 	};
 
@@ -130,11 +130,7 @@ namespace Slope
 	inline const std::vector<Course>& All()
 	{
 		static const std::vector<Course> Courses = [] {
-			std::vector<Course> List(1);
-			Course& Test = List[0];
-			Test.Name = "Test Slope";
-			Test.Ramps = {{260, 0}, {610, -20}, {960, 18}, {1310, 0}, {1660, 24}, {2010, 0}};
-			Test.Rails = {{400, 12, 460, 12}, {760, 16, 820, 12}, {1500, -10, 1570, -10}};
+			std::vector<Course> List;
 			AddMountains(List);
 			return List;
 		}();
@@ -175,7 +171,7 @@ namespace Slope
 	inline double Center(double X)
 	{
 		const Terrain* T = Active().Land.get();
-		return T ? CenterOf(*T, Spline((X - Terrain::X0) / Terrain::Cell, T->Rows)) : 0.0;
+		return CenterOf(*T, Spline((X - Terrain::X0) / Terrain::Cell, T->Rows));
 	}
 
 	inline double RampY(const Ramp& R) { return Center(R.Lip()) + R.Y; }
@@ -210,16 +206,9 @@ namespace Slope
 		return (A[0] * (1 - V) + A[1] * V) * (1 - U) + (B[0] * (1 - V) + B[1] * V) * U;
 	}
 
-	/** The course without ramps. */
-	inline double BaseHeight(double X, double Y)
+	/** The ground from the elevation data, without ramps. */
+	inline double LandHeight(const Terrain* T, double X, double Y)
 	{
-		const Course& C = Active();
-		const Terrain* T = C.Land.get();
-		if (!T)
-		{
-			const double Edge = std::max(0.0, std::abs(Y) - C.Edge);
-			return -C.Grade * X + C.Bank * Edge * Edge;
-		}
 		const Spline A((X - Terrain::X0) / Terrain::Cell, T->Rows);
 		const double Off = Y - CenterOf(*T, A);
 		const double Last = Terrain::X0 + (T->Rows - 2) * Terrain::Cell;
@@ -234,6 +223,18 @@ namespace Slope
 		}
 		Z -= T->Grade * X;
 		return Out > 0 ? Z + (FarHeight(*T, X, Y) - Z) * Smooth(Out / Terrain::Fade) : Z;
+	}
+
+	/** The course without ramps. */
+	inline double BaseHeight(double X, double Y)
+	{
+		const Course& C = Active();
+		if (C.Bank <= 0) return LandHeight(C.Land.get(), X, Y);
+		const double Out = std::max({std::abs(Y) - 80.0, -20.0 - X, X - C.Finish, 0.0}) / 12.0;
+		if (Out >= 1) return LandHeight(C.Land.get(), X, Y);
+		const double Side = std::max(0.0, std::abs(Y) - C.Edge);
+		const double Plane = -C.Grade * X + C.Bank * Side * Side;
+		return Out > 0 ? Plane + (LandHeight(C.Land.get(), X, Y) - Plane) * Smooth(Out) : Plane;
 	}
 
 	/** Part of the full ramp height across the ramp, 0 to 1. */

@@ -4,6 +4,8 @@ All distances are game metres. `x` goes downhill. `off` is the distance to the r
 
 place    Real ground that gives the shape: latitude, longitude, azimuth. Chosen only for its form.
 begin    Real metres from the place to the start. Default 0.
+mirror   True: left and right of the real ground change places.
+bank     Only for the Test Slope: the course is a plane with sides that rise as bank * (distance from edge)^2.
 shrink   Real metres for one game metre. tall: height scale.
 form     'valley' follows the lowest line of the real ground, 'ridge' the highest line.
 grade    Steepness along the centre line: (x, grade).
@@ -21,6 +23,18 @@ routes   Names and (x, off) points of the lines that a rider can choose. Tests a
 """
 
 COURSES = [
+    dict(
+        name="Test Slope",
+        idea="A simple slope for feel tests. The rideable part is a formula (see `bank`), only the surroundings are real ground.",
+        place=(37.87919, -107.82257, 20), begin=350, mirror=True, bank=0.012, shrink=1.0, tall=1.0, form="valley",
+        finish=2400, follow=0.0, seed=71,
+        props="None", density=0, tint=(0.95, 0.98, 1.0), edge=45,
+        grade=[(0, .42), (2400, .42)],
+        floor=[(0, 45, 45), (2400, 45, 45), (2650, 66, 66), (3000, 70, 70)],
+        wall=dict(gain=1.0, least=0.012, most=1.2), rough=1.0,
+        ramps=[(260, 0, 35, 17, 11), (610, -20, 35, 17, 11), (960, 18, 35, 17, 11), (1310, 0, 35, 17, 11), (1660, 24, 35, 17, 11), (2010, 0, 35, 17, 11)],
+        rails=[(400, 12, 460, 12), (760, 16, 820, 12), (1500, -10, 1570, -10)],
+        groves=[], features=[], routes=[("Main line", [(0, 0), (2400, 0)])]),
     dict(
         name="Larch Run",
         idea="A fast forest valley. The creek divides it two times: the creek bed is smooth and fast, the bank has jumps.",

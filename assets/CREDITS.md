@@ -12,6 +12,7 @@ The shape of the mountains in `Source/SnowboardSupercross/CourseData.h` comes fr
 
 | Course | Real ground | Latitude, longitude |
 |---|---|---|
+| Test Slope (surroundings) | San Juan Mountains, Colorado, USA | 37.87919, -107.82257, mirrored |
 | Larch Run | East Tyrol, Austria | 46.87873, 12.40356 |
 | Blue Hollow | Lienz area, Austria | 46.75421, 12.83100 |
 | Hammer Ridge | San Juan Mountains, Colorado, USA | 37.66426, -107.62207 |

@@ -560,10 +560,15 @@ int main()
 		std::printf("best %.1f s on side %.0f, best score %d\n", Best, BestSide, BestScore);
 		CHECK(Best < Easy.R.Time);
 		PrintHeightCost();
-		if (!C.Land) continue;
-
 		CHECK(Easy.R.Time > 60 && Easy.R.Time < 100);
-		CHECK(C.Routes.size() >= 3); // The main line and two choices.
+		if (Index == 0)
+		{
+			// The feel tests need exactly the same plane as before.
+			for (double X = 0; X < C.Finish; X += 3.1)
+				for (double Y = -75; Y <= 75; Y += 1.7)
+					CHECK(std::abs(Slope::BaseHeight(X, Y) + 0.42 * X - 0.012 * std::pow(std::max(0.0, std::abs(Y) - 45), 2)) < 1e-9);
+		}
+		CHECK(Index == 0 || C.Routes.size() >= 3); // The main line and two choices.
 		for (const Slope::Route& Line : C.Routes)
 		{
 			// Normal skill: jumps on the ramps of the route, one grab or half spin in each long air, and a tuck where the course is open.

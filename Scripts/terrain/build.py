@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes Source/SnowboardSupercross/CourseData.h from real elevation tiles and the designs in courses.py.
 
-Usage: python3 Scripts/terrain/build.py --cache FOLDER [--only NAME] (needs numpy, scipy, pillow)
+Usage: python3 Scripts/terrain/build.py --cache FOLDER [--out FILE] (needs numpy, scipy, pillow)
 The tiles stay in the cache folder. Do not put that folder in the repository.
 
 Steps for each course:
@@ -121,13 +121,14 @@ class Builder:
 
     def real(self, x, y, blur, wide=False):
         s = self.c["shrink"]
-        return self.c["tall"] * (self.wide if wide else self.fine)(x * s + self.c.get("begin", 0), (y + self.shift) * s, blur * s)
+        side = -s if self.c.get("mirror") else s
+        return self.c["tall"] * (self.wide if wide else self.fine)(x * s + self.c.get("begin", 0), (y + self.shift) * side, blur * s)
 
     def profile(self):
         """The designed height along the centre line, and its difference from the real ground."""
         x, c = self.x, self.c
         grade = curve(c["grade"], x)
-        for rx, _, length, height, _ in c["ramps"]:
+        for rx, _, length, height, _ in [] if "bank" in c else c["ramps"]:
             lip = rx + length  # Landings are steeper than the course, and the way to a ramp is a little flatter.
             grade += 0.07 * min(1, height / 14) * smooth((x - lip - 30) / 60) * smooth((lip + 250 - x) / 90)
             grade -= 0.03 * smooth((x - rx + 90) / 50) * smooth((rx - x) / 30)
@@ -234,7 +235,14 @@ class Builder:
         height = self.detail(height, x, off, beyond, run)
         height = self.pads(height, x, off)
         height = self.downhill(height, far)
+        if "bank" in c:
+            # Course.h uses the same formula on the course.
+            plane = c["bank"] * np.maximum(0, far - c["edge"]) ** 2 - c["grade"][0][1] * x
+            height = height + (plane - height) * smooth((130 - far) / 34) * smooth((x + 80) / 40) * smooth((c["finish"] + 52 - x) / 40)
         self.field = gaussian_filter(height, (0.8, 0.7)) * smooth((115 - far) / 20) + height * (1 - smooth((115 - far) / 20))
+        if "bank" in c:
+            on = (far < 104) & (x > -44) & (x < c["finish"] + 14)
+            self.field[on] = height[on]
         return self.field
 
     def distance(self, x, off, f):
@@ -433,12 +441,15 @@ def main():
         rows, cols, far = b.far()
         report(b, near, centre)
         grade = -b.target[np.searchsorted(b.x, course["finish"])] / course["finish"]
+        if "bank" in course:
+            grade = course["grade"][0][1]
         text += ["\t{", f"\t\t// {course['idea']}", "\t\tCourse C;",
                  f"\t\tC.Name = \"{course['name']}\";",
                  f"\t\tC.Finish = {course['finish']};",
                  f"\t\tC.Runout = {RUNOUT};",
                  f"\t\tC.Grade = {grade:.3f};",
                  f"\t\tC.Edge = {course['edge']};",
+                 f"\t\tC.Bank = {course.get('bank', 0)};",
                  f"\t\tC.Props = Scenery::{course['props']};",
                  f"\t\tC.Density = {course['density']};",
                  "\t\tC.Red = %g; C.Green = %g; C.Blue = %g;" % course["tint"],

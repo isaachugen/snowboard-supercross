@@ -310,10 +310,10 @@ void Top(const std::string& Path)
 int main(int Count, char** Args)
 {
 	const std::string Folder = Count > 1 ? Args[1] : ".";
-	const int Only = Count > 2 ? std::atoi(Args[2]) : 0;
-	for (int Index = 1; Index < static_cast<int>(Slope::All().size()); ++Index)
+	const int Only = Count > 2 ? std::atoi(Args[2]) : -1;
+	for (int Index = 0; Index < static_cast<int>(Slope::All().size()); ++Index)
 	{
-		if (Only && Only != Index) continue;
+		if (Only >= 0 && Only != Index) continue;
 		Slope::Select(Index);
 		const Slope::Course& C = Slope::Active();
 		std::string Name = C.Name;

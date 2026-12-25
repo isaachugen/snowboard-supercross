@@ -206,6 +206,8 @@ The player's opinion has priority over the measured values below.
   the points, not 10. A landing during a fast spin must be more exact. The player wants a realistic look, a real
   end of the mountain and better mountains in the distance.
 - A crash costs 1000 points, and the trick before the crash still counts as a repeat.
+- The mountains now come from real elevation data, bent and edited into our own courses. The snow goes on after the
+  finish into a flat valley, where deep snow stops the rider. Dark rock on the steep sides is in the vertex colour alpha.
 
 ### Timing measured from video
 
