@@ -24,3 +24,9 @@ Required text (keep it if you share the game):
 - Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich
 - Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers
 - United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey
+
+## Font
+
+| File | Author | Licence | Source | Date |
+|---|---|---|---|---|
+| PermanentMarker-Regular.ttf | Font Diner, Inc. (2010) | Apache 2.0, see PermanentMarker-LICENSE.txt | https://fonts.google.com/specimen/Permanent+Marker | 2026-12-25 |
