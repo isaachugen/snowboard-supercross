@@ -43,6 +43,7 @@ struct Tuning
 	double WindBoost = 1.7;        // Spin speed at take-off with a full charge. 1 = normal speed.
 	double WindFade = 1.6;         // How fast the extra speed fades in the air while the player holds the spin.
 	double GrabPoints = 300;       // Points per second for a simple grab.
+	double GrabLimit = 1.5;        // Seconds of one grab that give points.
 	double GrabSwitch = 0.15;      // In this time after a grab starts, a second button changes it.
 	double TweakAfter = 0.4;       // A grab held longer than this becomes stronger and gives more points.
 	double SignatureTime = 0.5;    // Hold time for a signature trick, seconds.
@@ -201,7 +202,8 @@ private:
 		const size_t I = static_cast<size_t>(Kind);
 		const GrabInfo& G = Info(static_cast<Grab>(Kind));
 		if (GrabTimes[I] < (G.bSignature ? T.SignatureTime : 0.25)) return 0;
-		return (GrabTimes[I] + 0.5 * TweakTimes[I]) * T.GrabPoints * G.Value;
+		// More than this time gives no more points, so that one long jump does not decide the score.
+		return (std::min(GrabTimes[I], T.GrabLimit) + 0.5 * std::min(TweakTimes[I], T.GrabLimit)) * T.GrabPoints * G.Value;
 	}
 
 	void StepGrab(const Controls& C, double Dt)

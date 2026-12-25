@@ -66,3 +66,6 @@ def block(material):
 make("M_Block", block)
 make("M_Snow", snow)
 make("M_Ice", ice)
+
+# Materials for snow, sparks and glow.
+exec(open(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + "Scripts/make_effect_materials.py").read())
