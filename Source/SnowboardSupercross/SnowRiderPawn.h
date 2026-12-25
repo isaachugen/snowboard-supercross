@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CameraMove.h"
 #include "DebugMenu.h"
 #include "GameFramework/Pawn.h"
 #include "RiderInput.h"
@@ -34,11 +35,16 @@ private:
 	void MoveAlongCourse(double Metres);
 	void UpdateRider(float DeltaSeconds, bool bSnap);
 	void UpdateCamera(float DeltaSeconds, bool bSnap);
+	void ChangeCameraMotion(int32 Direction);
 	void PressSnow(double Steer);
 
 	/** Camera shake strength. 0 = off. Set this in Config/DefaultGame.ini. */
 	UPROPERTY(Config)
 	float CameraShake = 1.0f;
+
+	/** Soft camera movement: drift, lean in turns, dip at landings. 0 = off. */
+	UPROPERTY(Config)
+	float CameraMotion = 1.0f;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<USceneComponent> Base;
@@ -63,6 +69,8 @@ private:
 	FQuat BaseRotation = FQuat::Identity;
 	double Sink = 0.0;
 	float TuckView = 0.0f;
+	RiderSim::CameraMove Motion;
+	double LastTravelAngle = 0.0;
 	bool bWasOnSnow = false;
 	FVector2D LastPress = FVector2D::ZeroVector;
 	TWeakObjectPtr<ASnowField> Snow;
