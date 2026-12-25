@@ -1,14 +1,14 @@
 # Project plan: "Cornice Rush" (working title)
 
 An original arcade snowboard racer for macOS, for two players on one Mac.
-Status: plan only. No game code exists yet.
+Status: milestone 0 code is written. It is not compiled or tested on a Mac yet.
 
 ## 1. Two tracks
 
 | Track | Purpose | Method |
 |---|---|---|
 | A. Play the originals | Play SSX on the Mac | Emulator + a disc that you own |
-| B. Build a new game | Get the same type of fun in a native app | Original game in Unreal Engine 5.8 |
+| B. Build a new game | Get the same type of fun in a native app | Original game in Unreal Engine 5 |
 
 Track B is not a copy of SSX. It uses its own name, riders, courses, art, trick
 names, interface and music. It uses general features of the genre: high speed,
@@ -27,7 +27,7 @@ Do not depend on this track. If it fails, use the PS3 to compare the controls an
 
 ## 3. Track B: engine
 
-**Decision: Unreal Engine 5.8, C++ for logic, Blueprints for assets and tuning.**
+**Decision: the Unreal 5 version already on the Mac, C++ for logic, Blueprints for assets and tuning.**
 This replaces the first choice (Godot 4), because realistic art is now the target.
 
 | Item | Unreal 5 | Godot 4 |
@@ -39,8 +39,12 @@ This replaces the first choice (Godot 4), because realistic art is now the targe
 | Two gamepads on a Mac | **Forum reports of faults** | Not tested |
 | Work from a cloud session | Text edits to C++ only | Can also run tests |
 
-**Why 5.8 and not 5.9:** 5.9 was released on 10 December 2026. The board and
-gamepad add-ons found list support up to 5.8. Move to 5.9 when the add-ons support it.
+**Version:** the project file names 5.9; change it if a different version is installed.
+There is not enough disk space for a second engine. The add-ons found list support
+up to 5.8, so confirm 5.9 support before you buy one.
+
+**Disk space (50 GB free):** keep at least 15 GB free. Delete `Intermediate/`,
+`Saved/` and `Packaged/` when space is low. Import only the Fab assets that you use, at 2K.
 
 **Mac setup:** Epic recommends Xcode 26.1.1. Do not install Xcode 26.4; Epic
 says that it is not compatible. Epic's page recommends an M3 or newer processor.
@@ -186,7 +190,7 @@ rewind after a crash, ghost riders, changing weather, photo mode, remappable con
 | Scope becomes too large | One course until milestone 7 |
 | 16 GB is not sufficient | Measure at milestone 0; use the Godot fallback |
 | DualShock 3 or two gamepads do not work | Test at milestone 0; use the SDL3 plugin |
-| Add-ons do not support the engine version | Stay on 5.8 until they do |
+| Add-ons do not support the engine version | Confirm support before you buy |
 | Fast rider goes through the terrain | 120 Hz physics and swept ray casts |
 | Trick animation takes too long | Blend a few poses in code, not one clip per trick |
 | macOS blocks an unsigned app | Build on the Mac that runs it, or use ad-hoc signing |
@@ -196,11 +200,15 @@ rewind after a crash, ghost riders, changing weather, photo mode, remappable con
 Known: M4 Mac with 16 GB, SSX (2012) on PS3, USB and Bluetooth gamepads, races
 first, placeholder art first, realistic art at the end, Godot and Blender experience.
 
-Open:
-1. Which macOS version, and how much free disk space?
-2. Which M4 Mac: MacBook Air, MacBook Pro, Mac mini or iMac? An Air has no fan and slows down when hot.
-3. How many DualShock 3 and DualSense controllers?
-4. Is there a budget for Fab assets, or free assets only?
+Also known: M4 MacBook Pro, newest macOS, 50 GB free, Unreal installed,
+three DualSense controllers, possibly one DualShock 3.
+
+**Fab budget: $30 in total.** Use it only for an excellent asset or when there is no
+free alternative. Buy nothing before milestone 1 passes. Order of priority:
+1. Board-riding animation, if Mixamo and our own Blender poses are not good enough.
+2. Realistic snow or mountain pack, at milestone 6, if free assets are not good enough.
+
+Open: which Unreal and Xcode versions are installed? `Scripts/mac.sh check` shows them.
 
 ## 10. What was not checked
 

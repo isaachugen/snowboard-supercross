@@ -1,0 +1,9 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "Games",
+	"Description": "Cornice Rush: an original arcade snowboard racer",
+	"Modules": [
+		{ "Name": "SnowboardSupercross", "Type": "Runtime", "LoadingPhase": "Default" }
+	]
+}

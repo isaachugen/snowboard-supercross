@@ -1,0 +1,15 @@
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Packaged/
+*.xcworkspace
+*.xcodeproj
+.DS_Store
+.vscode/
+# Never commit game discs or purchased assets
+*.iso
+*.pkg
+DiscDump/
+Content/Fab/
