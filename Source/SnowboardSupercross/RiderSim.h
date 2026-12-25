@@ -42,6 +42,11 @@ struct Tuning
 	double JumpChargeTime = 0.6;
 	double SpinRate = 650.0;
 	double SpinResponse = 9.0;     // How fast a spin starts and stops.
+	double WindTime = 0.5;         // Seconds of pre-hold on the snow for a full spin charge.
+	double WindRelease = 3.0;      // How fast the charge fades when the player lets go.
+	double WindBoost = 1.7;        // Spin speed at take-off with a full charge. 1 = normal speed.
+	double WindFade = 1.6;         // How fast the extra speed fades in the air while the player holds the spin.
+	double GrabWind = 0.25;        // Grab time given at take-off for a full grab charge.
 	double LandAssist = 7.0;       // Turns the board to a safe angle when there is no spin input.
 	double CrashYaw = 60.0;
 	double CrashFlip = 75.0;
@@ -114,6 +119,7 @@ struct Rider
 	double YawRate = 0, FlipRate = 0;
 	double AirTime = 0, LastAirTime = 0, GrabTime = 0;
 	double Charge = 0;
+	double WindYaw = 0, WindFlip = 0, WindGrab = 0; // Pre-hold charge: -1 to 1, grab 0 to 1.
 	double CrashLeft = 0;
 	int Crashes = 0;
 	double Boost = 0.3;       // Meter, 0 to 1.
@@ -148,6 +154,22 @@ private:
 	/** Difference to the nearest multiple of Period. */
 	static double Off(double Angle, double Period) { return Angle - std::round(Angle / Period) * Period; }
 
+	/** Charges toward the held input, or fades when there is no input. */
+	double Wind(double Now, double Held, double Dt) const
+	{
+		if (Held == 0) return Now * std::exp(-T.WindRelease * Dt);
+		const double Step = Dt / T.WindTime;
+		return Now + std::clamp(Held - Now, -Step, Step);
+	}
+
+	/** Spin speed moves to the held input. Extra speed from a charge fades slowly while the player holds it. */
+	double SpinTo(double Rate, double Held, double Dt) const
+	{
+		const double Target = Held * T.SpinRate;
+		const bool bExtra = Held != 0 && Rate * Target > 0 && std::abs(Rate) > std::abs(Target);
+		return Rate + (Target - Rate) * (1.0 - std::exp(-(bExtra ? T.WindFade : T.SpinResponse) * Dt));
+	}
+
 	void StepGround(const Controls& C, double Dt)
 	{
 		const double Speed = Vel.Size();
@@ -172,6 +194,10 @@ private:
 		const Vec Slip = Vel - F * Vel.Dot(F);
 		Vel = Vel - Slip * (1.0 - std::exp(-T.Grip * Dt));
 		if (Vel.Size() > T.MaxSpeed) Vel = Vel.Unit() * T.MaxSpeed;
+
+		WindYaw = Wind(WindYaw, C.SpinYaw, Dt);
+		WindFlip = Wind(WindFlip, C.SpinFlip, Dt);
+		WindGrab = Wind(WindGrab, C.bGrab ? 1.0 : 0.0, Dt);
 
 		if (C.bCrouch)
 		{
@@ -201,7 +227,11 @@ private:
 	{
 		bAir = true;
 		bBoosting = false;
-		Yaw = Flip = YawRate = FlipRate = AirTime = GrabTime = Charge = 0;
+		Yaw = Flip = AirTime = Charge = 0;
+		// The charge works for a jump and for riding off an edge.
+		YawRate = WindYaw * T.SpinRate * T.WindBoost;
+		FlipRate = WindFlip * T.SpinRate * T.WindBoost;
+		GrabTime = WindGrab * T.GrabWind;
 	}
 
 	void StepAir(const Controls& C, double Dt)
@@ -211,9 +241,10 @@ private:
 		if (Vel.Size() > T.MaxSpeed) Vel = Vel.Unit() * T.MaxSpeed;
 		Pos = Pos + Vel * Dt;
 
-		const double Blend = 1.0 - std::exp(-T.SpinResponse * Dt);
-		YawRate += (C.SpinYaw * T.SpinRate - YawRate) * Blend;
-		FlipRate += (C.SpinFlip * T.SpinRate - FlipRate) * Blend;
+		// Keep the charge through small bumps, so that it is still there at the ramp.
+		if (AirTime > 0.3) WindYaw = WindFlip = WindGrab = 0;
+		YawRate = SpinTo(YawRate, C.SpinYaw, Dt);
+		FlipRate = SpinTo(FlipRate, C.SpinFlip, Dt);
 		Yaw += YawRate * Dt;
 		Flip += FlipRate * Dt;
 		const double Assist = 1.0 - std::exp(-T.LandAssist * Dt);

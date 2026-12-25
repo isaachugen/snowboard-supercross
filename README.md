@@ -2,8 +2,8 @@
 
 An original arcade snowboard racer for macOS. See `PLAN.md` for the full plan.
 
-**Status:** the movement math is tested without Unreal (`Tests/run.sh`). The Unreal
-code was written in a cloud session and is not compiled yet.
+**Status:** the movement math is tested without Unreal (`Tests/run.sh`). The
+controller test compiles and runs on a Mac. The snow code is not confirmed on a Mac yet.
 
 ## Start
 
@@ -33,6 +33,10 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 Poles: blue = course edge, red = ramp, green = finish.
 Hold Space on a ramp and release it near the red poles. Stop the spin before you land.
 All feel values are in `Tuning`, at the top of `Source/SnowboardSupercross/RiderSim.h`.
+
+**Charge a trick:** hold a spin, flip or grab on the snow for half a second before the jump.
+The body twists while it charges. The trick then starts at once with extra speed, both from a
+jump and when you ride off an edge. In the Classic layout, hold Cross to charge.
 
 ## Controller test (when you have the gamepads)
 

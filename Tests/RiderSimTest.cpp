@@ -93,6 +93,43 @@ int main()
 	Print("never stop", Bad);
 	CHECK(Bad.R.Crashes > 0 && Bad.R.bFinished);
 
+	{
+		// Pre-hold: the same jump, with the spin held before or only after take-off.
+		const auto SpinAfter = [](bool bPreHold, bool bJump, double Seconds, bool bFlip) {
+			Rider R;
+			R.Pos = Vec{200, 0, Slope::Height(200, 0)};
+			R.Vel = Vec{36, 0, -36 * Slope::Grade};
+			while (R.Time < 20 && !(R.bAir && R.AirTime >= Seconds))
+			{
+				Controls C;
+				C.bCrouch = bJump && !R.bAir && R.Pos.X < 293;
+				const double Held = R.bAir || bPreHold ? 1 : 0;
+				(bFlip ? C.SpinFlip : C.SpinYaw) = Held;
+				C.bGrab = Held > 0;
+				R.Step(C, 1 / 120.0);
+			}
+			CHECK(R.bAir);
+			return R;
+		};
+		for (const bool bJump : {true, false})
+		{
+			const Rider Late = SpinAfter(false, bJump, 0.5, false);
+			const Rider Early = SpinAfter(true, bJump, 0.5, false);
+			std::printf("pre-hold %s: %.0f deg in 0.5 s, without %.0f\n", bJump ? "jump" : "edge", Early.Yaw, Late.Yaw);
+			CHECK(Early.Yaw > Late.Yaw * 1.6);
+			CHECK(Early.GrabTime > Late.GrabTime + 0.2);
+			CHECK(SpinAfter(true, bJump, 0.5, true).Flip > SpinAfter(false, bJump, 0.5, true).Flip * 1.6);
+		}
+		// The charge fades if the player lets go early.
+		Rider R;
+		Controls C;
+		C.SpinYaw = 1;
+		for (int I = 0; I < 90; ++I) R.Step(C, 1 / 120.0);
+		CHECK(R.WindYaw > 0.99);
+		for (int I = 0; I < 120; ++I) R.Step({}, 1 / 120.0);
+		CHECK(R.WindYaw < 0.1);
+	}
+
 	const Result Slow = Run(Jumper, 60);
 	CHECK(std::abs(Slow.R.Time - Jump.R.Time) < 2.0);
 

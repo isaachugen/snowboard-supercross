@@ -2,7 +2,7 @@
 
 An original arcade snowboard racer for macOS, for two players on one Mac.
 Status: code for the controller test (0) and the snow movement (1) is written. The movement math
-passes its tests. The Unreal code is not compiled on a Mac yet.
+passes its tests. The controller test runs on the Mac; the snow code is not confirmed there yet.
 
 ## 1. Two tracks
 
@@ -161,6 +161,12 @@ Result for our game: offer two layouts, **Modern** and **Classic** (see section 
 Sources: https://kb.speeddemosarchive.com/SSX_(2012),
 https://www.trueachievements.com/game/SSX/walkthrough/2,
 https://www.gamesradar.com/uk/ssx-review
+
+### Trick charge (player request)
+
+Hold a spin, flip or grab before take-off to charge it. At take-off the rotation starts at once,
+up to 1.7 times the normal speed, then the extra speed fades. It works for jumps and for edges.
+Values: `WindTime`, `WindBoost` and `WindFade` in `RiderSim.h`.
 
 ### Timing measured from video
 

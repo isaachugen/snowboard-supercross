@@ -87,8 +87,12 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 
 	RiderSim::Controls Controls;
 	Controls.Steer = Input.Steer.X;
-	Controls.SpinYaw = Input.Spin.X;
-	Controls.SpinFlip = Input.Spin.Y;
+	// In the Classic layout one stick steers and spins, so on the snow it charges a spin only in a crouch.
+	if (Rider.bAir || Input.bCrouch || Layout == ERiderLayout::Modern)
+	{
+		Controls.SpinYaw = Input.Spin.X;
+		Controls.SpinFlip = Input.Spin.Y;
+	}
 	Controls.bCrouch = Input.bCrouch;
 	Controls.bBoost = Input.bBoost;
 	Controls.bGrab = Input.bL1 || Input.bR1 || Input.bL2 || (Layout == ERiderLayout::Classic && Input.bR2);
@@ -104,6 +108,8 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	const double Height = Input.bCrouch && !Rider.bAir ? 0.9 : 1.5;
 	Body->SetRelativeScale3D(FVector(0.35, 0.5, Height));
 	Body->SetRelativeLocation(FVector(0.0, 0.0, 10.0 + 50.0 * Height));
+	// The body twists away from the spin while it charges.
+	Body->SetRelativeRotation(Rider.bAir ? FRotator::ZeroRotator : FRotator(12.0 * Rider.WindFlip, -45.0 * Rider.WindYaw, 0.0));
 	UpdateView(DeltaSeconds, false);
 }
 

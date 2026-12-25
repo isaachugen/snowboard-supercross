@@ -37,6 +37,12 @@ void ASlopeHUD::DrawHUD()
 		Line(FString::Printf(TEXT("FINISH   time %.2f   score %d   (R or Triangle: restart)"), R.Time, R.Score), FLinearColor::Blue);
 	}
 
+	const double Wind = FMath::Max3(FMath::Abs(R.WindYaw), FMath::Abs(R.WindFlip), R.WindGrab);
+	if (!R.bAir && Wind > 0.05)
+	{
+		Line(FString::Printf(TEXT("TRICK CHARGE %.0f%%"), Wind * 100.0), Wind > 0.95 ? FLinearColor::Red : FLinearColor::Black);
+	}
+
 	const float Width = 300.0f;
 	const float Bottom = Canvas->ClipY - 50.0f;
 	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f), 30.0f, Bottom, Width, 18.0f);
