@@ -52,7 +52,7 @@ inline Vec WindShape(double X, double Y)
 	const double Bend = 2.4 * Slope::Patches(X / 13.0 + 400, Y / 9.0 + 400) + 1.3 * Slope::Patches(X / 4.5 + 500, Y / 3.5 + 500);
 	const double T = (X * 0.80 + Y * 0.60) / 5.5 + Bend;
 	const double Saw = std::sin(2 * RiderSim::Pi * T) + 0.45 * std::sin(4 * RiderSim::Pi * T + 0.9);
-	const double Tall = 0.075 * Group * (0.4 + Slope::Patches(X / 7.0 + 600, Y / 12.0 + 600));
+	const double Tall = 0.13 * Group * (0.4 + Slope::Patches(X / 7.0 + 600, Y / 12.0 + 600));
 	return {Saw * Tall * 0.80, Saw * Tall * 0.60, 0};
 }
 
@@ -94,10 +94,14 @@ inline Color SnowColor(double X, double Y, const Vec& Normal)
 		const double Wood = 0.6 * Slope::Smooth((Off - 84) / 40) * Slope::Smooth((Forest(X, Y) - 0.40) / 0.10);
 		Out = {Mix(Out.R, 0.05, Wood), Mix(Out.G, 0.085, Wood), Mix(Out.B, 0.065, Wood), 0.f};
 	}
-	// Snow stays on ledges and in gullies, so the border of the rock is rough.
-	const double Break = 0.4 * Slope::Patches(X / 37.0 + 20, Y / 29.0 + 20) + 0.35 * Slope::Patches(X / 11.0 + 60, Y / 8.0 + 60)
-		+ 0.25 * Slope::Patches(X / 3.7 + 90, Y / 3.1 + 90);
-	Out.A = static_cast<float>(Slope::Smooth((Steep - 1.18 + 0.85 * Break) / 0.30) * Slope::Smooth((Off - 56) / 20));
+	if (Steep < 0.7 || Off < 56) return Out;
+	// Snow stays in the gullies, which run down the side, and on the ledges, which follow one height.
+	const double Z = Slope::Height(X, Y), Beside = Y - Slope::Center(X);
+	const double Chute = Slope::Patches((X + 0.25 * Beside) / 31.0 + 20, Beside / 150.0 + 20);
+	const double Ledge = Slope::Patches(X / 160.0 + 60, Z / 13.0 + 600);
+	const double Small = 0.6 * Slope::Patches(X / 12.0 + 90, Z / 7.0 + 900) + 0.4 * Slope::Patches(X / 4.1 + 90, Y / 3.7 + 90);
+	const double Break = 0.42 * Chute + 0.30 * Ledge + 0.28 * Small;
+	Out.A = static_cast<float>(Slope::Smooth((Steep - 1.75 + 1.6 * Break) / 0.35) * Slope::Smooth((Off - 56) / 20));
 	return Out;
 }
 

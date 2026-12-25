@@ -31,11 +31,11 @@ void ASlopeHUD::DrawHUD()
 	}
 	if (R.Combo > 0)
 	{
-		Line(FString::Printf(TEXT("COMBO  %d x %d   %.1f s"), R.ComboPoints, FMath::Min(R.Combo, 10), R.ComboLeft), FLinearColor(0.5f, 0.0f, 0.5f));
+		Line(FString::Printf(TEXT("COMBO  %d x %.1f   %.1f s"), R.ComboPoints, R.ComboFactor(), R.ComboLeft), FLinearColor(0.5f, 0.0f, 0.5f));
 	}
 	if (R.Rail >= 0)
 	{
-		Line(TEXT("RAIL"), FLinearColor(0.7f, 0.3f, 0.0f));
+		Line(R.Charge > 0.0 ? TEXT("RAIL   release jump") : TEXT("RAIL   hold jump + spin, then release"), FLinearColor(0.7f, 0.3f, 0.0f));
 	}
 	if (R.bRush)
 	{

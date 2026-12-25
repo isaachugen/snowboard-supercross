@@ -32,10 +32,10 @@ struct Tuning
 	double TurnSlow = 110.0;       // Degrees per second at low speed.
 	double TurnFast = 55.0;        // Degrees per second at cruise speed.
 	double JumpMin = 4.0;
-	double JumpMax = 11.0;
+	double JumpMax = 9.0;
 	double JumpChargeTime = 0.6;
 	double LaunchFlat = 2.0;       // Forward speed added by a full jump on the open slope, m/s.
-	double LaunchLip = 6.0;        // The same at a ramp lip.
+	double LaunchLip = 4.0;        // The same at a ramp lip.
 	double SpinRate = 540.0;      // Also sets the flip speed.
 	double SpinResponse = 9.0;     // How fast a spin starts and stops.
 	double WindTime = 0.5;         // Seconds of pre-hold on the snow for a full spin charge.
@@ -51,10 +51,12 @@ struct Tuning
 	double RushTime = 10.0;        // Seconds of unlimited boost after the meter is full.
 	double ComboTime = 3.5;        // Seconds on the snow before a combo is counted.
 	double RailHelp = 1.8;         // Distance from which a rail catches the rider, metres.
+	double RailCrash = 9.0;        // Sideways speed into a rail that causes a crash, m/s. Slower = a bump.
 	double RailPoints = 250;       // Points per second on a rail.
 	double AirTurn = 14.0;         // Steering in the air, degrees per second. Does not change speed or height.
 	double CrashYaw = 60.0;
 	double CrashFlip = 75.0;
+	double SpinningLanding = 0.4;  // Part of the crash angles that stays when the rider lands in a fast spin.
 	double CrashTime = 1.2;
 	double BoostUse = 0.25;        // Part of the meter used per second.
 };
@@ -127,6 +129,9 @@ struct Rider
 			bFinished = true;
 		}
 	}
+
+	/** Each linked trick adds one half, up to 4 times the points. */
+	double ComboFactor() const { return std::min(4.0, 1.0 + 0.5 * std::max(0, Combo - 1)); }
 
 	/** Board direction along the snow surface. */
 	Vec Forward() const
@@ -266,6 +271,7 @@ private:
 		const double Ground = Slope::Height(Pos.X, Pos.Y);
 		if (bAir) return;
 		if (CrashLeft <= 0 && CatchRail(Before, true)) return;
+		if (HitRail(Before)) return;
 		if (Pos.Z > Ground + 0.05)
 		{
 			TakeOff();
@@ -308,6 +314,7 @@ private:
 		Rotate(Flip, FlipRate, FlipDir, C.SpinFlip, 360, T.HoldFlip, Dt);
 		if (C.bGrab) GrabTime += Dt;
 		if (AirTime > 0.15 && CatchRail(Before, false)) return;
+		if (HitRail(Before)) return;
 
 		const double Ground = Slope::Height(Pos.X, Pos.Y);
 		if (Pos.Z <= Ground)
@@ -342,6 +349,44 @@ private:
 			Rail = static_cast<int>(I);
 			RailTime = 0;
 			return true;
+		}
+		return false;
+	}
+
+	/** The side of a rail is solid. Slow contact pushes the rider away, fast contact is a crash. Returns true on a crash. */
+	bool HitRail(const Vec& Before)
+	{
+		constexpr double Gap = 0.35; // Half of the board width plus the rail.
+		for (const Slope::Rail& R : Slope::Active().Rails)
+		{
+			if (Pos.X < R.X0 || Pos.X > R.X1) continue;
+			const Slope::RailLine L = Slope::GetRail(R);
+			const double Lean = (L.B.Y - L.A.Y) / (L.B.X - L.A.X);
+			const double RailY = L.A.Y + Lean * (Pos.X - L.A.X);
+			const double RailZ = L.A.Z + (L.B.Z - L.A.Z) * (Pos.X - L.A.X) / (L.B.X - L.A.X);
+			// Over the bar, or below a high bar: no contact.
+			if (Pos.Z > RailZ - 0.1 || Pos.Z < RailZ - 2.0) continue;
+			const double Old = Before.Y - (L.A.Y + Lean * (Before.X - L.A.X));
+			const double Now = Pos.Y - RailY;
+			const double Side = Old >= 0 ? 1.0 : -1.0;
+			if (Now * Side >= Gap) continue;
+			const double Into = -(Vel.Y - Lean * Vel.X) * Side; // Sideways speed toward the rail.
+			Pos.Y = RailY + Side * Gap;
+			if (!bAir) Pos.Z = Slope::Height(Pos.X, Pos.Y);
+			if (Into <= 0) continue;
+			if (Into > T.RailCrash && !bNoCrash && CrashLeft <= 0)
+			{
+				Vel.Y += Side * Into * 1.2;
+				Heading = std::atan2(Vel.Y, Vel.X) / Rad;
+				Crash();
+				bAir = false;
+				Pos.Z = Slope::Height(Pos.X, Pos.Y);
+				return true;
+			}
+			Vel.Y += Side * Into * 1.3; // Slides along the rail and moves a little away from it.
+			Vel = Vel * (1.0 - 0.02 * Into);
+			Heading = std::atan2(Vel.Y, Vel.X) / Rad;
+			Impact = std::max(Impact, Into / 15.0);
 		}
 		return false;
 	}
@@ -440,7 +485,7 @@ private:
 
 	void BankCombo()
 	{
-		Score += ComboPoints * std::min(Combo, 10);
+		Score += static_cast<int>(ComboPoints * ComboFactor());
 		Combo = ComboPoints = 0;
 	}
 
@@ -466,7 +511,9 @@ private:
 		Vel = Vel - N * std::min(0.0, Vel.Dot(N));
 
 		// Small bumps are not tricks and cannot cause a crash.
-		const bool bBad = std::abs(Off(Yaw, 180)) > T.CrashYaw || std::abs(Off(Flip, 360)) > T.CrashFlip;
+		// The angles are stricter when the rider still spins at more than half speed.
+		const auto Safe = [this](double Rate) { return std::abs(Rate) > 0.5 * T.SpinRate ? T.SpinningLanding : 1.0; };
+		const bool bBad = std::abs(Off(Yaw, 180)) > T.CrashYaw * Safe(YawRate) || std::abs(Off(Flip, 360)) > T.CrashFlip * Safe(FlipRate);
 		if (AirTime > 0.3 && bBad && !bNoCrash)
 		{
 			// The last trick stays in memory, so that a crash does not make a repeat worth full points.

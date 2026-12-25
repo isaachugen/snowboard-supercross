@@ -1,9 +1,7 @@
 #include "SlopeGameMode.h"
 
-#include "Components/DirectionalLightComponent.h"
-#include "Components/SkyAtmosphereComponent.h"
 #include "CourseProps.h"
-#include "Engine/DirectionalLight.h"
+#include "CourseSky.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformTime.h"
@@ -26,22 +24,8 @@ ASlopeGameMode::ASlopeGameMode()
 void ASlopeGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	Sky = GetWorld()->SpawnActor<ACourseSky>();
 	SetCourse(StartCourse);
-
-	// Light from one side makes the ramps easy to see.
-	const FTransform SunTransform(FRotator(-40.0, 60.0, 0.0));
-	ADirectionalLight* Sun = GetWorld()->SpawnActorDeferred<ADirectionalLight>(ADirectionalLight::StaticClass(), SunTransform);
-	if (Sun)
-	{
-		Sun->GetRootComponent()->SetMobility(EComponentMobility::Movable);
-		if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
-		{
-			Light->SetIntensity(4.0f);
-			Light->SetAtmosphereSunLight(true);
-		}
-		Sun->FinishSpawning(SunTransform);
-	}
-	GetWorld()->SpawnActor<ASkyAtmosphere>();
 
 	const int32 Wanted = FMath::Clamp(LocalPlayers, 1, 4);
 	for (int32 Index = UGameplayStatics::GetNumLocalPlayerControllers(this); Index < Wanted; ++Index)
@@ -115,6 +99,10 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	if (Props)
 	{
 		Props->Build();
+	}
+	if (Sky)
+	{
+		Sky->Apply();
 	}
 	for (TActorIterator<ASnowRiderPawn> It(GetWorld()); It; ++It)
 	{

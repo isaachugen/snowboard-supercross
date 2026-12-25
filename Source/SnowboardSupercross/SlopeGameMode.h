@@ -5,6 +5,7 @@
 #include "SlopeGameMode.generated.h"
 
 class ACourseProps;
+class ACourseSky;
 class ASnowField;
 
 /** Builds a course from Course.h and starts the riders. */
@@ -39,6 +40,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<ACourseProps> Props;
+
+	UPROPERTY()
+	TObjectPtr<ACourseSky> Sky;
 
 	int32 RidersSpawned = 0;
 	int32 Frames = 0;

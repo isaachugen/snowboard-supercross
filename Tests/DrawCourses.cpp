@@ -12,7 +12,16 @@ using CourseMesh::Color;
 
 namespace
 {
-const Vec Sun = Vec{-0.383, -0.663, 0.643}; // The same direction as in SlopeGameMode.
+struct Light { double Height, From; Color Power; Color Haze; };
+// The same sun directions as in CourseSky.cpp. The colours are only an estimate.
+const Light Lights[] = {{35, 60, {1.0f, 0.95f, 0.88f}, {0.50f, 0.62f, 0.80f}}, {24, 55, {1.25f, 1.08f, 0.88f}, {0.52f, 0.60f, 0.73f}},
+	{38, -40, {0.98f, 1.0f, 1.03f}, {0.45f, 0.62f, 0.83f}}, {16, 70, {1.55f, 1.15f, 0.80f}, {0.60f, 0.56f, 0.63f}}, {35, 60, {1.0f, 0.95f, 0.88f}, {0.50f, 0.62f, 0.80f}}};
+const Light& Now() { return Lights[Slope::Selected()]; }
+Vec ToSun()
+{
+	const double H = Now().Height * Rad, F = Now().From * Rad;
+	return {std::cos(H) * std::cos(F), std::cos(H) * std::sin(F), std::sin(H)};
+}
 
 struct Picture
 {
@@ -46,6 +55,7 @@ struct Picture
 
 Color Lit(const Color& Base, const Vec& N)
 {
+	const Vec Sun = ToSun();
 	const double L = std::max(0.0, N.Dot(Sun));
 	if (Base.A > 0)
 	{
@@ -53,7 +63,8 @@ Color Lit(const Color& Base, const Vec& N)
 		const float A = Base.A, S = 1 - A;
 		return Lit({Base.R * S + 0.15f * A, Base.G * S + 0.14f * A, Base.B * S + 0.145f * A, 0.f}, N);
 	}
-	return {static_cast<float>(Base.R * (0.24 + 0.92 * L)), static_cast<float>(Base.G * (0.29 + 0.86 * L)), static_cast<float>(Base.B * (0.40 + 0.76 * L))};
+	const Color& P = Now().Power;
+	return {static_cast<float>(Base.R * (0.23 + 0.95 * L * P.R)), static_cast<float>(Base.G * (0.29 + 0.95 * L * P.G)), static_cast<float>(Base.B * (0.42 + 0.95 * L * P.B)), 0.f};
 }
 
 struct Camera
@@ -61,7 +72,7 @@ struct Camera
 	Picture& Out;
 	Vec Eye, F, R, U;
 	double Scale;
-	Color Haze{0.50f, 0.62f, 0.80f};
+	Color Haze = Now().Haze;
 
 	Camera(Picture& InOut, const Vec& InEye, const Vec& Look, double Fov) : Out(InOut), Eye(InEye), F(Look.Unit())
 	{
@@ -72,7 +83,7 @@ struct Camera
 		for (int Y = 0; Y < Out.H; ++Y)
 		{
 			const float T = static_cast<float>(std::clamp(0.75 - 1.1 * Y / Out.H, 0.0, 1.0));
-			for (int X = 0; X < Out.W; ++X) Out.Dot(X, Y, {0.50f - 0.38f * T, 0.62f - 0.34f * T, 0.80f - 0.22f * T});
+			for (int X = 0; X < Out.W; ++X) Out.Dot(X, Y, {Haze.R - 0.38f * T, Haze.G - 0.34f * T, Haze.B - 0.22f * T, 0.f});
 		}
 	}
 
@@ -305,7 +316,7 @@ int main(int Count, char** Args)
 		// X, distance from the centre line, height above the snow.
 		std::vector<Vec> Places;
 		for (int A = 3; A + 2 < Count; A += 3) Places.push_back({std::atof(Args[A]), std::atof(Args[A + 1]), std::atof(Args[A + 2])});
-		if (Places.empty()) Places = {{60, 0, 1.7}, {C.Finish * 0.40, 0, 1.7}, {C.Finish * 0.68, 0, 1.7}};
+		if (Places.empty()) Places = {{60, 0, 1.7}, {C.Finish * 0.40, 0, 1.7}, {C.Finish * 0.68, 0, 1.7}, {C.Finish - 130, 0, 1.7}};
 		int Number = 0;
 		for (const Vec& P : Places)
 		{

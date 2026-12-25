@@ -134,7 +134,7 @@ namespace Slope
 			Course& Test = List[0];
 			Test.Name = "Test Slope";
 			Test.Ramps = {{260, 0}, {610, -20}, {960, 18}, {1310, 0}, {1660, 24}, {2010, 0}};
-			Test.Rails = {{400, 12, 460, 12}, {760, 4, 820, -4}, {1500, -10, 1570, -10}};
+			Test.Rails = {{400, 12, 460, 12}, {760, 16, 820, 12}, {1500, -10, 1570, -10}};
 			AddMountains(List);
 			return List;
 		}();
@@ -308,6 +308,21 @@ namespace Slope
 		return (At(0, 0) * (1 - V) + At(0, 1) * V) * (1 - U) + (At(1, 0) * (1 - V) + At(1, 1) * V) * U;
 	}
 
+	/** True near a line that riders use. Scenery and buildings stay away from it. */
+	inline bool OnRoute(double X, double Off, double Free = 10.0)
+	{
+		for (const Route& R : Active().Routes)
+		{
+			for (size_t I = 1; I < R.Points.size(); ++I)
+			{
+				const Point& A = R.Points[I - 1];
+				const Point& B = R.Points[I];
+				if (X >= A.X && X <= B.X && std::abs(Off - A.Y - (B.Y - A.Y) * (X - A.X) / (B.X - A.X)) < Free) return true;
+			}
+		}
+		return false;
+	}
+
 	/** Scenery at one grid cell. The same cell always gives the same result. CellY counts from the centre line. */
 	inline Prop GetProp(int CellX, int CellY)
 	{
@@ -331,6 +346,7 @@ namespace Slope
 		double Clear = std::max(C.Edge + 5.0, 38.0) + 8 * Patches(P.X / 60, Off > 0 ? 3.5 : 9.5);
 		if (P.X > C.Finish - 80) Clear = HalfWidth + 3; // Nothing to hit in the finish area.
 		if (std::abs(Off) > Clear) P.bExists = Chance < C.Density * (0.35 + 1.3 * Patches(P.X / 45 + 40, Off / 30 + 40));
+		if (P.bExists && OnRoute(P.X, Off)) P.bExists = false;
 		if (P.bExists) P.Y = Center(P.X) + Off;
 		return P;
 	}

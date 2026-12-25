@@ -38,7 +38,7 @@ def far_side():
     """Columns of the far mesh on one side. The spacing grows with the distance."""
     out = [110.0]
     while out[-1] < 7500:
-        out.append(round(out[-1] + max(9, 0.095 * (out[-1] - 40))))
+        out.append(round(out[-1] + max(9, 0.052 * (out[-1] - 20))))
     return out
 
 
@@ -208,6 +208,10 @@ class Builder:
         side = side - keep * 3 * np.logaddexp(0, (side - limit) / 3)
         side = side + keep * 3 * np.logaddexp(0, (-side - limit * 1.1) / 3)
 
+        # The finish area is a wide shelf or valley floor, not a narrow strip above a drop.
+        shelf = smooth((x - c["finish"] + 250) / 350) * smooth((700 - far) / 450) * smooth((self.end + 600 - x) / 450)
+        low = -4 - 0.05 * beyond - 3 * self.noise(x, off, 130, 130) * smooth(beyond / 60)
+        side = side + shelf * 5 * np.logaddexp(0, (low - side) / 5)
         # The floor keeps a little of the real shape.
         inside = 1 - smooth((far - width + 12) / 30)
         soft = gaussian_filter(side, (8, 4))
@@ -278,7 +282,7 @@ class Builder:
         """Shape that the elevation data cannot show: wind ribs on the floor, flutes and rock on the walls."""
         amount = self.c["rough"]
         far = np.abs(off)
-        floor = 0.55 * self.noise(x, off, 120, 22) + 1.3 * self.noise(x, off, 190, 70)
+        floor = 0.24 * self.noise(x, off, 75, 9.5) + 0.55 * self.noise(x, off, 120, 22) + 1.3 * self.noise(x, off, 190, 70)
         fall = 0.0
         for size, tall in ((46, 2.6), (24, 1.1), (13, 0.45)):
             fall = fall + tall * (0.7 - 1.6 * np.abs(self.noise(x + off * 0.5 * np.sign(off), far, size, size * 3.4)))
@@ -307,14 +311,16 @@ class Builder:
 
     def downhill(self, z, far):
         """No place on the course goes uphill, so no rider can stop there."""
-        inside = smooth((100 - far) / 18)
+        inside = smooth((130 - far) / 50)
         least = np.interp(self.x, [-60, 0, self.c["finish"], self.c["finish"] + 260, self.end], [0, 0.13, 0.13, 0.015, 0.0])
         first, last = np.searchsorted(self.x, -20), np.searchsorted(self.x, self.end)
         for _ in range(3):
             low = z.copy()
             for i in range(first, last):
                 low[i] = np.minimum(low[i], low[i - 1] - least[i] * CELL)
-            low[last:] = np.minimum(low[last:], low[last - 1] + 0.5 * (self.x[last:, None] - self.x[last - 1]))
+            # Behind the valley floor the real mountain rises again, and soon as steeply as it likes.
+            after = self.x[last:, None] - self.x[last - 1]
+            low[last:] = np.minimum(low[last:], low[last - 1] + 0.5 * after + 0.02 * after**2)
             change = gaussian_filter(low - z, (1.5, 1.0))
             z = z + np.minimum(change, 0) * inside
         return z
@@ -334,10 +340,10 @@ class Builder:
         end = self.end + 40
         before = [-40.0]
         while before[-1] > -6000:
-            before.append(before[-1] - max(10, 0.10 * abs(before[-1])))
+            before.append(before[-1] - max(10, 0.06 * abs(before[-1])))
         after = [end]
         while after[-1] < end + 9000:
-            after.append(after[-1] + max(10, 0.085 * (after[-1] - end)))
+            after.append(after[-1] + max(10, 0.034 * (after[-1] - end)))
         rows = np.array(sorted(set(before + list(np.arange(-20, end, 10.0)) + after)))
         cols = np.array([-v for v in reversed(far_side())] + FAR_INNER + far_side(), float)
         x, off = np.meshgrid(rows, cols, indexing="ij")
@@ -349,18 +355,19 @@ class Builder:
         gap = np.maximum(np.gradient(rows)[:, None], np.gradient(off, axis=1))
         z = np.zeros_like(x)
         for blur in (9, 18, 36, 72, 144, 288, 600):
-            level = np.clip(np.round(np.log2(np.maximum(gap * 0.45, 9) / 9)), 0, 6)
+            level = np.clip(np.round(np.log2(np.maximum(gap * 0.35, 9) / 9)), 0, 6)
             use = level == round(np.log2(blur / 9))
             if use.any():
                 z[use] = self.ground(x[use], off[use], blur, wide=blur > 60)
         # Rock and gullies that are too small for the elevation data.
         rough = np.hypot(np.gradient(z, axis=0) / np.gradient(rows)[:, None], np.gradient(z, axis=1) / np.gradient(off, axis=1))
-        for size, tall in ((220, 26), (90, 11), (38, 4.5)):
+        for size, tall in ((330, 34), (150, 20), (70, 10), (34, 4.5)):
             bumps = 0.55 - 1.5 * np.abs(self.noise(x, off, size, size * 0.8))
             z += self.c["rough"] * tall * bumps * smooth((rough - 0.35) / 0.6) * smooth((size / 2.2 - gap) / (size / 5) + 0.5)
         inside = smooth((390 - np.abs(off)) / 110) * smooth((x + 390) / 150) * smooth((self.end + 780 - x) / 200)
         use = inside > 0
         z[use] += (self.sample(x[use], off[use]) - z[use]) * inside[use]
+        self.lowest = z.min() - 900
         # The border goes down, so that no thin edge stands in the air.
         z[[0, -1]] -= 900
         z[:, [0, -1]] -= 900
@@ -402,7 +409,7 @@ def report(b, near, centre):
     c = b.c
     slope = np.gradient(b.centre, CELL)
     ok = (b.x > 0) & (b.x < b.end)
-    print(f"{c['name']}: drop {-b.target[np.searchsorted(b.x, c['finish'])]:.0f} m, "
+    print(f"{c['name']}: lowest point {b.lowest:.0f} m, drop {-b.target[np.searchsorted(b.x, c['finish'])]:.0f} m, "
           f"line change {b.change[ok].min():.0f} to {b.change[ok].max():.0f} m, "
           f"centre {b.centre.min():.0f} to {b.centre.max():.0f} m, slope {np.abs(slope).max():.2f}, "
           f"tightest bend {1 / np.abs(np.gradient(slope, CELL)).max():.0f} m")
