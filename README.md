@@ -24,7 +24,7 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 | Crouch, then jump | Hold, then release Space | Cross | Cross |
 | Tuck for speed (turns are slower, no jump) | W | Left stick or D-pad up | Left stick or D-pad up |
 | Spin and flip in the air | Arrow keys | Right stick | Left stick or D-pad |
-| Grab in the air | Q or E | L1, L2, R1 | L1, L2, R1, R2 |
+| Grab in the air (see Grabs) | Q = L1, E = R1 | L1, L2, R1 | L1, L2, R1, R2 |
 | Boost on the snow | Left Shift | R2 | Square |
 | Restart the run | R | Triangle | Triangle |
 | Change gamepad layout | Tab | Options / Start | Options / Start |
@@ -52,6 +52,24 @@ Press M. The run stops while the menu is open. Up and Down select, Left and Righ
 It can change the course, move along it, change the game speed, give unlimited boost, stop crashes and show numbers.
 It also changes the feel values. A `*` shows a changed value. "Save feel values" writes `Saved/DebugTuning.txt`,
 and the game loads that file at the next start.
+
+## Grabs
+
+| Button | Grab | Button | Grab |
+|---|---|---|---|
+| L1 | Mute | R1 | Indy |
+| L1 + steer forward | Nose | R1 + steer back | Tail |
+| L1 + steer back | Melon | R1 + steer forward | Stalefish |
+| L2, or L1 and R1 together | Method | R2 (Classic only) | Indy |
+
+The rider keeps the first grab until you release the button. All grabs give the same points.
+
+## Models
+
+`Scripts/mac.sh` imports the models in `Art/models` and the textures in `Art/textures` into `/Game/Generated`.
+It does this again when one of these files changes. If a model is missing, the game uses simple shapes.
+To see problems, search the log for `SNOW ART`.
+The models come from code: `python Art/make_models.py` (needs `pip install bpy`). `python Art/render_sheets.py FOLDER` makes check pictures.
 
 ## Slope test
 

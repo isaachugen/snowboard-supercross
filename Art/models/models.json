@@ -1,0 +1,613 @@
+{
+ "units": "Unreal axes, centimetres",
+ "materials": {
+  "Snow": {
+   "color": [
+    0.8,
+    0.85,
+    0.92
+   ],
+   "roughness": 0.75
+  },
+  "Ice": {
+   "color": [
+    0.8,
+    0.92,
+    1.0
+   ],
+   "roughness": 0.18
+  },
+  "Needles": {
+   "color": [
+    0.03,
+    0.108,
+    0.07
+   ],
+   "roughness": 0.85
+  },
+  "Bark": {
+   "color": [
+    0.085,
+    0.045,
+    0.028
+   ],
+   "roughness": 0.9
+  },
+  "Rock": {
+   "color": [
+    0.115,
+    0.105,
+    0.105
+   ],
+   "roughness": 0.9
+  },
+  "Steel": {
+   "color": [
+    0.3,
+    0.32,
+    0.35
+   ],
+   "roughness": 0.35
+  },
+  "Dark": {
+   "color": [
+    0.018,
+    0.02,
+    0.026
+   ],
+   "roughness": 0.6
+  },
+  "Orange": {
+   "color": [
+    0.85,
+    0.2,
+    0.02
+   ],
+   "roughness": 0.45
+  },
+  "Blue": {
+   "color": [
+    0.015,
+    0.11,
+    0.48
+   ],
+   "roughness": 0.5
+  },
+  "Red": {
+   "color": [
+    0.7,
+    0.025,
+    0.02
+   ],
+   "roughness": 0.5
+  },
+  "Cream": {
+   "color": [
+    0.82,
+    0.76,
+    0.62
+   ],
+   "roughness": 0.55
+  },
+  "Navy": {
+   "color": [
+    0.012,
+    0.03,
+    0.075
+   ],
+   "roughness": 0.55
+  },
+  "Teal": {
+   "color": [
+    0.01,
+    0.17,
+    0.19
+   ],
+   "roughness": 0.55
+  },
+  "Jacket": {
+   "color": [
+    0.86,
+    0.31,
+    0.015
+   ],
+   "roughness": 0.7
+  },
+  "Trousers": {
+   "color": [
+    0.045,
+    0.04,
+    0.075
+   ],
+   "roughness": 0.8
+  },
+  "Helmet": {
+   "color": [
+    0.78,
+    0.76,
+    0.7
+   ],
+   "roughness": 0.3
+  },
+  "Lens": {
+   "color": [
+    0.42,
+    0.055,
+    0.16
+   ],
+   "roughness": 0.1
+  }
+ },
+ "models": {
+  "board": {
+   "min": [
+    -80.0,
+    -16.38,
+    0.0
+   ],
+   "max": [
+    80.0,
+    15.79,
+    29.74
+   ],
+   "triangles": 1252,
+   "slots": [
+    "Steel",
+    "Dark",
+    "Orange",
+    "Cream",
+    "Navy",
+    "Teal"
+   ]
+  },
+  "rider_pelvis": {
+   "min": [
+    -12.8,
+    -18.2,
+    -13.5
+   ],
+   "max": [
+    12.8,
+    18.2,
+    11.0
+   ],
+   "triangles": 188,
+   "slots": [
+    "Trousers"
+   ]
+  },
+  "rider_torso": {
+   "min": [
+    -17.72,
+    -21.2,
+    -14.0
+   ],
+   "max": [
+    16.6,
+    21.2,
+    53.0
+   ],
+   "triangles": 916,
+   "slots": [
+    "Dark",
+    "Orange",
+    "Cream",
+    "Navy",
+    "Jacket"
+   ]
+  },
+  "rider_head": {
+   "min": [
+    -12.99,
+    -11.02,
+    -3.0
+   ],
+   "max": [
+    15.9,
+    11.02,
+    31.24
+   ],
+   "triangles": 1222,
+   "slots": [
+    "Dark",
+    "Orange",
+    "Navy",
+    "Teal",
+    "Helmet",
+    "Lens"
+   ]
+  },
+  "rider_upper_arm": {
+   "min": [
+    -7.8,
+    -7.4,
+    -33.0
+   ],
+   "max": [
+    7.8,
+    7.4,
+    7.2
+   ],
+   "triangles": 212,
+   "slots": [
+    "Cream",
+    "Navy",
+    "Jacket"
+   ]
+  },
+  "rider_lower_arm": {
+   "min": [
+    -6.0,
+    -5.6,
+    -23.5
+   ],
+   "max": [
+    6.0,
+    5.6,
+    5.5
+   ],
+   "triangles": 164,
+   "slots": [
+    "Jacket"
+   ]
+  },
+  "rider_hand_l": {
+   "min": [
+    -6.3,
+    -6.0,
+    -17.8
+   ],
+   "max": [
+    8.85,
+    6.56,
+    6.6
+   ],
+   "triangles": 288,
+   "slots": [
+    "Dark",
+    "Orange",
+    "Navy"
+   ]
+  },
+  "rider_hand_r": {
+   "min": [
+    -6.3,
+    -6.56,
+    -17.8
+   ],
+   "max": [
+    8.85,
+    6.0,
+    6.6
+   ],
+   "triangles": 288,
+   "slots": [
+    "Dark",
+    "Orange",
+    "Navy"
+   ]
+  },
+  "rider_upper_leg": {
+   "min": [
+    -10.0,
+    -9.38,
+    -47.8
+   ],
+   "max": [
+    10.0,
+    9.38,
+    7.5
+   ],
+   "triangles": 248,
+   "slots": [
+    "Trousers"
+   ]
+  },
+  "rider_lower_leg": {
+   "min": [
+    -9.4,
+    -8.5,
+    -36.0
+   ],
+   "max": [
+    9.4,
+    8.5,
+    6.2
+   ],
+   "triangles": 296,
+   "slots": [
+    "Dark",
+    "Navy",
+    "Trousers"
+   ]
+  },
+  "rider_boot": {
+   "min": [
+    -9.8,
+    -6.0,
+    -10.0
+   ],
+   "max": [
+    20.0,
+    6.0,
+    15.5
+   ],
+   "triangles": 392,
+   "slots": [
+    "Cream",
+    "Navy",
+    "Teal"
+   ]
+  },
+  "tree_a": {
+   "min": [
+    -251.76,
+    -263.84,
+    -90.0
+   ],
+   "max": [
+    279.1,
+    273.21,
+    1093.46
+   ],
+   "triangles": 832,
+   "slots": [
+    "Snow",
+    "Needles",
+    "Bark"
+   ]
+  },
+  "tree_b": {
+   "min": [
+    -170.81,
+    -183.61,
+    -90.0
+   ],
+   "max": [
+    159.96,
+    170.66,
+    1223.28
+   ],
+   "triangles": 846,
+   "slots": [
+    "Snow",
+    "Needles",
+    "Bark"
+   ]
+  },
+  "tree_c": {
+   "min": [
+    -191.48,
+    -223.9,
+    -90.0
+   ],
+   "max": [
+    203.12,
+    239.16,
+    840.09
+   ],
+   "triangles": 566,
+   "slots": [
+    "Snow",
+    "Needles",
+    "Bark"
+   ]
+  },
+  "ice_a": {
+   "min": [
+    -176.65,
+    -188.51,
+    -100.0
+   ],
+   "max": [
+    190.07,
+    195.71,
+    909.27
+   ],
+   "triangles": 272,
+   "slots": [
+    "Snow",
+    "Ice"
+   ]
+  },
+  "ice_b": {
+   "min": [
+    -195.0,
+    -200.77,
+    -100.0
+   ],
+   "max": [
+    204.81,
+    187.44,
+    729.75
+   ],
+   "triangles": 272,
+   "slots": [
+    "Snow",
+    "Ice"
+   ]
+  },
+  "ice_c": {
+   "min": [
+    -226.69,
+    -221.04,
+    -100.0
+   ],
+   "max": [
+    245.15,
+    204.75,
+    512.91
+   ],
+   "triangles": 306,
+   "slots": [
+    "Snow",
+    "Ice"
+   ]
+  },
+  "rock_a": {
+   "min": [
+    -124.0,
+    -118.44,
+    -93.64
+   ],
+   "max": [
+    126.41,
+    111.05,
+    244.84
+   ],
+   "triangles": 384,
+   "slots": [
+    "Snow",
+    "Rock"
+   ]
+  },
+  "rock_b": {
+   "min": [
+    -146.3,
+    -105.7,
+    -72.02
+   ],
+   "max": [
+    165.78,
+    102.72,
+    201.41
+   ],
+   "triangles": 464,
+   "slots": [
+    "Snow",
+    "Rock"
+   ]
+  },
+  "rock_c": {
+   "min": [
+    -151.06,
+    -116.92,
+    -90.59
+   ],
+   "max": [
+    104.45,
+    102.37,
+    298.19
+   ],
+   "triangles": 464,
+   "slots": [
+    "Snow",
+    "Rock"
+   ]
+  },
+  "rail_bar": {
+   "min": [
+    -50.0,
+    -11.0,
+    -8.0
+   ],
+   "max": [
+    50.0,
+    11.0,
+    8.5
+   ],
+   "triangles": 36,
+   "slots": [
+    "Steel",
+    "Dark",
+    "Orange"
+   ]
+  },
+  "rail_post": {
+   "min": [
+    -8.0,
+    -33.4,
+    -100.85
+   ],
+   "max": [
+    8.0,
+    33.4,
+    0.85
+   ],
+   "triangles": 48,
+   "slots": [
+    "Dark",
+    "Orange"
+   ]
+  },
+  "marker_edge": {
+   "min": [
+    -42.0,
+    -42.0,
+    -80.0
+   ],
+   "max": [
+    42.0,
+    117.0,
+    324.0
+   ],
+   "triangles": 196,
+   "slots": [
+    "Snow",
+    "Blue",
+    "Cream"
+   ]
+  },
+  "marker_ramp": {
+   "min": [
+    -45.0,
+    -45.0,
+    -80.0
+   ],
+   "max": [
+    45.0,
+    92.19,
+    390.0
+   ],
+   "triangles": 232,
+   "slots": [
+    "Snow",
+    "Dark",
+    "Red",
+    "Cream"
+   ]
+  },
+  "start_gate": {
+   "min": [
+    -285.0,
+    -1890.0,
+    -301.25
+   ],
+   "max": [
+    275.0,
+    1890.0,
+    1060.36
+   ],
+   "triangles": 1836,
+   "slots": [
+    "Snow",
+    "Bark",
+    "Dark",
+    "Orange",
+    "Cream",
+    "Navy"
+   ]
+  },
+  "finish_arch": {
+   "min": [
+    -340.0,
+    -3504.34,
+    -303.05
+   ],
+   "max": [
+    340.0,
+    3504.34,
+    1900.0
+   ],
+   "triangles": 7384,
+   "slots": [
+    "Snow",
+    "Steel",
+    "Dark",
+    "Orange",
+    "Cream",
+    "Navy"
+   ]
+  }
+ }
+}

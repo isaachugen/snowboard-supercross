@@ -20,6 +20,11 @@ namespace
 	{
 		return FVector(V.X, V.Y, V.Z) * 100.0; // Metres to centimetres.
 	}
+
+	bool IsAirborne(const RiderSim::Rider& R)
+	{
+		return R.bAir && R.CrashLeft <= 0.0;
+	}
 }
 
 ASnowRiderPawn::ASnowRiderPawn()
@@ -58,9 +63,46 @@ void ASnowRiderPawn::SetStartOffset(double Metres)
 void ASnowRiderPawn::BeginPlay()
 {
 	Super::BeginPlay();
+	LoadModels();
 	FDebugMenu::Load(Rider.T);
 	BuildMenu();
 	Restart();
+}
+
+void ASnowRiderPawn::LoadModels()
+{
+	// Scripts/mac.sh imports the models. Without all of them, the rider stays a box on a box.
+	TArray<UStaticMesh*> Meshes;
+	for (int32 Index = 0; Index < RiderPose::PartCount; ++Index)
+	{
+		const FString Model = FString::Printf(TEXT("SM_%s"), ANSI_TO_TCHAR(RiderPose::PartModel(Index)));
+		const FString Path = FString::Printf(TEXT("/Game/Generated/%s.%s"), *Model, *Model);
+		UStaticMesh* Found = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Found)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("RIDER: %s is missing. The rider is a box."), *Model);
+			return;
+		}
+		Meshes.Add(Found);
+	}
+	for (UStaticMesh* PartMesh : Meshes)
+	{
+		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+		Piece->SetupAttachment(Base);
+		Piece->SetStaticMesh(PartMesh);
+		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Piece->SetCanEverAffectNavigation(false);
+		Piece->RegisterComponent();
+		Parts.Add(Piece);
+	}
+	Board->SetVisibility(false);
+	Body->SetVisibility(false);
+	bHasModels = true;
+}
+
+FString ASnowRiderPawn::GetGrabName() const
+{
+	return FString(ANSI_TO_TCHAR(RiderPose::GrabName(IsAirborne(Rider) ? GrabChoice.Style : RiderPose::GrabNone)));
 }
 
 void ASnowRiderPawn::BuildMenu()
@@ -117,6 +159,9 @@ void ASnowRiderPawn::Restart()
 	Rider.Pos.Y = StartOffset;
 	TimeLeft = 0.0;
 	bWasOnSnow = false;
+	bSwitch = false;
+	GrabChoice = RiderPose::GrabChooser();
+	UpdateBody(FRiderInput(), 0.0f, true);
 	UpdateRider(0.0f, true);
 	UpdateCamera(0.0f, true);
 }
@@ -166,18 +211,89 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	TimeLeft += FMath::Min(DeltaSeconds, 0.1f) * GameSpeed;
 	while (TimeLeft >= StepTime)
 	{
+		const double YawBefore = Rider.Yaw;
 		Rider.Step(Controls, StepTime);
+		// A landing takes whole half turns out of Yaw. After an odd number the rider rides with the tail in front.
+		if (FMath::RoundToInt32((YawBefore - Rider.Yaw) / 180.0) % 2 != 0)
+		{
+			bSwitch = !bSwitch;
+		}
 		TimeLeft -= StepTime;
 	}
 
-	const double Height = Rider.bAir ? 1.5 : Rider.bTucked ? 0.75 : Input.bCrouch ? 0.9 : 1.5;
-	Body->SetRelativeScale3D(FVector(0.35, 0.5, Height));
-	Body->SetRelativeLocation(FVector(0.0, 0.0, 10.0 + 50.0 * Height));
-	// The body twists away from the spin while it charges.
-	Body->SetRelativeRotation(Rider.bAir ? FRotator::ZeroRotator : FRotator(12.0 * Rider.WindFlip, -45.0 * Rider.WindYaw, 0.0));
+	UpdateGrab(Input, DeltaSeconds);
+	UpdateBody(Input, DeltaSeconds, false);
 	PressSnow(Input.Steer.X);
 	UpdateRider(DeltaSeconds, false);
 	UpdateCamera(DeltaSeconds, false);
+}
+
+void ASnowRiderPawn::UpdateGrab(const FRiderInput& Input, float DeltaSeconds)
+{
+	const bool bExtraIndy = Layout == ERiderLayout::Classic && Input.bR2;
+	GrabChoice.Step(Input.bL1, Input.bR1, Input.bL2, bExtraIndy, Input.Steer.Y, DeltaSeconds);
+	const bool bHeld = IsAirborne(Rider) && GrabChoice.Style != RiderPose::GrabNone;
+	GrabTweak = FMath::Clamp(GrabTweak + (bHeld ? 1.0 : -2.0) * DeltaSeconds / 0.4, 0.0, 1.0);
+}
+
+void ASnowRiderPawn::UpdateBody(const FRiderInput& Input, float DeltaSeconds, bool bSnap)
+{
+	const bool bCrashed = Rider.CrashLeft > 0.0;
+	CrashView = bSnap ? 0.0 : FMath::FInterpTo(CrashView, bCrashed ? 1.0 : 0.0, static_cast<double>(DeltaSeconds), bCrashed ? 16.0 : 9.0);
+	if (!bHasModels)
+	{
+		const double Height = Rider.bAir ? 1.5 : Rider.bTucked ? 0.75 : Input.bCrouch ? 0.9 : 1.5;
+		Body->SetRelativeScale3D(FVector(0.35, 0.5, Height));
+		Body->SetRelativeLocation(FVector(0.0, 0.0, 10.0 + 50.0 * Height));
+		// The body twists away from the spin while it charges.
+		Body->SetRelativeRotation(Rider.bAir ? FRotator::ZeroRotator : FRotator(12.0 * Rider.WindFlip, -45.0 * Rider.WindYaw, 0.0));
+		return;
+	}
+
+	PoseTime += DeltaSeconds;
+	RiderPose::State Now;
+	Now.bAir = Rider.bAir;
+	Now.bCrouch = Input.bCrouch;
+	Now.bTuck = Rider.bTucked;
+	Now.bRail = Rider.Rail >= 0;
+	Now.bCrash = bCrashed;
+	Now.bSwitch = bSwitch;
+	Now.Style = GrabChoice.Style;
+	Now.Tweak = GrabTweak;
+	Now.Steer = Input.Steer.X;
+	Now.WindYaw = Rider.WindYaw;
+	Now.WindFlip = Rider.WindFlip;
+	Now.YawRate = Rider.YawRate / Rider.T.SpinRate;
+	Now.FlipRate = Rider.FlipRate / Rider.T.SpinRate;
+	Now.Impact = Rider.Impact;
+	Now.Fast = FMath::Clamp(Rider.SpeedKmh() / 180.0, 0.0, 1.0);
+	Now.Time = PoseTime;
+	if (Rider.bAir && Rider.Vel.Z < 0.0)
+	{
+		// The legs open in the last 0.35 s before the snow.
+		const double Above = Rider.Pos.Z - RiderSim::Slope::Height(Rider.Pos.X, Rider.Pos.Y);
+		const double Closing = -RiderSim::Slope::Normal(Rider.Pos.X, Rider.Pos.Y).Dot(Rider.Vel);
+		Now.Near = FMath::Clamp(1.4 - 4.0 * Above / FMath::Max(Closing, 1.0), 0.0, 1.0);
+	}
+
+	const RiderPose::Pose Wanted = RiderPose::Target(Now);
+	if (bSnap)
+	{
+		Pose.Snap(Wanted);
+	}
+	else
+	{
+		// Time for most of the way: fast for a grab, a landing or a crash, slower for the rest.
+		const bool bGrabs = IsAirborne(Rider) && GrabChoice.Style != RiderPose::GrabNone;
+		const double Seconds = bCrashed || Rider.Impact > 0.2 ? 0.10 : bGrabs ? 0.12 : Rider.bAir ? 0.20 : 0.25;
+		Pose.Step(Wanted, Seconds, FMath::Min(DeltaSeconds, 0.1f));
+	}
+	const RiderPose::Body Placed = RiderPose::Solve(Pose.Now);
+	for (int32 Index = 0; Index < Parts.Num(); ++Index)
+	{
+		const RiderPose::Placed& One = Placed[Index];
+		Parts[Index]->SetRelativeLocationAndRotation(ToUnreal(One.Pos), FQuat(One.Rot.X, One.Rot.Y, One.Rot.Z, One.Rot.W).GetNormalized());
+	}
 }
 
 void ASnowRiderPawn::PressSnow(double Steer)
@@ -224,19 +340,13 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 
 	// The rider spins around the body, and flips over the board direction at take-off.
 	// So a front flip always goes forward, also during a spin. FRotator pitch is nose up.
-	FQuat Trick = FQuat::Identity;
-	if (Rider.CrashLeft > 0.0)
-	{
-		Trick = FRotator(0.0, 0.0, 90.0).Quaternion();
-	}
-	else
-	{
-		Trick = FRotator(-Rider.Flip, 0.0, 0.0).Quaternion() * FRotator(0.0, Rider.Yaw, 0.0).Quaternion();
-	}
+	// In switch the body is turned by 180 degrees, so the turn on the snow continues without a jump.
+	const FQuat Trick = FRotator(-Rider.Flip, 0.0, 0.0).Quaternion() * FRotator(0.0, Rider.Yaw + (bSwitch ? 180.0 : 0.0), 0.0).Quaternion()
+		* FRotator(0.0, 0.0, 90.0 * CrashView).Quaternion();
 	const FQuat Rotation = BaseRotation * Trick;
 
 	// Rotate around the middle of the body, not the feet.
-	const FVector Middle(0.0, 0.0, Rider.CrashLeft > 0.0 ? 20.0 : 85.0);
+	const FVector Middle(0.0, 0.0, FMath::Lerp(85.0, 20.0, CrashView));
 	Sink = bSnap ? 0.0 : FMath::FInterpTo(Sink, Rider.bAir || Rider.Rail >= 0 ? 0.0 : 12.0, static_cast<double>(DeltaSeconds), 15.0);
 	const FVector Location = ToUnreal(Rider.Pos) + BaseRotation.RotateVector(Middle) - Rotation.RotateVector(Middle)
 		- FVector(0.0, 0.0, Sink);
