@@ -42,7 +42,8 @@ All courses are original. Change the course in the debug menu, or set `StartCour
 | Hammer Ridge | Steep ridge with large drops and the widest jumps |
 
 Rails catch the board when you land on them or ride onto the start. Linked tricks make a combo.
-The combo is counted after 3.5 s on the snow without a trick. A crash loses it.
+The combo is counted after 3.5 s on the snow without a trick, at up to 4 times the points. A crash loses it.
+The side of a rail is solid: a slow touch pushes you away, a fast one is a crash.
 A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
 Trees, ice and rocks at the sides cause a crash.
 

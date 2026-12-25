@@ -198,6 +198,10 @@ The player's opinion has priority over the measured values below.
 - The snow is a real surface that the board presses down. Ramps have an ice wall with icicles below the lip.
 - Third play test: the spin was a little too fast. Spin and flip speed went from 650 to 540 degrees per second.
   Tuck, shake, combined rotation, grooves and ice were good.
+- Fourth play test (Larch Run): rails and air steering are good. Changes: less launch (JumpMax 11 to 9, LaunchLip
+  6 to 4). The side of a rail is solid: a slow touch is a bump, a fast one a crash. A combo gives up to 4 times
+  the points, not 10. A landing during a fast spin must be more exact. The player wants a realistic look, a real
+  end of the mountain and better mountains in the distance.
 - A crash costs 1000 points, and the trick before the crash still counts as a repeat.
 
 ### Timing measured from video

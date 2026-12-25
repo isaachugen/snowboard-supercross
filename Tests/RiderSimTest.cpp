@@ -12,9 +12,10 @@ static int Failures = 0;
 
 struct Result { Rider R; double MaxKmh = 0; std::vector<double> Airs; };
 
-static Result Run(const std::function<Controls(const Rider&)>& Play, double Hz = 120, double Limit = 200)
+static Result Run(const std::function<Controls(const Rider&)>& Play, double Hz = 120, double Limit = 200, double JumpMax = Tuning().JumpMax)
 {
 	Result Out;
+	Out.R.T.JumpMax = JumpMax;
 	bool bWasAir = false;
 	while (!Out.R.bFinished && Out.R.Time < Limit)
 	{
@@ -112,26 +113,42 @@ int main()
 	for (double A : Jump.Airs) { CHECK(A <= 5.0); Large += A >= 3.3; }
 	CHECK(Large == 3);
 
-	const Result Trick = Run([](const Rider& R) {
+	const auto PlayTricks = [](const Rider& R) {
 		Controls C = Jumper(R);
 		// Stops the spin before the landing, as a player does.
 		if (R.bAir && (R.Vel.Z > 0 || R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y) > 14)) { C.SpinYaw = 1; C.bGrab = true; }
 		C.bBoost = !R.bAir;
 		return C;
-	});
+	};
+	const Result Trick = Run(PlayTricks);
 	Print("tricks+boost", Trick);
 	CHECK(Trick.R.Crashes == 0 && Trick.R.Score > 0);
 	CHECK(Trick.R.Time < Jump.R.Time);
 	CHECK(Trick.MaxKmh <= Trick.R.T.MaxSpeed * 3.6 + 1);
 
-	const Result Bad = Run([](const Rider& R) {
+	const auto PlayNeverStop = [](const Rider& R) {
 		Controls C = Jumper(R);
 		C.SpinFlip = 1; // Never stops the flip.
 		return C;
-	});
+	};
+	const Result Bad = Run(PlayNeverStop);
 	Print("never stop", Bad);
 	CHECK(Bad.R.Crashes > 0 && Bad.R.bFinished);
-	CHECK(Bad.R.Score < Trick.R.Score);
+	{
+		// One run can land well by luck, so compare the average of many slightly different jumps.
+		double Good = 0, Lucky = 0, Crashes = 0;
+		constexpr int Runs = 21;
+		for (int I = 0; I < Runs; ++I)
+		{
+			const double Power = 8.0 + 0.1 * I;
+			Good += Run(PlayTricks, 120, 200, Power).R.Score / double(Runs);
+			const Result X = Run(PlayNeverStop, 120, 200, Power);
+			Lucky += X.R.Score / double(Runs);
+			Crashes += X.R.Crashes / double(Runs);
+		}
+		std::printf("average of %d runs: tricks %.0f, never stop %.0f with %.1f crashes\n", Runs, Good, Lucky, Crashes);
+		CHECK(Lucky < 0.6 * Good);
+	}
 
 	{
 		// Pre-hold: the same jump, with the spin held before or only after take-off.
@@ -211,6 +228,28 @@ int main()
 		while (R.Pos.X < L.B.X + 5) { R.Step({}, 1 / 120.0); OnRail += R.Rail >= 0 ? 1 / 120.0 : 0; }
 		std::printf("rail %.1f s, combo %d, points %d\n", OnRail, R.Combo, R.ComboPoints);
 		CHECK(OnRail > 1 && R.Combo == 1 && R.Crashes == 0);
+	}
+
+	{
+		// The side of a rail is solid: slow contact is a bump, fast contact is a crash. Nobody passes through it.
+		for (const double Angle : {8.0, 50.0})
+		{
+			Rider R;
+			const Slope::RailLine L = Slope::GetRail(Slope::Active().Rails[0]);
+			const double Speed = 20;
+			R.Pos = Vec{L.A.X + 15, L.A.Y - 2.5, Slope::Height(L.A.X + 15, L.A.Y - 2.5)};
+			R.Heading = Angle;
+			R.Vel = Vec{Speed * std::cos(Angle * Rad), Speed * std::sin(Angle * Rad), -Speed * std::cos(Angle * Rad) * Slope::Active().Grade};
+			double Bump = 0;
+			while (R.Pos.X < L.B.X - 1 && R.Time < 10)
+			{
+				R.Step({}, 1 / 120.0);
+				Bump = std::max(Bump, R.Impact);
+				CHECK(R.Pos.X > L.B.X || R.Pos.Y < L.A.Y);
+			}
+			std::printf("rail side at %.0f deg: crashes %d, bump %.2f\n", Angle, R.Crashes, Bump);
+			CHECK(R.Crashes == (Angle > 20 ? 1 : 0) && R.Rail < 0 && (Angle > 20 || Bump > 0.05));
+		}
 	}
 
 	// Every course: features fit, and riders of different skill can finish.
