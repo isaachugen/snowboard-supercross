@@ -8,7 +8,7 @@ Status: plan only. No game code exists yet.
 | Track | Purpose | Method |
 |---|---|---|
 | A. Play the originals | Play SSX on the Mac | Emulator + a disc that you own |
-| B. Build a new game | Get the same type of fun in a native app | Original game in Godot 4 |
+| B. Build a new game | Get the same type of fun in a native app | Original game in Unreal Engine 5.8 |
 
 Track B is not a copy of SSX. It uses its own name, riders, courses, art, trick
 names, interface and music. It uses general features of the genre: high speed,
