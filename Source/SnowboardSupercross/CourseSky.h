@@ -9,8 +9,9 @@ class UExponentialHeightFogComponent;
 class UPostProcessComponent;
 class USkyAtmosphereComponent;
 class USkyLightComponent;
+class UStaticMeshComponent;
 
-/** Sun, sky, light from the sky, fog and colour. Each course has its own time of day. */
+/** Sun, sky, light from the sky, thin clouds, fog and colour. Each course has its own time of day. */
 UCLASS()
 class ACourseSky : public AActor
 {
@@ -37,4 +38,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UPostProcessComponent> Grade;
+
+	/** One flat sheet of thin clouds, high above the course. Hidden without its material. */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Clouds;
 };

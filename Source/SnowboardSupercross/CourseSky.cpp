@@ -5,7 +5,12 @@
 #include "Components/PostProcessComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Course.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -22,14 +27,20 @@ namespace
 		float SkyPower;
 		float FogDensity;
 		FLinearColor FogColor;
+		FLinearColor CloudColor; // Thin clouds far from the sun. They are brighter near the sun.
 	};
 
 	const FSkyLook SkyLooks[] = {
-		{35.0, 60.0, 4.1f, FLinearColor(0.84f, 0.90f, 1.0f), 1.3f, 0.0060f, FLinearColor(0.17f, 0.26f, 0.38f)},  // Test Slope: clear day.
-		{24.0, 55.0, 4.8f, FLinearColor(0.82f, 0.88f, 1.0f), 1.3f, 0.0110f, FLinearColor(0.19f, 0.26f, 0.35f)},  // Larch Run: morning haze.
-		{38.0, -40.0, 3.9f, FLinearColor(0.80f, 0.89f, 1.0f), 1.3f, 0.0100f, FLinearColor(0.13f, 0.24f, 0.38f)}, // Blue Hollow: cold air.
-		{17.0, 70.0, 6.4f, FLinearColor(0.85f, 0.88f, 1.0f), 1.2f, 0.0060f, FLinearColor(0.23f, 0.25f, 0.32f)},  // Hammer Ridge: late sun.
-		{14.0, 60.0, 7.0f, FLinearColor(0.78f, 0.76f, 1.0f), 1.3f, 0.0070f, FLinearColor(0.19f, 0.20f, 0.33f)},  // Lantern Cirque: dusk.
+		// Test Slope: clear day.
+		{32.0, 45.0, 4.1f, FLinearColor(0.84f, 0.90f, 1.0f), 1.2f, 0.0060f, FLinearColor(0.19f, 0.27f, 0.38f), FLinearColor(0.42f, 0.47f, 0.54f)},
+		// Larch Run: morning haze.
+		{17.0, 32.0, 5.6f, FLinearColor(0.86f, 0.88f, 1.0f), 1.3f, 0.0100f, FLinearColor(0.23f, 0.29f, 0.37f), FLinearColor(0.48f, 0.47f, 0.48f)},
+		// Blue Hollow: cold air.
+		{30.0, -35.0, 4.3f, FLinearColor(0.82f, 0.90f, 1.0f), 1.3f, 0.0090f, FLinearColor(0.16f, 0.26f, 0.39f), FLinearColor(0.40f, 0.46f, 0.55f)},
+		// Hammer Ridge: late sun.
+		{13.0, 36.0, 7.0f, FLinearColor(0.92f, 0.88f, 1.0f), 1.2f, 0.0060f, FLinearColor(0.27f, 0.28f, 0.33f), FLinearColor(0.55f, 0.46f, 0.43f)},
+		// Lantern Cirque: cold dusk, high in the mountains.
+		{10.0, 28.0, 8.0f, FLinearColor(0.80f, 0.80f, 1.0f), 1.5f, 0.0065f, FLinearColor(0.21f, 0.23f, 0.35f), FLinearColor(0.50f, 0.38f, 0.44f)},
 	};
 }
 
@@ -50,6 +61,10 @@ ACourseSky::ACourseSky()
 	Sky->SetMobility(EComponentMobility::Movable);
 	Sky->TransformMode = ESkyAtmosphereTransformMode::PlanetTopAtComponentTransform;
 	Sky->SetRelativeLocation(FVector(0.0, 0.0, -300000.0));
+	// A little more dust in the air, up to the height of the course. It makes a soft glow around the sun and a pale horizon.
+	Sky->MieScatteringScale = 0.008f;
+	Sky->MieExponentialDistribution = 4.0f;
+	Sky->MieAnisotropy = 0.82f;
 
 	// Without this light, all shadows are black.
 	SkyGlow = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyGlow"));
@@ -63,6 +78,17 @@ ACourseSky::ACourseSky()
 	Fog->SetMobility(EComponentMobility::Movable);
 	// Only FogColor sets the colour of the fog. The sky does not add a second colour.
 	Fog->SkyAtmosphereAmbientContributionColorScale = FLinearColor::Black;
+
+	Clouds = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Clouds"));
+	Clouds->SetupAttachment(RootComponent);
+	Clouds->SetMobility(EComponentMobility::Movable);
+	Clouds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Clouds->SetCastShadow(false);
+	Clouds->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	Clouds->SetStaticMesh(Plane.Object);
+	Clouds->SetRelativeLocation(FVector(150000.0, 0.0, 320000.0)); // 3200 m above the start.
+	Clouds->SetRelativeScale3D(FVector(60000.0, 60000.0, 1.0));    // 60 km. The material hides the far edge.
 
 	Grade = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Grade"));
 	Grade->SetupAttachment(RootComponent);
@@ -109,7 +135,24 @@ void ACourseSky::Apply()
 	Fog->SetFogInscatteringColor(Look.FogColor);
 	Fog->SetStartDistance(6000.0f);
 	Fog->SetFogMaxOpacity(0.96f);
-	Fog->SetDirectionalInscatteringColor(Look.SunColor * 0.25f);
+	// A second, low layer: a sea of cloud in the valleys below the finish. It hides the last edge of the land.
+	// It is part of the same fog pass, so it has almost no cost.
+	Fog->SecondFogData.FogDensity = 0.1f;
+	Fog->SecondFogData.FogHeightFalloff = 0.5f;
+	Fog->SecondFogData.FogHeightOffset = -6000.0f;
+	Fog->SetDirectionalInscatteringColor(Look.SunColor * 0.35f);
 	Fog->SetDirectionalInscatteringExponent(8.0f);
 	Fog->SetDirectionalInscatteringStartDistance(30000.0f);
+	Fog->MarkRenderStateDirty();
+
+	// Scripts/make_sky_materials.py makes this material.
+	if (UMaterialInterface* Thin = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_ThinCloud.M_ThinCloud"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		UMaterialInstanceDynamic* Lit = UMaterialInstanceDynamic::Create(Thin, this);
+		const FVector ToSun = -Sun->GetComponentRotation().Vector();
+		Lit->SetVectorParameterValue(TEXT("ToSun"), FLinearColor(ToSun));
+		Lit->SetVectorParameterValue(TEXT("CloudColor"), Look.CloudColor);
+		Clouds->SetMaterial(0, Lit);
+		Clouds->SetVisibility(true);
+	}
 }

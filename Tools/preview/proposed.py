@@ -43,7 +43,7 @@ def snow(textures):
         side = s.math("ADD", x, s.math("MULTIPLY", y, 0.8))
         small = s.picture(load(textures["rock_color"], False), s.join(s.math("MULTIPLY", side, 1 / 11.0), s.math("MULTIPLY", z, 1 / 11.0), 0.0))
         large = s.picture(load(textures["rock_color"], False), s.join(s.math("MULTIPLY", side, 1 / 83.0), s.math("MULTIPLY", z, 1 / 83.0), 0.0))
-        stone = s.vec("SCALE", s.vec("MULTIPLY", small, large), 3.2)
+        stone = s.vec("MULTIPLY", s.vec("MULTIPLY", small, large), (1.6, 1.75, 1.95))
         edge = s.math("ADD", vertex.outputs["Alpha"], s.math("MULTIPLY", s.math("SUBTRACT", wide, 0.6), 0.9))
         rock = s.step(edge, 0.35, 0.65)
 

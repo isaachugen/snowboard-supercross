@@ -27,7 +27,7 @@ for index, (name, grade, tint) in enumerate(COURSES):
     sky = Look.read_sky(PATH, index)
     up, yaw = np.radians(sky["SunHeight"]), np.radians(sky["SunFrom"])
     sun = np.array([np.cos(up) * np.cos(yaw), np.cos(up) * np.sin(yaw), np.sin(up)])
-    air = Look.Sky(sun)
+    air = Look.Sky(sun, sky["Dust"])
     lux = sky["SunPower"] * sky["SunColor"]
     panorama = air.march(Look.GROUND + sky["PlanetTop"] / 1000 - 0.5, dirs)[0] * lux
     normal = np.array([grade, 0, 1]) / np.hypot(grade, 1)

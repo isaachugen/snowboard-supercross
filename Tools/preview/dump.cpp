@@ -10,12 +10,7 @@
 
 #include "RiderSim.h"
 #include "SnowTrack.h"
-#if __has_include("CourseMesh.h")
 #include "CourseMesh.h"
-#define HAS_LAND 1
-#else
-#define HAS_LAND 0
-#endif
 #if __has_include("RiderPose.h")
 #include "RiderPose.h"
 #define HAS_POSE 1
@@ -33,46 +28,7 @@
 using RiderSim::Vec;
 namespace Slope = RiderSim::Slope;
 
-static double Perlin(double X, double Y);
-
-#if HAS_LAND
 namespace Snow = CourseMesh;
-static bool HasLand() { return static_cast<bool>(Slope::Active().Land); }
-static Snow::Color ColorAt(double X, double Y, const Vec& N) { return Snow::SnowColor(X, Y, N); }
-#else
-// The same shape as in SnowField.cpp, for a source folder without CourseMesh.h.
-namespace Snow
-{
-	constexpr double StartX = -20.0, StartY = -150.0;
-	constexpr int Total = 300, Across = 180, BandCells = 20, TileCells = 5, TilesAcross = Total / TileCells;
-	struct Color { float R = 0, G = 0, B = 0, A = 0; };
-	struct Mesh { std::vector<Vec> Points, Normals; std::vector<Color> Colors; std::vector<int> Triangles; };
-	static int BandCount() { return static_cast<int>(std::ceil((Slope::Active().Length() - StartX) / BandCells)); }
-	static int FirstColumn(int Band)
-	{
-		const double Middle = Slope::Center(StartX + (Band + 0.5) * BandCells);
-		return std::clamp(static_cast<int>(std::lround((Middle - Across * 0.5 - StartY) / TileCells)) * TileCells, 0, Total - Across);
-	}
-	static Vec ShadeNormal(double X, double Y)
-	{
-		for (const Slope::Ramp& Ramp : Slope::Active().Ramps)
-		{
-			const double U = X - Ramp.Lip();
-			if (U > -0.3 && U <= 0.5) { X -= U + 0.3; break; }
-			if (U > 0.5 && U < Slope::DropLength + 0.3) { X += Slope::DropLength + 0.3 - U; break; }
-		}
-		return Slope::Normal(X, Y);
-	}
-	static Mesh MakeFar() { return {}; }
-}
-static bool HasLand() { return false; }
-static Snow::Color ColorAt(double X, double Y, const Vec&)
-{
-	const double Shade = std::clamp(0.80 + 0.10 * Perlin(X / 23.0 + 100.0, Y / 17.0 + 100.0) + 0.10 * Perlin(X / 5.0 + 300.0, Y / 19.0 + 300.0), 0.55, 0.95);
-	const Slope::Course& C = Slope::Active();
-	return {static_cast<float>(Shade * C.Red), static_cast<float>(Shade * C.Green), static_cast<float>(Shade * C.Blue), 0.f};
-}
-#endif
 
 /** Gradient noise like FMath::PerlinNoise2D. The random table is different, so the patches have other places. */
 static double Perlin(double X, double Y)
@@ -263,9 +219,9 @@ static void WriteScenery()
 	if (Kind == Slope::Scenery::None) return;
 	const bool bTrees = Kind == Slope::Scenery::Trees, bIce = Kind == Slope::Scenery::IceSpires;
 	std::vector<Set> Sets;
-	Sets.reserve(3); // Set writes itself when it ends, so it must not move.
+	Sets.reserve(6); // Set writes itself when it ends, so it must not move.
 	const std::string Stem = bTrees ? "tree_" : bIce ? "ice_" : "rock_";
-	for (const char* End : {"a", "b", "c"})
+	for (const char* End : {"a", "b", "c", "d", "e", "f"})
 	{
 		if (HasModel((Stem + End).c_str())) Sets.push_back(Model((Stem + End).c_str()));
 	}
@@ -303,34 +259,11 @@ static void WriteScenery()
 	});
 }
 
-static void WriteMountains()
+static void WriteForest()
 {
-	const Slope::Course& C = Slope::Active();
-#if HAS_LAND
-	if (HasLand())
-	{
-		Set Trees = Shape("Cone", {0.03, 0.09, 0.06});
-		Trees.bCast = false;
-		for (const Snow::FarTree& T : Snow::FarTrees()) Trees.Add(T.Foot + Vec{0, 0, 5 * T.Size}, Vec{4.8, 4.8, 10} * T.Size);
-		return;
-	}
-#endif
-	Set Rock = Shape("Cone", {0.22, 0.26, 0.34}), White = Shape("Cone", {0.75, 0.81, 0.90});
-	Rock.bCast = White.bCast = false;
-	Stream Random(17 + Slope::Selected());
-	for (double X = -600; X < C.Length() + 3500; X += 330)
-	{
-		for (double Side : {-1.0, 1.0})
-		{
-			const double Tall = Random.Range(700, 1300);
-			const double Wide = Tall * Random.Range(1.3f, 1.8f);
-			const double Y = Side * (Wide * 0.5 + Random.Range(260, 900));
-			const double Foot = -C.Grade * std::min(X, C.Length()) - 250;
-			const Turn T{0, Random.Range(0, 360), 0};
-			Rock.Add({X, Y, Foot + Tall * 0.5}, {Wide, Wide * 0.9, Tall}, T);
-			White.Add({X, Y, Foot + Tall * (1 - 0.225) + 6}, Vec{Wide * 1.04, Wide * 0.94, Tall} * 0.45, T);
-		}
-	}
+	Set Trees = Shape("Cone", {0.03, 0.09, 0.06});
+	Trees.bCast = false;
+	for (const Snow::FarTree& T : Snow::FarTrees()) Trees.Add(T.Foot + Vec{0, 0, 5 * T.Size}, Vec{4.8, 4.8, 10} * T.Size);
 }
 
 // ------------------------------------------------------------------ Snow and ice, as in SnowField.cpp
@@ -367,7 +300,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 				const double X = Snow::StartX + CellX, Y = Snow::StartY + CellY;
 				M.Points.push_back({X, Y, Slope::Height(X, Y)});
 				M.Normals.push_back(Snow::ShadeNormal(X, Y));
-				M.Colors.push_back(ColorAt(X, Y, M.Normals.back()));
+				M.Colors.push_back(Snow::SnowColor(X, Y, M.Normals.back()));
 				if (I == Snow::BandCells || J == Snow::Across || Slope::IsDrop(X + 0.5, Y + 0.5)
 					|| Fine.count({CellX / Snow::TileCells, CellY / Snow::TileCells})) continue;
 				const int A = I * (Snow::Across + 1) + J, Down = A + Snow::Across + 1;
@@ -391,7 +324,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 				M.Points.push_back({X, Y, Slope::Height(X, Y) + Offset});
 				M.Normals.push_back(Vec{N.X / N.Z - (T.Offset(I1, J) - T.Offset(I0, J)) / ((I1 - I0) * CellSize),
 					N.Y / N.Z - (T.Offset(I, J1) - T.Offset(I, J0)) / ((J1 - J0) * CellSize), 1}.Unit());
-				Snow::Color C = ColorAt(X, Y, N);
+				Snow::Color C = Snow::SnowColor(X, Y, N);
 				const float P = static_cast<float>(0.6 * std::clamp(-Offset / 0.16, 0.0, 1.0));
 				C = {C.R + (0.42f - C.R) * P, C.G + (0.53f - C.G) * P, C.B + (0.68f - C.B) * P, C.A * (1 - P)};
 				M.Colors.push_back(C);
@@ -438,7 +371,7 @@ static void WriteIce()
 				const double X = Side == 0 ? LipX - Undercut - 0.5 : LipX + Slope::DropLength, Y = RampY - Half + Column;
 				Floor.Points.push_back({X, Y, Slope::BaseHeight(X, Y)});
 				Floor.Normals.push_back(Vec{Slope::Active().Grade, 0, 1}.Unit());
-				Floor.Colors.push_back(ColorAt(X, Y, Floor.Normals.back()));
+				Floor.Colors.push_back(Snow::SnowColor(X, Y, Floor.Normals.back()));
 				const int K = FloorBase + Column, After = K + Columns + 1;
 				if (Side == 0 && Column < Columns) Floor.Triangles.insert(Floor.Triangles.end(), {K, K + 1, After, K + 1, After + 1, After});
 			}
@@ -583,16 +516,16 @@ int main(int Count, char** Args)
 
 	Json = Open("scene.json");
 	const double FinishZ = Slope::BaseHeight(C.Finish, Slope::Center(C.Finish));
-	std::fprintf(Json, "{\"course\":\"%s\",\"index\":%d,\"view\":\"%s\",\"land\":%s,\"x\":%.1f,\"speed\":%.0f,\"air\":%s,\n"
+	std::fprintf(Json, "{\"course\":\"%s\",\"index\":%d,\"view\":\"%s\",\"x\":%.1f,\"speed\":%.0f,\"air\":%s,\n"
 		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"length\":%.1f,\"items\":[",
-		C.Name, Slope::Selected(), Want.c_str(), HasLand() ? "true" : "false", R.Pos.X, R.SpeedKmh(), R.bAir ? "true" : "false",
+		C.Name, Slope::Selected(), Want.c_str(), R.Pos.X, R.SpeedKmh(), R.bAir ? "true" : "false",
 		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.Length());
 	WriteSnow(V.Track, Eye.X);
 	WriteIce();
 	WritePoles();
 	WriteRails();
 	WriteScenery();
-	WriteMountains();
+	WriteForest();
 
 	// The rider. Without models it is a box on a box.
 	const Vec Forward = R.bAir ? Vec{std::cos(R.Heading * RiderSim::Rad), std::sin(R.Heading * RiderSim::Rad), 0} : R.Forward();
@@ -613,7 +546,6 @@ int main(int Count, char** Args)
 		S.bCrouch = In.bCrouch;
 		S.Steer = V.Steer;
 		S.Fast = std::clamp(R.SpeedKmh() / 180, 0.0, 1.0);
-		if (R.bAir) { S.Style = RiderPose::GrabIndy; S.Tweak = 0.6; }
 		const RiderPose::Body Body = RiderPose::Solve(RiderPose::Target(S));
 		for (int K = 0; K < RiderPose::PartCount; ++K)
 		{

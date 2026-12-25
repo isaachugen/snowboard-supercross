@@ -9,7 +9,7 @@ import numpy as np
 
 # Unreal's standard Earth. Values for 1 km.
 RAYLEIGH = np.array([0.175287, 0.409607, 1.0]) * 0.0331
-MIE_S, MIE_A, MIE_G = 0.003996, 0.000444, 0.8
+MIE_S, MIE_A, MIE_G, MIE_H = 0.003996, 0.000444, 0.8, 1.2
 OZONE = np.array([0.000650, 0.001881, 0.000085])
 GROUND, TOP = 6360.0, 6460.0
 
@@ -62,6 +62,11 @@ def read_sky(path, index):
     tint = re.search(r"SkyGlow->SetLightColor\(FLinearColor\(([^)]*)\)", code)
     look["SkyTint"] = np.array(numbers(tint.group(1))) if tint else np.ones(3)
     look["PlanetTop"] = 3000.0
+    look["Dust"] = (call(r"Sky->MieScatteringScale\s*=", 0.003996), call(r"Sky->MieExponentialDistribution\s*=", 1.2), call(r"Sky->MieAnisotropy\s*=", 0.8))
+    low = "SecondFogData.FogDensity" in code  # The sea of cloud in the valley.
+    look["LowDensity"] = call(r"SecondFogData\.FogDensity\s*=", 0.0) if low else 0.0
+    look["LowFalloff"] = call(r"SecondFogData\.FogHeightFalloff\s*=", 0.2)
+    look["LowOffset"] = call(r"SecondFogData\.FogHeightOffset\s*=", 0.0) / 100
     # Without a manual exposure, Unreal keeps its standard bias of 1 stop although auto exposure is off.
     look["Pinned"] = "AEM_Manual" in code
     look["Exposure"] = call(r"\.AutoExposureBias\s*=", 1.0) if look["Pinned"] else 1.0
@@ -72,7 +77,7 @@ def read_sky(path, index):
 
 def media(height):
     h = np.maximum(height, 0)[..., None]
-    ray, mie = np.exp(-h / 8.0), np.exp(-h / 1.2)
+    ray, mie = np.exp(-h / 8.0), np.exp(-h / MIE_H)
     ozone = np.maximum(0, 1 - np.abs(h - 25) / 15)
     return RAYLEIGH * ray, MIE_S * mie, RAYLEIGH * ray + (MIE_S + MIE_A) * mie + OZONE * ozone
 
@@ -88,7 +93,10 @@ def hit(r, mu, radius):
 class Sky:
     """Scattered light for a sun that gives 1 lux. Similar to Hillaire's method, which Unreal uses."""
 
-    def __init__(self, sun):
+    def __init__(self, sun, dust=None):
+        global MIE_S, MIE_G, MIE_H
+        if dust:
+            MIE_S, MIE_H, MIE_G = dust
         self.sun = np.asarray(sun, float)
         mu = np.linspace(-1, 1, 128)
         r = GROUND + np.linspace(0, 1, 48) ** 2 * (TOP - GROUND)
@@ -197,18 +205,53 @@ def around(image, dirs_out, width=64):
 
 def fog(look, eye_z, fog_z, dz, length, cos_sun):
     """Unreal's exponential height fog. Returns the added light and the part of the surface that stays visible."""
-    density, falloff = look["FogDensity"] / 10, look["Falloff"] / 10  # Engine units for 1 m.
+    layers = [(look["FogDensity"] / 10, look["Falloff"] / 10, fog_z), (look["LowDensity"] / 10, look["LowFalloff"] / 10, fog_z + look["LowOffset"])]  # Engine units for 1 m.
 
-    def integral(start):
+    def layer(start, density, falloff, fog_z):
         part = np.minimum(start / np.maximum(length, 1e-3), 1)
         rise = np.clip(falloff * dz * (1 - part), -120, 120)
         first = density * np.exp2(-np.clip(falloff * (eye_z + dz * part - fog_z), -120, 120))
         shape = np.where(np.abs(rise) > 0.01, (1 - np.exp2(-rise)) / np.where(np.abs(rise) > 0.01, rise, 1), np.log(2) * (1 - 0.35 * rise))
         return first * shape * np.maximum(length - start, 0)
 
+    def integral(start):
+        return sum(layer(start, *one) for one in layers if one[0] > 0)
+
     clear = np.maximum(np.exp2(-integral(look["Start"])), 1 - look["MaxOpacity"])[..., None]
     glow = np.maximum(cos_sun, 0) ** look["GlowPower"] * (1 - np.exp2(-integral(look["GlowStart"])))
     return look["FogColor"] * (1 - clear) + look["SunColor"] * look["GlowScale"] * glow[..., None], clear
+
+
+# ---------------------------------------------------------------- Clouds
+
+def noise(x, y, seed):
+    """Gradient noise, about -0.7 to 0.7."""
+    ix, iy = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    u, v = x - ix, y - iy
+
+    def corner(dx, dy):
+        h = ((ix + dx) * 73856093 ^ (iy + dy) * 19349663 ^ seed * 83492791) & 0xFFFFFFFF
+        h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+        a = (h >> 16 & 255) / 256 * 2 * np.pi
+        return np.cos(a) * (u - dx) + np.sin(a) * (v - dy)
+
+    fade = lambda t: t * t * t * (t * (t * 6 - 15) + 10)
+    top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * fade(u)
+    low = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * fade(u)
+    return top + (low - top) * fade(v)
+
+
+def clouds(look, eye, dirs, sun):
+    """Scripts/make_sky_materials.py: one sheet 3200 m above the start. Returns the colour and the opacity."""
+    up = np.maximum(dirs[..., 2], 1e-4)
+    far = (3200 - eye[2]) / up
+    x, y = eye[0] + dirs[..., 0] * far, eye[1] + dirs[..., 1] * far
+    step = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+    lines = sum(noise(x / 5200 * 2 ** k, y / 1500 * 2 ** k, k) / 2 ** k for k in range(4)) * 0.7 + 0.5
+    groups = noise(x / 15000, y / 11000, 9) + 0.5
+    cover = 0.55 * step(lines, 0.40, 0.80) * step(groups, 0.35, 0.65) * (1 - step(far, 12000, 27000)) * (dirs[..., 2] > 0)
+    glow = 1 + 2.5 * np.clip(dirs @ sun, 0, 1) ** 12
+    return look["CloudColor"] * glow[..., None], cover[..., None]
 
 
 # ---------------------------------------------------------------- Picture

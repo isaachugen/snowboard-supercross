@@ -162,7 +162,7 @@ class World:
         self.sky, self.view = sky, view
         self.eye, self.fog_z = np.array(view["eye"]), view["fogz"]
         lux = sky["SunPower"] * sky["SunColor"]
-        self.air = Look.Sky(self.sun)
+        self.air = Look.Sky(self.sun, sky["Dust"])
         self.height = max(0.05, (self.eye[2] + sky["PlanetTop"]) / 1000)
         dirs, _ = Look.sphere(512)
         self.panorama = self.air.march(Look.GROUND + self.height, dirs)[0] * lux
@@ -195,17 +195,21 @@ class World:
         air = s.join(*far)
         haze = s.vec("MULTIPLY", s.panorama(self.haze_image, toward), s.vec("SUBTRACT", (1, 1, 1), air))
         # Height fog, the same as Look.fog.
-        density, falloff = k["FogDensity"] / 10, k["Falloff"] / 10
+        layers = [(k["FogDensity"] / 10, k["Falloff"] / 10, self.fog_z), (k["LowDensity"] / 10, k["LowFalloff"] / 10, self.fog_z + k["LowOffset"])]
         dz = s.split(ray)[2]
 
-        def integral(start):
+        def layer(start, density, falloff, fog_z):
             part = s.math("MINIMUM", s.math("DIVIDE", start, length), 1.0)
             rise = s.math("MULTIPLY", s.math("MULTIPLY", dz, s.math("SUBTRACT", 1.0, part)), falloff)
             rise = s.math("ADD", rise, 1e-4)
-            z = s.math("ADD", s.math("MULTIPLY", dz, part), self.eye[2] - self.fog_z)
+            z = s.math("ADD", s.math("MULTIPLY", dz, part), self.eye[2] - fog_z)
             first = s.math("MULTIPLY", s.math("POWER", 2.0, s.math("MULTIPLY", z, -falloff)), density)
             shape = s.math("DIVIDE", s.math("SUBTRACT", 1.0, s.math("POWER", 2.0, s.math("MULTIPLY", rise, -1.0))), rise)
             return s.math("MULTIPLY", s.math("MULTIPLY", first, shape), s.math("MAXIMUM", s.math("SUBTRACT", length, start), 0.0))
+
+        def integral(start):
+            parts = [layer(start, *one) for one in layers if one[0] > 0]
+            return parts[0] if len(parts) == 1 else s.math("ADD", *parts)
 
         clear = s.math("MAXIMUM", s.math("POWER", 2.0, s.math("MULTIPLY", integral(k["Start"]), -1.0)), 1 - k["MaxOpacity"])
         light = s.vec("SCALE", tuple(k["FogColor"]), s.math("SUBTRACT", 1.0, clear))
@@ -524,7 +528,11 @@ def render(view, folder, o, models, textures):
     disk = np.clip((np.cos(np.radians(0.27)) - dirs @ world.sun) / -2e-6 + 0.5, 0, 1)
     back = back + disk[..., None] * 400
     added, clear = world.fog(dirs, np.full(dirs.shape[:2], 3e5))
-    light = pixels[..., :3] + (1 - pixels[..., 3:]) * (back * clear + added)
+    back = back * clear + added
+    if "CloudColor" in sky:
+        color, cover = Look.clouds(sky, world.eye, dirs, world.sun)
+        back = back + (color - back) * cover
+    light = pixels[..., :3] + (1 - pixels[..., 3:]) * back
     return light, sky, world
 
 
