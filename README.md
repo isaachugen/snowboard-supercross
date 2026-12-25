@@ -60,6 +60,24 @@ and the game loads that file at the next start.
 `Scripts/make_effect_materials.py` makes their materials. An effect without its material is off; the log tells you which.
 `Tests/EffectsPreview.cpp` draws test pictures without Unreal. The graffiti font is in `Content/Fonts`, with its licence.
 
+## Grabs
+
+| Button | Grab | Button | Grab |
+|---|---|---|---|
+| L1 | Mute | R1 | Indy |
+| L1 + steer forward | Nose | R1 + steer back | Tail |
+| L1 + steer back | Melon | R1 + steer forward | Stalefish |
+| L2, or L1 and R1 together | Method | R2 (Classic only) | Indy |
+
+The rider keeps the first grab until you release the button. All grabs give the same points.
+
+## Models
+
+`Scripts/mac.sh` imports the models in `Art/models` and the textures in `Art/textures` into `/Game/Generated`.
+It does this again when one of these files changes. If a model is missing, the game uses simple shapes.
+To see problems, search the log for `SNOW ART`.
+The models come from code: `python Art/make_models.py` (needs `pip install bpy`). `python Art/render_sheets.py FOLDER` makes check pictures.
+
 ## Slope test
 
 Poles: blue = course edge, red = ramp, green = finish.

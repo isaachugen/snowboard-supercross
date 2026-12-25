@@ -4,6 +4,7 @@
 #include "DebugMenu.h"
 #include "GameFramework/Pawn.h"
 #include "RiderInput.h"
+#include "RiderPose.h"
 #include "RiderSim.h"
 #include "SnowRiderPawn.generated.h"
 
@@ -11,7 +12,7 @@ class UCameraComponent;
 class ASnowField;
 class UStaticMeshComponent;
 
-/** Milestone 1: a placeholder rider made of boxes. RiderSim.h does all movement. */
+/** The rider that the player sees. RiderSim.h does all movement and RiderPose.h gives the body pose. */
 UCLASS(Config = Game)
 class ASnowRiderPawn : public APawn
 {
@@ -25,6 +26,8 @@ public:
 	const RiderSim::Rider& GetRider() const { return Rider; }
 	const FDebugMenu& GetMenu() const { return Menu; }
 	void SetStartOffset(double Metres);
+	/** Name of the grab that the rider does now, or empty text. */
+	FString GetGrabName() const;
 	void Restart();
 
 	bool bShowStats = false;
@@ -35,6 +38,8 @@ private:
 	void UpdateRider(float DeltaSeconds, bool bSnap);
 	void UpdateCamera(float DeltaSeconds, bool bSnap);
 	void PressSnow(double Steer);
+	void LoadModels();
+	void UpdateBody(const FRiderInput& Input, float DeltaSeconds, bool bSnap);
 
 	/** Camera shake strength. 0 = off. Set this in Config/DefaultGame.ini. */
 	UPROPERTY(Config)
@@ -49,6 +54,10 @@ private:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UStaticMeshComponent> Body;
 
+	/** Body parts in the order of RiderPose::Part. Empty if a model is missing: then the boxes show. */
+	UPROPERTY(VisibleAnywhere)
+	TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UCameraComponent> Camera;
 
@@ -57,6 +66,10 @@ private:
 	double GameSpeed = 1.0;
 	bool bFreeBoost = false;
 	ERiderLayout Layout = ERiderLayout::Modern;
+	bool bHasModels = false;
+	RiderPose::Mover Pose;
+	double PoseTime = 0.0;
+	double CrashView = 0.0;  // 0 = upright, 1 = on the side.
 	double StartOffset = 0.0;
 	double TimeLeft = 0.0;
 	FVector LookDirection = FVector::ForwardVector;

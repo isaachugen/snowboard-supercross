@@ -18,16 +18,25 @@ build() {
   "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" SnowboardSupercrossEditor Mac Development -project="$PROJECT" -waitmutex
 }
 
-# Makes the materials when Scripts/make_materials.py changes. The game uses plain colours if this fails.
+# One line for each file that the materials, textures and models come from.
+art_stamp() {
+  (cd "$ROOT" && shasum Scripts/make_materials.py Art/models/* Art/textures/*)
+}
+
+# Makes the materials and imports the models when one of these files changes.
+# The game uses plain colours and simple shapes if this fails.
 materials() {
   local out="$ROOT/Content/Generated"
-  cmp -s "$ROOT/Scripts/make_materials.py" "$out/made_by.txt" && return 0
+  [[ -f "$out/made_by.txt" && "$(art_stamp)" == "$(cat "$out/made_by.txt")" ]] && return 0
   local editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor-Cmd"
   [[ -x "$editor" ]] || editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
   rm -rf "$out" # Only generated files are here.
-  if "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/make_materials.py" -unattended -nosplash \
-      -AllowCommandletRendering && [[ -f "$out/M_Snow.uasset" && -f "$out/M_Ice.uasset" && -f "$out/M_Block.uasset" ]]; then
-    cp "$ROOT/Scripts/make_materials.py" "$out/made_by.txt"
+  # The import can report an error for one model, so examine the files and not only the exit code.
+  "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/make_materials.py" -unattended -nosplash \
+      -AllowCommandletRendering || echo "The import reported a problem. Search the log for SNOW ART." >&2
+  if [[ -f "$out/M_Snow.uasset" && -f "$out/M_Ice.uasset" && -f "$out/M_Block.uasset" ]]; then
+    art_stamp > "$out/made_by.txt"
+    echo "Models imported: $(ls "$out"/SM_*.uasset 2>/dev/null | wc -l | tr -d ' ') of $(ls "$ROOT"/Art/models/*.glb | wc -l | tr -d ' ')"
   else
     echo "WARNING: the materials were not made. The game will use plain colours." >&2
   fi
