@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "SlopeGameMode.h"
+#include "SlopeHUD.h"
 #include "SnowField.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -134,6 +135,11 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	{
 		return; // The run waits while the menu is open.
 	}
+	const ASlopeHUD* Display = Cast<ASlopeHUD>(PC->GetHUD());
+	if (Display && Display->IsCountdown())
+	{
+		return;
+	}
 	if (PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right) || PC->WasInputKeyJustPressed(EKeys::Tab))
 	{
 		Layout = Layout == ERiderLayout::Modern ? ERiderLayout::Classic : ERiderLayout::Modern;
@@ -156,7 +162,10 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	Controls.bCrouch = Input.bCrouch;
 	Controls.bTuck = Input.Steer.Y > 0.5;
 	Controls.bBoost = Input.bBoost;
-	Controls.bGrab = Input.bL1 || Input.bR1 || Input.bL2 || (Layout == ERiderLayout::Classic && Input.bR2);
+	Controls.Lean = Input.Steer.Y;
+	Controls.bGrabFront = Input.bL1;
+	Controls.bGrabRear = Input.bR1 || (Layout == ERiderLayout::Classic && Input.bR2);
+	Controls.bGrabBoth = Input.bL2;
 
 	// Fixed steps make the movement equal at every frame rate.
 	if (bFreeBoost)

@@ -5,9 +5,12 @@
 // Axes: X = downhill, Y = right, Z = up.
 
 #include "Course.h"
+#include "Tricks.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <string>
 
 namespace RiderSim
 {
@@ -25,6 +28,9 @@ struct Tuning
 	double TuckTurn = 0.55;        // Part of the normal turn rate that stays in a tuck.
 	double BoostAccel = 5.5;
 	double MaxSpeed = 290.0 / 3.6;
+	double PushSpeed = 6.0;        // Below this speed, m/s, the rider pushes with one foot.
+	double PushAccel = 22.0;       // Strong enough to climb each ramp.
+	double FinishFriction = 0.35;  // Deep snow after the finish.
 	double Grip = 6.0;             // How fast sideways slip stops.
 	double TurnSlow = 110.0;       // Degrees per second at low speed.
 	double TurnFast = 55.0;        // Degrees per second at cruise speed.
@@ -39,6 +45,11 @@ struct Tuning
 	double WindRelease = 3.0;      // How fast the charge fades when the player lets go.
 	double WindBoost = 1.7;        // Spin speed at take-off with a full charge. 1 = normal speed.
 	double WindFade = 1.6;         // How fast the extra speed fades in the air while the player holds the spin.
+	double GrabPoints = 300;       // Points per second for a simple grab.
+	double GrabLimit = 1.5;        // Seconds of one grab that give points.
+	double GrabSwitch = 0.15;      // In this time after a grab starts, a second button changes it.
+	double TweakAfter = 0.4;       // A grab held longer than this becomes stronger and gives more points.
+	double SignatureTime = 0.5;    // Hold time for a signature trick, seconds.
 	double GrabWind = 0.25;        // Grab time given at take-off for a full grab charge.
 	double LandAssist = 7.0;       // Finishes a rotation when there is no spin input. Never turns back.
 	double AssistSpeed = 420.0;    // Highest assist speed, degrees per second.
@@ -66,7 +77,10 @@ struct Controls
 	bool bCrouch = false; // Release to jump.
 	bool bTuck = false;   // Less drag, slower turns. Does not jump.
 	bool bBoost = false;
-	bool bGrab = false;
+	double Lean = 0;         // Stick forward 1, back -1. Selects the grab and the rail trick.
+	bool bGrabFront = false; // L1 or Q.
+	bool bGrabRear = false;  // R1 or E.
+	bool bGrabBoth = false;  // L2.
 };
 
 struct Rider
@@ -99,8 +113,17 @@ struct Rider
 	int Rail = -1;            // Index of the rail below the board, or -1.
 	double RailTime = 0;
 	bool bNoCrash = false;    // Debug.
-	int LastSpin = 0, LastFlips = 0, LastPoints = 0;
-	bool bLastGrab = false, bLastRepeat = false;
+	int LastPoints = 0;
+	int TrickCount = 0;       // Goes up by one for each scored trick.
+	std::string LastTrick;    // Example: "Backside 720 Indy".
+	bool bLastRepeat = false;
+	Grab GrabNow = Grab::None;
+	double Tweak = 0;         // 0 to 1. Grows while the player holds the grab.
+	bool bSwitch = false;     // The right foot is in front.
+	bool bFromRail = false;   // This jump started on a rail.
+	RailMove RailNow = RailMove::FiftyFifty;
+	double SlideYaw = 0;      // Board angle across a rail, degrees. For the pose.
+	double PressPitch = 0;    // Board angle in a press, degrees. Nose down is positive.
 	double Time = 0;
 	bool bFinished = false;
 
@@ -109,7 +132,8 @@ struct Rider
 	void Step(const Controls& In, double Dt)
 	{
 		if (!bFinished) Time += Dt;
-		const Controls C = CrashLeft > 0 ? Controls{} : In;
+		Controls C = CrashLeft > 0 ? Controls{} : In;
+		if (bFinished) C.bTuck = C.bBoost = false; // The run is over. The deep snow of the finish area stops the rider.
 		CrashLeft = std::max(0.0, CrashLeft - Dt);
 		Kick *= std::exp(-2.5 * Dt);
 		Impact *= std::exp(-5.0 * Dt);
@@ -118,6 +142,7 @@ struct Rider
 		Pos.Y = std::clamp(Pos.Y, Center - Slope::HalfWidth, Center + Slope::HalfWidth);
 		Pos.Z = std::max(Pos.Z, Slope::Height(Pos.X, Pos.Y));
 		HitScenery();
+		EaseRail(Dt);
 		StepScore(Dt);
 		if (!bFinished && Pos.X >= Slope::Active().Finish)
 		{
@@ -129,6 +154,16 @@ struct Rider
 	/** Each linked trick adds one half, up to 4 times the points. */
 	double ComboFactor() const { return std::min(4.0, 1.0 + 0.5 * std::max(0, Combo - 1)); }
 
+	/** Name of the trick that the rider does now. Can be empty. */
+	std::string CurrentTrick() const
+	{
+		if (Rail >= 0) return Info(RailNow).Name;
+		if (!bAir || AirTime < 0.3) return "";
+		const std::string Name = AirName(false);
+		if (GrabNow == Grab::None) return Name;
+		return Name + (Name.empty() ? "" : " ") + Info(GrabNow).Name;
+	}
+
 	/** Board direction along the snow surface. */
 	Vec Forward() const
 	{
@@ -138,6 +173,95 @@ struct Rider
 	}
 
 private:
+	/** Extra friction after the finish. It grows slowly, so that the stop is soft. */
+	double FinishSnow() const
+	{
+		const Slope::Course& C = Slope::Active();
+		return bFinished && C.Land ? T.FinishFriction * Slope::Smooth((Pos.X - C.Finish - 40) / 200) : 0.0;
+	}
+
+	std::array<double, GrabCount> GrabTimes{}, TweakTimes{}; // Seconds in this jump.
+	std::array<double, RailMoveCount> RailTimes{};
+	std::array<std::string, 3> Recent;                       // Names of the last air tricks.
+	double GrabHeld = 0, GrabBank = 0;
+
+	int HalfTurns() const { return static_cast<int>(std::lround(Yaw / 180.0)); }
+
+	/** The rotation, with the best grab if asked. */
+	std::string AirName(bool bGrabs) const
+	{
+		std::string Name = RotationName(HalfTurns() * 180, static_cast<int>(std::lround(Flip / 360.0)), bSwitch);
+		if (!bGrabs) return Name;
+		// At most two grabs, the best first.
+		double First = 0, Second = 0;
+		int A = 0, B = 0;
+		for (int I = 1; I < GrabCount; ++I)
+		{
+			const double P = GrabValue(I);
+			if (P > First) { Second = First; B = A; First = P; A = I; }
+			else if (P > Second) { Second = P; B = I; }
+		}
+		const auto Add = [&Name](const char* Text) { Name += (Name.empty() ? "" : " ") + std::string(Text); };
+		if (A > 0) Add(Info(static_cast<Grab>(A)).Name);
+		if (B > 0) { Add("+"); Add(Info(static_cast<Grab>(B)).Name); }
+		return Name;
+	}
+
+	/** Points of one kind of grab in this jump. Too short = 0. */
+	double GrabValue(int Kind) const
+	{
+		const size_t I = static_cast<size_t>(Kind);
+		const GrabInfo& G = Info(static_cast<Grab>(Kind));
+		if (GrabTimes[I] < (G.bSignature ? T.SignatureTime : 0.25)) return 0;
+		// More than this time gives no more points, so that one long jump does not decide the score.
+		return (std::min(GrabTimes[I], T.GrabLimit) + 0.5 * std::min(TweakTimes[I], T.GrabLimit)) * T.GrabPoints * G.Value;
+	}
+
+	void StepGrab(const Controls& C, double Dt)
+	{
+		const Grab Wanted = PickGrab(C.bGrabFront, C.bGrabRear, C.bGrabBoth, C.Lean, C.Steer, bRush);
+		if (Wanted == Grab::None)
+		{
+			GrabNow = Grab::None;
+			GrabHeld = 0;
+			Tweak *= std::exp(-8.0 * Dt);
+			return;
+		}
+		if (GrabNow == Grab::None)
+		{
+			GrabNow = Wanted;
+			GrabHeld = Tweak = 0;
+			if (AirTime < 0.1) GrabTimes[static_cast<size_t>(Wanted)] += GrabBank;
+			GrabBank = 0;
+		}
+		else if (Wanted != GrabNow && GrabHeld < T.GrabSwitch)
+		{
+			// Two buttons are never pressed at exactly the same time.
+			std::swap(GrabTimes[static_cast<size_t>(Wanted)], GrabTimes[static_cast<size_t>(GrabNow)]);
+			GrabNow = Wanted;
+		}
+		const size_t I = static_cast<size_t>(GrabNow);
+		GrabHeld += Dt;
+		GrabTime += Dt;
+		GrabTimes[I] += Dt;
+		if (GrabHeld > T.TweakAfter)
+		{
+			Tweak = std::min(1.0, Tweak + Dt / 0.4);
+			TweakTimes[I] += Dt;
+		}
+	}
+
+	/** The board turns across the rail, or presses on one end. Settles when there is no rail. */
+	void EaseRail(double Dt)
+	{
+		const bool bSlide = Rail >= 0 && RailNow == RailMove::Boardslide;
+		const double Press = Rail < 0 ? 0 : RailNow == RailMove::NosePress ? 16 : RailNow == RailMove::TailPress ? -16 : 0;
+		const double Blend = 1.0 - std::exp(-12.0 * Dt);
+		SlideYaw += ((bSlide ? SlideSide * 90.0 : 0.0) - SlideYaw) * Blend;
+		PressPitch += (Press - PressPitch) * Blend;
+	}
+	double SlideSide = 1;
+
 	/** Difference to the nearest multiple of Period. */
 	static double Off(double Angle, double Period) { return Angle - std::round(Angle / Period) * Period; }
 
@@ -213,10 +337,13 @@ private:
 		const Vec N = Slope::Normal(Pos.X, Pos.Y);
 		const Vec G{0, 0, -T.GroundGravity};
 		Vec A = G - N * G.Dot(N);
-		A = A - Vel.Unit() * (T.Friction * T.GroundGravity * N.Z + (C.bTuck ? T.TuckDrag : C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
+		A = A - Vel.Unit() * ((T.Friction + FinishSnow()) * T.GroundGravity * N.Z + (C.bTuck ? T.TuckDrag : C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
 
 		const Vec F = Forward();
 		if (C.bTuck) A = A + F * T.TuckAccel;
+		// A very slow rider pushes with one foot. Without this, a rider who stops on a ramp stays there.
+		const double Along = Vel.Dot(F);
+		if (CrashLeft <= 0 && !bFinished && Along < T.PushSpeed) A = A + F * (T.PushAccel * std::min(1.0, 1.0 - Along / T.PushSpeed));
 		bBoosting = C.bBoost && (bRush || Boost > 0);
 		bBoostEmpty = C.bBoost && !bBoosting;
 		if (bBoosting)
@@ -233,7 +360,8 @@ private:
 
 		WindYaw = Wind(WindYaw, C.SpinYaw, Dt);
 		WindFlip = Wind(WindFlip, C.SpinFlip, Dt);
-		WindGrab = Wind(WindGrab, C.bGrab ? 1.0 : 0.0, Dt);
+		WindGrab = Wind(WindGrab, C.bGrabFront || C.bGrabRear || C.bGrabBoth ? 1.0 : 0.0, Dt);
+		Tweak *= std::exp(-8.0 * Dt);
 
 		if (C.bCrouch)
 		{
@@ -272,6 +400,7 @@ private:
 	void TakeOff()
 	{
 		bAir = true;
+		bFromRail = false;
 		bBoosting = bBoostEmpty = false;
 		Yaw = Flip = AirTime = Charge = 0;
 		// The charge works for a jump and for riding off an edge.
@@ -279,7 +408,11 @@ private:
 		FlipRate = WindFlip * T.SpinRate * T.WindBoost;
 		YawDir = YawRate > 0 ? 1 : YawRate < 0 ? -1 : 0;
 		FlipDir = FlipRate > 0 ? 1 : FlipRate < 0 ? -1 : 0;
-		GrabTime = WindGrab * T.GrabWind;
+		GrabTime = GrabBank = WindGrab * T.GrabWind;
+		GrabNow = Grab::None;
+		GrabHeld = Tweak = 0;
+		GrabTimes.fill(0);
+		TweakTimes.fill(0);
 	}
 
 	void StepAir(const Controls& C, double Dt)
@@ -298,7 +431,7 @@ private:
 		if (AirTime > 0.3) WindYaw = WindFlip = WindGrab = 0;
 		Rotate(Yaw, YawRate, YawDir, C.SpinYaw, 180, T.HoldYaw, Dt);
 		Rotate(Flip, FlipRate, FlipDir, C.SpinFlip, 360, T.HoldFlip, Dt);
-		if (C.bGrab) GrabTime += Dt;
+		StepGrab(C, Dt);
 		if (AirTime > 0.15 && CatchRail(Before, false)) return;
 		if (HitRail(Before)) return;
 
@@ -325,7 +458,7 @@ private:
 			if (!bFromSnow && (Vel.Z > 3 || Pos.Z > P.Z + 0.4 || Before.Z < P.Z - 1.0)) continue;
 			if (!bFromSnow)
 			{
-				Land();
+				Land(true);
 				if (CrashLeft > 0) return true;
 			}
 			const Vec Along = (L.B - L.A).Unit();
@@ -334,6 +467,8 @@ private:
 			bAir = false;
 			Rail = static_cast<int>(I);
 			RailTime = 0;
+			RailTimes.fill(0);
+			RailNow = RailMove::FiftyFifty;
 			return true;
 		}
 		return false;
@@ -387,7 +522,10 @@ private:
 		Flip *= std::exp(-12.0 * Dt);
 		WindYaw = Wind(WindYaw, C.SpinYaw, Dt);
 		WindFlip = Wind(WindFlip, C.SpinFlip, Dt);
-		WindGrab = Wind(WindGrab, C.bGrab ? 1.0 : 0.0, Dt);
+		WindGrab = Wind(WindGrab, C.bGrabFront || C.bGrabRear || C.bGrabBoth ? 1.0 : 0.0, Dt);
+		RailNow = RailTime > 0.12 ? PickRailMove(C.Lean, C.Steer) : RailMove::FiftyFifty;
+		if (RailNow == RailMove::Boardslide) SlideSide = C.Steer > 0 ? 1 : -1;
+		RailTimes[static_cast<size_t>(RailNow)] += Dt;
 		bTucked = C.bTuck;
 		bBoosting = C.bBoost && (bRush || Boost > 0);
 		bBoostEmpty = C.bBoost && !bBoosting;
@@ -404,7 +542,21 @@ private:
 		const bool bJump = !C.bCrouch && Charge > 0;
 		if (!bJump && Pos.X < L.B.X) return;
 
-		if (RailTime > 0.2) AddTrick(static_cast<int>(RailTime * T.RailPoints));
+		if (RailTime > 0.2)
+		{
+			// The name has each move that was held for some time, and each more move gives extra points.
+			double Points = 0;
+			int Moves = 0;
+			std::string Name;
+			for (int I = RailMoveCount - 1; I >= 0; --I)
+			{
+				const double Seconds = RailTimes[static_cast<size_t>(I)];
+				Points += Seconds * T.RailPoints * Info(static_cast<RailMove>(I)).Value;
+				if (Seconds < 0.25 || (I == 0 && Moves > 0)) continue;
+				Name += (Moves++ > 0 ? " + " : "") + std::string(Info(static_cast<RailMove>(I)).Name);
+			}
+			AddTrick(static_cast<int>(Points) + 100 * std::max(0, Moves - 1), Name.empty() ? "50-50" : Name);
+		}
 		if (bJump)
 		{
 			Vel.Z += T.JumpMin + (T.JumpMax - T.JumpMin) * Charge;
@@ -412,6 +564,7 @@ private:
 		}
 		Rail = -1;
 		TakeOff();
+		bFromRail = true;
 	}
 
 	void Crash()
@@ -422,6 +575,9 @@ private:
 		Boost *= 0.5;
 		bRush = false;
 		Combo = ComboPoints = LastPoints = 0;
+		LastTrick.clear();
+		GrabNow = Grab::None;
+		bSwitch = false;
 		if (!bFinished) Score = std::max(0, Score - static_cast<int>(T.CrashPenalty));
 		Yaw = Flip = 0;
 	}
@@ -431,7 +587,7 @@ private:
 		if (Slope::Active().Props == Slope::Scenery::None || CrashLeft > 0 || bNoCrash) return;
 		if (Pos.Z > Slope::Height(Pos.X, Pos.Y) + 5) return;
 		const int CX = static_cast<int>(std::floor(Pos.X / Slope::PropCell));
-		const int CY = static_cast<int>(std::floor(Pos.Y / Slope::PropCell));
+		const int CY = static_cast<int>(std::floor((Pos.Y - Slope::Center(Pos.X)) / Slope::PropCell));
 		for (int I = CX - 1; I <= CX + 1; ++I)
 		{
 			for (int J = CY - 1; J <= CY + 1; ++J)
@@ -449,10 +605,12 @@ private:
 		}
 	}
 
-	void AddTrick(int Points)
+	void AddTrick(int Points, const std::string& Name)
 	{
 		if (bFinished || Points <= 0) return;
 		LastPoints = Points;
+		LastTrick = Name;
+		++TrickCount;
 		++Combo;
 		ComboPoints += Points;
 		ComboLeft = T.ComboTime;
@@ -487,7 +645,7 @@ private:
 		}
 	}
 
-	void Land()
+	void Land(bool bOnRail = false)
 	{
 		bAir = false;
 		LastAirTime = AirTime;
@@ -507,20 +665,26 @@ private:
 			return;
 		}
 
-		const int Spin = static_cast<int>(std::lround(std::abs(Yaw) / 180.0)) * 180;
-		const int Flips = static_cast<int>(std::lround(std::abs(Flip) / 360.0));
-		const bool bGrabbed = AirTime > 0.3 && GrabTime > 0.25;
+		const int Halves = AirTime > 0.3 ? HalfTurns() : 0;
+		const int Flips = AirTime > 0.3 ? static_cast<int>(std::abs(std::lround(Flip / 360.0))) : 0;
+		// A signature trick only counts if the rider lets go before the landing.
+		if (Info(GrabNow).bSignature) GrabTimes[static_cast<size_t>(GrabNow)] = 0;
+		double Grabs = 0;
+		if (AirTime > 0.3) for (int I = 1; I < GrabCount; ++I) Grabs += GrabValue(I);
+		std::string Name = AirTime > 0.3 ? AirName(true) : "";
+		GrabNow = Grab::None;
+		if (Halves % 2 != 0) bSwitch = !bSwitch;
 		Yaw = Off(Yaw, 180);
 		Flip = Off(Flip, 360);
-		int Points = Spin / 180 * 100 + Flips * 400 + (bGrabbed ? static_cast<int>(GrabTime * 300) : 0);
-		if (Spin > 0 && Flips > 0) Points = Points * 3 / 2; // Combined rotations are worth more.
+		int Points = std::abs(Halves) * 100 + Flips * 400 + static_cast<int>(Grabs);
+		if (Halves != 0 && Flips > 0) Points = Points * 3 / 2; // Combined rotations are worth more.
 		if (Points == 0 || bFinished) return;
-		bLastRepeat = Spin == LastSpin && Flips == LastFlips && bGrabbed == bLastGrab;
+		if (bOnRail) { Points += 100; Name += " to Rail"; }
+		if (bFromRail) { Points += 100; Name += " off Rail"; }
+		bLastRepeat = std::find(Recent.begin(), Recent.end(), Name) != Recent.end();
 		if (bLastRepeat) Points /= 2;
-		LastSpin = Spin;
-		LastFlips = Flips;
-		bLastGrab = bGrabbed;
-		AddTrick(Points);
+		else { Recent[2] = Recent[1]; Recent[1] = Recent[0]; Recent[0] = Name; }
+		AddTrick(Points, Name);
 	}
 };
 }

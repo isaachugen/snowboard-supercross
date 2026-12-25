@@ -24,7 +24,7 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 | Crouch, then jump | Hold, then release Space | Cross | Cross |
 | Tuck for speed (turns are slower, no jump) | W | Left stick or D-pad up | Left stick or D-pad up |
 | Spin and flip in the air | Arrow keys | Right stick | Left stick or D-pad |
-| Grab in the air | Q or E | L1, L2, R1 | L1, L2, R1, R2 |
+| Grab in the air (see Tricks) | Q, E, F | L1, R1, L2 | L1, R1 or R2, L2 |
 | Boost on the snow | Left Shift | R2 | Square |
 | Restart the run | R | Triangle | Triangle |
 | Change gamepad layout | Tab | Options / Start | Options / Start |
@@ -36,16 +36,28 @@ All courses are original. Change the course in the debug menu, or set `StartCour
 
 | Course | Idea |
 |---|---|
-| Test Slope | Simple slope for feel tests |
-| Larch Run | Fast forest valley. A ridge divides it two times: rails on the left, jumps on the right |
-| Blue Hollow | Narrow glacier canyon. The high sides work as a natural pipe |
-| Hammer Ridge | Steep ridge with large drops and the widest jumps |
+| Test Slope | Simple slope for feel tests, in a mountain valley |
+| Larch Run | Fast forest valley. The creek divides it two times: the creek bed is fast, the high bank has the jumps |
+| Blue Hollow | Narrow glacier canyon. The floor is fast. Two ledges climb the walls and end with a long drop |
+| Hammer Ridge | High ridge at late sun. Cornices, a rock horn and the largest jumps |
+| Lantern Cirque | Four snow bowls, one below the other. Each headwall has three gates: cornice, chute or kicker |
 
 Rails catch the board when you land on them or ride onto the start. Linked tricks make a combo.
 The combo is counted after 3.5 s on the snow without a trick, at up to 4 times the points. A crash loses it.
 The side of a rail is solid: a slow touch pushes you away, a fast one is a crash.
 A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
 Trees, ice and rocks at the sides cause a crash.
+
+### Change the mountains
+
+The designs are in `Scripts/terrain/courses.py`. `build.py` puts them on real elevation data (see `assets/CREDITS.md`)
+and writes `Source/SnowboardSupercross/CourseData.h`. Python needs numpy, scipy and pillow.
+
+```bash
+python3 Scripts/terrain/build.py --cache /tmp/terrain-tiles   # Downloads the tiles the first time
+Tests/run.sh                                                  # Can each rider finish? No holes, no traps?
+Tests/draw.sh /tmp/pictures                                   # Draws the courses without Unreal (.ppm files)
+```
 
 ## Debug menu
 
@@ -54,11 +66,31 @@ It can change the course, move along it, change the game speed, give unlimited b
 It also changes the feel values. A `*` shows a changed value. "Save feel values" writes `Saved/DebugTuning.txt`,
 and the game loads that file at the next start.
 
+## Effects and race display
+
+`SnowFx.h` moves the particles and `HudLayout.h` lays out the display. Both are plain C++ and have tests in `Tests/EffectsTest.cpp`.
+`Scripts/make_effect_materials.py` makes their materials. An effect without its material is off; the log tells you which.
+`Tests/EffectsPreview.cpp` draws test pictures without Unreal. The graffiti font is in `Content/Fonts`, with its licence.
+
 ## Slope test
 
 Poles: blue = course edge, red = ramp, green = finish.
 Hold Space on a ramp and release it near the red poles. Stop the spin before you land.
 All feel values are in `Tuning`, at the top of `Source/SnowboardSupercross/RiderSim.h`.
+
+### Tricks
+
+| Grab | Keyboard | Gamepad |
+|---|---|---|
+| Mute, Indy | Q, E | L1, R1 |
+| Nose, Melon | W + Q, S + Q | Stick up + L1, stick down + L1 |
+| Stalefish, Tail | W + E, S + E | Stick up + R1, stick down + R1 |
+| Method | F, or Q + E | L2, or L1 + R1 |
+| Signature trick, only in a RUSH | F with W, S, or A/D | L2 with the stick |
+
+Hold a grab longer for a stronger pose and more points. Let go of a signature trick before you land, or it gives nothing.
+On a rail: A/D = boardslide, W = nose press, S = tail press. A rotation onto or off a rail gives extra points.
+The same air trick again gives half points until you do three different ones.
 
 **Charge a trick:** hold a spin, flip or grab on the snow for half a second before the jump.
 The body twists while it charges. The trick then starts at once with extra speed, both from a
