@@ -394,7 +394,7 @@ using Tiles = std::map<std::pair<int, int>, SnowTrack::Tile>;
 
 static void Press(Tiles& All, const Vec& From, const Vec& To, double HalfWidth, double Depth)
 {
-	const double Reach = HalfWidth + 0.6;
+	const double Reach = SnowTrack::Tile::ReachOf(HalfWidth, Depth);
 	const auto Cell = [](double V, double Start) { return static_cast<int>(std::floor((V - Start) / SnowTrack::TileSize)); };
 	for (int X = Cell(std::min(From.X, To.X) - Reach, Snow::StartX); X <= Cell(std::max(From.X, To.X) + Reach, Snow::StartX); ++X)
 	{
@@ -436,17 +436,18 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 	{
 		using namespace SnowTrack;
 		const int Base = static_cast<int>(M.Points.size());
+		const Snow::TileGround Ground = Snow::MakeTileGround(T.X0, T.Y0);
 		for (int I = 0; I < SnowTrack::Points; ++I)
 		{
 			for (int J = 0; J < SnowTrack::Points; ++J)
 			{
 				const double X = T.X0 + I * CellSize, Y = T.Y0 + J * CellSize, Offset = T.Offset(I, J);
 				const int I0 = std::max(I - 1, 0), I1 = std::min(I + 1, Cells), J0 = std::max(J - 1, 0), J1 = std::min(J + 1, Cells);
-				const Vec N = Snow::ShadeNormal(X, Y);
-				M.Points.push_back({X, Y, Slope::Height(X, Y) + Offset});
-				M.Normals.push_back(Vec{N.X / N.Z - (T.Offset(I1, J) - T.Offset(I0, J)) / ((I1 - I0) * CellSize),
-					N.Y / N.Z - (T.Offset(I, J1) - T.Offset(I, J0)) / ((J1 - J0) * CellSize), 1}.Unit());
-				Snow::Color C = Snow::ShownColor(X, Y, N);
+				const size_t K = static_cast<size_t>(I * SnowTrack::Points + J);
+				M.Points.push_back({X, Y, Ground.Heights[K] + Offset});
+				M.Normals.push_back(Vec{Ground.SlopesX[K] - (T.Offset(I1, J) - T.Offset(I0, J)) / ((I1 - I0) * CellSize),
+					Ground.SlopesY[K] - (T.Offset(I, J1) - T.Offset(I, J0)) / ((J1 - J0) * CellSize), 1}.Unit());
+				Snow::Color C = Ground.Colors[K];
 				const float P = static_cast<float>(0.6 * std::clamp(-Offset / 0.16, 0.0, 1.0));
 				C = {C.R + (0.42f - C.R) * P, C.G + (0.53f - C.G) * P, C.B + (0.68f - C.B) * P, C.A * (1 - P)};
 				M.Colors.push_back(C);
@@ -616,7 +617,7 @@ int main(int Count, char** Args)
 			const double Carve = std::abs(In.Steer);
 			const Vec Along = Vec{V.Rider.Vel.X, V.Rider.Vel.Y, 0}.Unit() * 0.75;
 			if (!bOnSnow && V.Rider.Impact > 0.15) Press(V.Track, V.Rider.Pos - Along, V.Rider.Pos + Along, 0.4 + 0.6 * V.Rider.Impact, 0.16 + 0.16 * V.Rider.Impact);
-			Press(V.Track, bOnSnow ? Last : V.Rider.Pos, V.Rider.Pos, 0.20 + 0.10 * Carve, 0.14 + 0.08 * Carve);
+			Press(V.Track, bOnSnow ? Last : V.Rider.Pos, V.Rider.Pos, 0.14 + 0.08 * Carve, 0.14 + 0.08 * Carve);
 		}
 		bOnSnow = bNow;
 		Riding = bNow ? Riding + 1.0 / 60 : 0; // After a landing, the camera needs a moment.

@@ -384,7 +384,7 @@ void ASnowRiderPawn::PressSnow(double Steer)
 		}
 		// A hard turn cuts a wider and deeper groove.
 		const double Carve = FMath::Abs(Steer);
-		Snow->Press(bWasOnSnow ? LastPress : Now, Now, 0.20 + 0.10 * Carve, 0.14 + 0.08 * Carve);
+		Snow->Press(bWasOnSnow ? LastPress : Now, Now, 0.14 + 0.08 * Carve, 0.14 + 0.08 * Carve);
 	}
 	bWasOnSnow = bOnSnow;
 	LastPress = Now;

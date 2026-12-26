@@ -202,11 +202,18 @@ static void CheckGround()
 	{
 		using namespace SnowTrack;
 		const double Y0 = std::floor(Slope::Center(X0) / TileSize) * TileSize;
+		const CourseMesh::TileGround Ground = CourseMesh::MakeTileGround(X0, Y0);
+		for (int K = 0; K <= Cells; ++K)
+		{
+			CHECK(std::abs(Ground.Heights[static_cast<size_t>(K)] - CourseMesh::TileHeight(X0, Y0, 0, K)) < 1e-9);
+			CHECK(std::abs(Ground.Heights[static_cast<size_t>(K * Points + Cells)] - CourseMesh::TileHeight(X0, Y0, K, Cells)) < 1e-9);
+		}
 		for (int K = 0; K <= Cells; ++K)
 		{
 			const auto Line = [&](double AX, double AY, double BX, double BY, double S) { return Slope::Height(AX, AY) * (1 - S) + Slope::Height(BX, BY) * S; };
-			const int Cell = std::min(K / 8, 4);
-			const double S = (K - Cell * 8) / 8.0;
+			constexpr int Sub = Cells / CourseMesh::TileCells;
+			const int Cell = std::min(K / Sub, CourseMesh::TileCells - 1);
+			const double S = static_cast<double>(K - Cell * Sub) / Sub;
 			CHECK(std::abs(CourseMesh::TileHeight(X0, Y0, 0, K) - Line(X0, Y0 + Cell, X0, Y0 + Cell + 1, S)) < 1e-9);
 			CHECK(std::abs(CourseMesh::TileHeight(X0, Y0, K, Cells) - Line(X0 + Cell, Y0 + 5, X0 + Cell + 1, Y0 + 5, S)) < 1e-9);
 			CHECK(std::abs(CourseMesh::TileHeight(X0, Y0, K, Cells) - CourseMesh::TileHeight(X0, Y0 + TileSize, K, 0)) < 1e-9);
@@ -383,6 +390,19 @@ int main()
 		}
 		CHECK(Top > 0.03 && A.Offset(Mid, 0) == 0);
 		CHECK(!A.Stamp(1, 2.5, 9, 2.5, 0.25, 0.16)); // No change the second time.
+		// The bank has an even height along a groove that crosses the grid at a small angle: its shadow must be a line.
+		Tile C;
+		C.Stamp(-1, 1.9, 6, 3.1, 0.2, 0.14);
+		double LowTop = 1, HighTop = 0;
+		for (int I = 0; I <= Cells; ++I)
+		{
+			double Bank = 0;
+			for (int J = 0; J <= Cells; ++J) Bank = std::max(Bank, C.Offset(I, J));
+			LowTop = std::min(LowTop, Bank);
+			HighTop = std::max(HighTop, Bank);
+		}
+		std::printf("bank %.1f to %.1f mm\n", LowTop * 1000, HighTop * 1000);
+		CHECK(HighTop - LowTop < 0.006);
 		CHECK(!A.Stamp(50, 50, 51, 50, 0.25, 0.16));
 	}
 

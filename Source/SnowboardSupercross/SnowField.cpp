@@ -12,7 +12,7 @@ namespace SnowFieldLayout
 	namespace Slope = RiderSim::Slope;
 	namespace Shape = CourseMesh;
 
-	constexpr int32 MaxTiles = 240;     // Older tracks disappear, to limit memory.
+	constexpr int32 MaxTiles = 160;     // Older tracks disappear, to limit memory.
 
 	/** Metres to centimetres. */
 	FVector ToSnowPoint(const RiderSim::Vec& V)
@@ -177,16 +177,12 @@ void ASnowField::UpdateTile(FTile& Tile, bool bCreate)
 	Colors.Reserve(Points * Points);
 	if (Tile.Heights.IsEmpty())
 	{
-		for (int32 I = 0; I < Points; ++I)
+		const Shape::TileGround Ground = Shape::MakeTileGround(Tile.Data.X0, Tile.Data.Y0);
+		for (size_t Index = 0; Index < Ground.Heights.size(); ++Index)
 		{
-			for (int32 J = 0; J < Points; ++J)
-			{
-				const double X = Tile.Data.X0 + I * CellSize, Y = Tile.Data.Y0 + J * CellSize;
-				const RiderSim::Vec Base = Shape::ShadeNormal(X, Y);
-				Tile.Heights.Add(Shape::TileHeight(Tile.Data.X0, Tile.Data.Y0, I, J));
-				Tile.Slopes.Add(FVector2D(Base.X / Base.Z, Base.Y / Base.Z));
-				Tile.Tints.Add(ToSnowColor(Shape::ShownColor(X, Y, Base)));
-			}
+			Tile.Heights.Add(Ground.Heights[Index]);
+			Tile.Slopes.Add(FVector2D(Ground.SlopesX[Index], Ground.SlopesY[Index]));
+			Tile.Tints.Add(ToSnowColor(Ground.Colors[Index]));
 		}
 	}
 	for (int32 I = 0; I < Points; ++I)
@@ -259,7 +255,7 @@ void ASnowField::RemoveOldestTile()
 
 void ASnowField::Press(const FVector2D& From, const FVector2D& To, double HalfWidth, double Depth)
 {
-	const double Reach = HalfWidth + 0.6;
+	const double Reach = SnowTrack::Tile::ReachOf(HalfWidth, Depth);
 	const auto ToTile = [](double Value, double Start) { return FMath::FloorToInt32((Value - Start) / SnowTrack::TileSize); };
 	const int32 LastX = Bands.Num() * Shape::BandCells / Shape::TileCells - 1;
 	const int32 X0 = FMath::Clamp(ToTile(FMath::Min(From.X, To.X) - Reach, Shape::StartX), 0, LastX);

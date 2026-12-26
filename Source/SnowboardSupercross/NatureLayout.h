@@ -151,6 +151,8 @@ private:
 
 	double Random() { Seed ^= Seed << 13; Seed ^= Seed >> 17; Seed ^= Seed << 5; return (Seed >> 8) / 16777216.0; }
 	double Random(double A, double B) { return A + (B - A) * Random(); }
+	// A compiler can calculate the arguments of a call in any order. Thus never put two random numbers in one call:
+	// give them names first. If not, the Mac gets other places than the tests.
 	template <size_t N> const Shape& Pick(const char* const (&Names)[N]) { return Find(Names[std::min(N - 1, static_cast<size_t>(Random() * N))]); }
 
 	static const Shape& Find(const char* Name)
@@ -401,7 +403,9 @@ private:
 		{
 			for (double X = Random(60, 200); X < Finish + 160; X += Random(130, 270) + 190 * std::pow(Random(), 2))
 			{
-				if (Drama(X, Side) < 0.35) CliffLine(X, Side, Random(30, 85), Random(0.9, 1.5));
+				if (Drama(X, Side) >= 0.35) continue;
+				const double Scale = Random(0.9, 1.5), Length = Random(30, 85);
+				CliffLine(X, Side, Length, Scale);
 			}
 		}
 	}
@@ -577,8 +581,11 @@ private:
 			switch (M.What)
 			{
 			case Scene::Gate:
-				Try(M.X + Random(-14, 14), Side, Edge, Random(22, 34) * More, 3, false);
+			{
+				const double Tall = Random(22, 34) * More, At = M.X + Random(-14, 14);
+				Try(At, Side, Edge, Tall, 3, false);
 				break;
+			}
 			case Scene::Wall:
 				Try(M.X, Side, Edge + 4, Random(18, 27) * More, 4, true);
 				break;
@@ -596,7 +603,8 @@ private:
 	void BoulderField(double X, double Side)
 	{
 		const bool bRises = Snow.Tilt(X, Slope::Center(X) + 95 * Side).Y * Side > 0;
-		Try(X + Random(-20, 20), Side, Slope::HalfWidth + (bRises ? 40 : 10), Random(16, 23), 2, false);
+		const double Tall = Random(16, 23), Middle = X + Random(-20, 20);
+		Try(Middle, Side, Slope::HalfWidth + (bRises ? 40 : 10), Tall, 2, false);
 		for (int K = 0; K < 60; ++K)
 		{
 			const double Way = (Random() + Random() - 1) * 85, Across = Slope::HalfWidth + 5 + 50 * std::pow(Random(), 1.4);
@@ -646,7 +654,11 @@ private:
 		const Slope::Point T = Snow.Tilt(X, Y, 6);
 		const double Down = std::atan2(-T.Y, -T.X);
 		if (!AddRock(Class::Large, X, Y, Size)) return;
-		if (Random() < 0.35) AddRock(Class::Large, X + Random(-6, 6) * Size, Y + Random(-6, 6) * Size, Size * Random(0.5, 0.75));
+		if (Random() < 0.35)
+		{
+			const double Second = Size * Random(0.5, 0.75), AtY = Y + Random(-6, 6) * Size, AtX = X + Random(-6, 6) * Size;
+			AddRock(Class::Large, AtX, AtY, Second);
+		}
 		const auto Around = [&](Class Kind, double From, double To, double Scale)
 		{
 			const double A = Down + Random(-1, 1) * Random(0.4, 3.1), R = Size * (From + (To - From) * std::pow(Random(), 1.6));
@@ -682,7 +694,11 @@ private:
 				const double Size = 0.7 + 1.35 * std::pow(Random(), 1.5); // A radius of 1 to 3 m.
 				if (!AddRock(Class::Middle, X, Y, Size)) continue;
 				const int Friends = static_cast<int>(Random(0, 3.2));
-				for (int K = 0; K < Friends; ++K) AddRock(Class::Middle, X + Random(-7, 7), Y + Side * Random(-3, 6), Size * Random(0.35, 0.7));
+				for (int K = 0; K < Friends; ++K)
+				{
+					const double Small = Size * Random(0.35, 0.7), AtY = Y + Side * Random(-3, 6), AtX = X + Random(-7, 7);
+					AddRock(Class::Middle, AtX, AtY, Small);
+				}
 			}
 		}
 	}
@@ -777,7 +793,9 @@ private:
 				if (Woods(X, Y) < 0.33) continue;
 				const double Kind = Random();
 				Lay(Kind < 0.42 ? "stump_a" : Kind < 0.75 ? "log_fallen" : "log_straight", X, Y, Random(0.9, 1.5));
-				if (Random() < 0.4) Lay(Random() < 0.5 ? "stump_a" : "log_straight", X + Random(-7, 7), Y + Side * Random(0, 6), Random(0.8, 1.3));
+				if (Random() >= 0.4) continue;
+				const double Scale = Random(0.8, 1.3), AtY = Y + Side * Random(0, 6), AtX = X + Random(-7, 7);
+				Lay(Random() < 0.5 ? "stump_a" : "log_straight", AtX, AtY, Scale);
 			}
 		}
 	}

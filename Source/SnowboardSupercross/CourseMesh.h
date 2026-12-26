@@ -281,6 +281,50 @@ inline double TileHeight(double X0, double Y0, int I, int J)
 	return Slope::Height(X, Y);
 }
 
+/** The snow of a fine tile without tracks. */
+struct TileGround
+{
+	std::vector<double> Heights, SlopesX, SlopesY;
+	std::vector<Color> Colors;
+};
+
+/** Calculates each second point, and the points between them from their neighbours: a new tile must not stop the game. */
+inline TileGround MakeTileGround(double X0, double Y0)
+{
+	using SnowTrack::Points;
+	static_assert(SnowTrack::Cells % (2 * TileCells) == 0, "The 1 m points must be calculated points.");
+	TileGround G;
+	constexpr size_t Count = static_cast<size_t>(Points * Points);
+	G.Heights.resize(Count); G.SlopesX.resize(Count); G.SlopesY.resize(Count); G.Colors.resize(Count);
+	const auto At = [](int I, int J) { return static_cast<size_t>(I * Points + J); };
+	const auto Middle = [&G](size_t To, size_t A, size_t B)
+	{
+		G.Heights[To] = (G.Heights[A] + G.Heights[B]) * 0.5;
+		G.SlopesX[To] = (G.SlopesX[A] + G.SlopesX[B]) * 0.5;
+		G.SlopesY[To] = (G.SlopesY[A] + G.SlopesY[B]) * 0.5;
+		const Color &C = G.Colors[A], &D = G.Colors[B];
+		G.Colors[To] = {(C.R + D.R) * 0.5f, (C.G + D.G) * 0.5f, (C.B + D.B) * 0.5f, (C.A + D.A) * 0.5f};
+	};
+	for (int I = 0; I < Points; I += 2)
+	{
+		for (int J = 0; J < Points; J += 2)
+		{
+			const double X = X0 + I * SnowTrack::CellSize, Y = Y0 + J * SnowTrack::CellSize;
+			const Vec N = ShadeNormal(X, Y);
+			G.Heights[At(I, J)] = TileHeight(X0, Y0, I, J);
+			G.SlopesX[At(I, J)] = N.X / N.Z;
+			G.SlopesY[At(I, J)] = N.Y / N.Z;
+			G.Colors[At(I, J)] = ShownColor(X, Y, N);
+		}
+		for (int J = 1; J < Points; J += 2) Middle(At(I, J), At(I, J - 1), At(I, J + 1));
+	}
+	for (int I = 1; I < Points; I += 2)
+	{
+		for (int J = 0; J < Points; ++J) Middle(At(I, J), At(I - 1, J), At(I + 1, J));
+	}
+	return G;
+}
+
 /**
  * Fills the space between the far mesh and one side of the bands. Both lines go in the same direction.
  * The keys give the order along the lines. bFlip turns the triangles, so that they show their upper side.

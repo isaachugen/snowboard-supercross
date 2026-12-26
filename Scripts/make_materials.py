@@ -267,6 +267,8 @@ def stone_color(material, bright, gain, x, y):
 
 # How much snow stays on rock (vertex alpha 1). More COVER_SHIFT = more snow. render_sheets.py has the same numbers.
 COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -3.65
+# From 900 m to 2.4 km the gullies of the picture go away, because the picture repeats each 140 m and that shows on a far wall.
+COVER_FAR = 1.9
 
 
 def snow_with_textures(material):
@@ -297,9 +299,12 @@ def snow_with_textures(material):
     dark = stone_color(material, multiply(material, pick(material, linear_near, "x", -1900, 1300), pick(material, linear_far, "x", -1900, 1900), -1700, 1400), 4.0, -1500, 1400)
     # Snow everywhere, but not on steep faces: COVER_UP. The gullies and the ledges move the edge. About 65 % snow on a steep side.
     cover = scaled(material, pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, -2100, 1750), "z", -1950, 1750), COVER_UP, -1800, 1750)
-    cover = add(material, cover, scaled(material, pick(material, linear_far, "z", -1900, 3200), COVER_GULLY, -1700, 3200), -1600, 1750)
-    cover = add(material, cover, add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.35, -1700, 1550),
-                                     scaled(material, pick(material, linear_far, "y", -1900, 2050), 0.9, -1700, 2050), -1500, 1600), -1400, 1700)
+    gully = scaled(material, pick(material, linear_far, "z", -1900, 3200), COVER_GULLY, -1700, 3200)
+    gully = add(material, gully, add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.35, -1700, 1550),
+                                     scaled(material, pick(material, linear_far, "y", -1900, 2050), 0.9, -1700, 2050), -1500, 1600), -1600, 1900)
+    distant = limited(material, node(material, unreal.MaterialExpressionPixelDepth, -2100, 3400), 1.0 / 150000.0, -0.6, -1950, 3400)
+    gully = mix(material, gully, node(material, unreal.MaterialExpressionConstant, -1700, 3350, r=COVER_FAR), distant, -1500, 1900)
+    cover = add(material, cover, gully, -1400, 1700)
     cover = limited(material, cover, 1.0, COVER_SHIFT, -1300, 1700)
     # A missing link of the vertex alpha gives 0, which is snow.
     amount = node(material, unreal.MaterialExpressionMultiply, -1300, 1000, const_a=0.0, const_b=1.1)

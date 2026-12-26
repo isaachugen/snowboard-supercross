@@ -370,7 +370,9 @@ def snow_textured(textures):
         cliff = load(textures["cliff"], True)
         small, large = walls.color(cliff, 8.0, CLIFF_MEAN), walls.color(cliff, 140.0, CLIFF_MEAN)
         dark = s.vec("SCALE", (0.104, 0.106, 0.120), times(times(small[0], large[0]), 4.0))
-        cover = limited(s, total(times(walls.up, 8.0), times(large[2], 2.3), times(small[1], 0.35), times(large[1], 0.9)), 1.0, -3.65)
+        gully = total(times(large[2], 2.3), times(small[1], 0.35), times(large[1], 0.9))
+        gully = s.lerp(gully, 1.9, limited(s, s.node("CameraData").outputs["View Z Depth"], 1 / 1500, -0.6))
+        cover = limited(s, total(times(walls.up, 8.0), gully), 1.0, -3.65)
         rock = limited(s, total(times(vertex.outputs["Alpha"], 1.1), times(cover, -1.2)), 5.0, 0.0)
 
         n = s.split(far_mean(s, s.picture(load(textures["snow_ripple"], True), flat(5.0)), (0.5, 0.5, 1.0), 5.0))

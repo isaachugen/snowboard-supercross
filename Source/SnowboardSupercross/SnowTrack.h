@@ -9,7 +9,7 @@
 namespace SnowTrack
 {
 constexpr double TileSize = 5.0;
-constexpr int Cells = 40; // 12.5 cm between points.
+constexpr int Cells = 60; // 8.3 cm between points. A multiple of the 5 coarse cells of a tile, and even.
 constexpr double CellSize = TileSize / Cells;
 constexpr int Points = Cells + 1;
 
@@ -20,20 +20,30 @@ struct Tile
 	std::vector<float> Press = std::vector<float>(Points * Points, 0.f);
 	std::vector<float> Berm = std::vector<float>(Points * Points, 0.f);
 
+	// A deeper groove has a wider wall. The wall is not steeper than about 30 degrees: with a low sun, a steeper wall
+	// throws a small hard shadow, and the edge of that shadow shows the points of the mesh.
+	static double WallWidth(double Depth) { return 0.06 + 2.4 * Depth; }
+	static double BankWidth(double Depth) { return 0.45 + 0.5 * Depth; }
+	/** How far a groove changes the snow, from its middle line. */
+	static double ReachOf(double HalfWidth, double Depth) { return HalfWidth + WallWidth(Depth) + BankWidth(Depth); }
+
+	/** 0 at both ends, 1 in the middle, without a sharp bend at the ends. */
+	static double Round(double T) { const double S = std::sin(3.14159265 * T); return S * S; }
+
 	static int Index(int I, int J) { return I * Points + J; }
 
 	/** Change of the snow height at a point. Negative = pressed down. */
 	double Offset(int I, int J) const
 	{
 		const int K = Index(std::clamp(I, 0, Cells), std::clamp(J, 0, Cells));
-		return Berm[K] * std::max(0.0, 1.0 - Press[K] / 0.05) - Press[K];
+		const double Left = std::max(0.0, 1.0 - Press[K] / 0.10); // An older bank goes away softly below a new groove.
+		return Berm[K] * Left * Left - Press[K];
 	}
 
 	/** Presses a groove along a line. Returns true if the snow changed. */
 	bool Stamp(double AX, double AY, double BX, double BY, double HalfWidth, double Depth)
 	{
-		const double Wall = 0.16, Side = 0.35;
-		const double Reach = HalfWidth + Wall + Side;
+		const double Wall = WallWidth(Depth), Side = BankWidth(Depth), Reach = ReachOf(HalfWidth, Depth);
 		const auto Low = [](double V) { return std::clamp(static_cast<int>(std::floor(V / CellSize)), 0, Cells); };
 		const auto High = [](double V) { return std::clamp(static_cast<int>(std::ceil(V / CellSize)), 0, Cells); };
 		if (std::max(AX, BX) + Reach < X0 || std::min(AX, BX) - Reach > X0 + TileSize) return false;
@@ -59,7 +69,7 @@ struct Tile
 				else if (D < Reach)
 				{
 					const double T = (D - HalfWidth - Wall) / Side;
-					const float New = static_cast<float>(Depth * 0.4 * std::sin(3.14159265 * T));
+					const float New = static_cast<float>(Depth * 0.28 * Round(T));
 					if (New > B) { B = New; bChanged = true; }
 				}
 			}
