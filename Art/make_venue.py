@@ -791,7 +791,8 @@ class Model:
         """Snow that the wind put against the foot of something."""
         seed = self.rng.uniform(0, 500)
         rings = []
-        for part, up in ((1.0, -0.25), (0.82, 0.10), (0.55, 0.65), (0.22, 1.0)):
+        # The outer ring goes far down. On a slope, the lower side must not show an open edge.
+        for part, up in ((1.10, -0.8 * max(rx, ry) / high), (1.0, -0.25), (0.82, 0.10), (0.55, 0.65), (0.22, 1.0)):
             ring = []
             for k in range(sides):
                 t = 2 * math.pi * k / sides
