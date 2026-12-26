@@ -36,16 +36,28 @@ All courses are original. Change the course in the debug menu, or set `StartCour
 
 | Course | Idea |
 |---|---|
-| Test Slope | Simple slope for feel tests |
-| Larch Run | Fast forest valley. A ridge divides it two times: rails on the left, jumps on the right |
-| Blue Hollow | Narrow glacier canyon. The high sides work as a natural pipe |
-| Hammer Ridge | Steep ridge with large drops and the widest jumps |
+| Test Slope | Simple slope for feel tests, in a mountain valley |
+| Larch Run | Fast forest valley. The creek divides it two times: the creek bed is fast, the high bank has the jumps |
+| Blue Hollow | Narrow glacier canyon. The floor is fast. Two ledges climb the walls and end with a long drop |
+| Hammer Ridge | High ridge at late sun. Cornices, a rock horn and the largest jumps |
+| Lantern Cirque | Four snow bowls, one below the other. Each headwall has three gates: cornice, chute or kicker |
 
 Rails catch the board when you land on them or ride onto the start. Linked tricks make a combo.
 The combo is counted after 3.5 s on the snow without a trick, at up to 4 times the points. A crash loses it.
 The side of a rail is solid: a slow touch pushes you away, a fast one is a crash.
 A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
 Trees, ice and rocks at the sides cause a crash.
+
+### Change the mountains
+
+The designs are in `Scripts/terrain/courses.py`. `build.py` puts them on real elevation data (see `assets/CREDITS.md`)
+and writes `Source/SnowboardSupercross/CourseData.h`. Python needs numpy, scipy and pillow.
+
+```bash
+python3 Scripts/terrain/build.py --cache /tmp/terrain-tiles   # Downloads the tiles the first time
+Tests/run.sh                                                  # Can each rider finish? No holes, no traps?
+Tests/draw.sh /tmp/pictures                                   # Draws the courses without Unreal (.ppm files)
+```
 
 ## Debug menu
 
@@ -54,23 +66,19 @@ It can change the course, move along it, change the game speed, give unlimited b
 It also changes the feel values. A `*` shows a changed value. "Save feel values" writes `Saved/DebugTuning.txt`,
 and the game loads that file at the next start.
 
-## Grabs
-
-| Button | Grab | Button | Grab |
-|---|---|---|---|
-| L1 | Mute | R1 | Indy |
-| L1 + steer forward | Nose | R1 + steer back | Tail |
-| L1 + steer back | Melon | R1 + steer forward | Stalefish |
-| L2, or L1 and R1 together | Method | R2 (Classic only) | Indy |
-
-The rider keeps the first grab until you release the button. All grabs give the same points.
-
 ## Models
 
-`Scripts/mac.sh` imports the models in `Art/models` and the textures in `Art/textures` into `/Game/Generated`.
+`Scripts/mac.sh` runs `Scripts/in_unreal.py` in the editor. That runs `make_materials.py`, and then each `make_*_materials.py` and `import_*.py`.
+It imports the models in `Art/models` and the textures in `Art/textures` into `/Game/Generated`.
 It does this again when one of these files changes. If a model is missing, the game uses simple shapes.
 To see problems, search the log for `SNOW ART`.
-The models come from code: `python Art/make_models.py` (needs `pip install bpy`). `python Art/render_sheets.py FOLDER` makes check pictures.
+The models come from code (needs `pip install bpy`): `python Art/make_foliage.py branches surfaces`, then `python Art/make_models.py`, then `python Art/make_foliage.py far`. `python Art/render_sheets.py FOLDER` makes check pictures.
+
+## Effects and race display
+
+`SnowFx.h` moves the particles and `HudLayout.h` lays out the display. Both are plain C++ and have tests in `Tests/EffectsTest.cpp`.
+`Scripts/make_effect_materials.py` makes their materials. An effect without its material is off; the log tells you which.
+`Tests/EffectsPreview.cpp` draws test pictures without Unreal. The graffiti font is in `Content/Fonts`, with its licence.
 
 ## Slope test
 

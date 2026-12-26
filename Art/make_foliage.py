@@ -1,7 +1,7 @@
 """Makes our own textures with Blender and numpy: spruce branches, far trees, ice, cloth.
 
     python Art/make_foliage.py branches    -> textures/tree_color.jpg, tree_mask.jpg
-    python Art/make_foliage.py surfaces    -> textures/ice_mask.jpg, cloth_normal.jpg, snow_pack.jpg, snow_ripple.jpg
+    python Art/make_foliage.py surfaces    -> textures/ice_mask.jpg, cloth_normal.jpg, snow_pack.jpg, snow_ripple.jpg, cliff.jpg, cliff_normal.jpg
     python Art/make_foliage.py far         -> textures/far_color.jpg, far_mask.jpg  (run make_models.py first)
 
 Needs bpy, numpy and pillow. The mask is a second JPG, because JPG has no alpha.
@@ -268,15 +268,78 @@ def to_normal(height, strength):
     return n / np.linalg.norm(n, axis=2, keepdims=True) * 0.5 + 0.5
 
 
+def blur(a, wide):
+    f = np.fft.fftfreq(a.shape[0])
+    keep = np.exp(-2 * (np.pi * wide) ** 2 * (f[:, None] ** 2 + f[None, :] ** 2))
+    return np.fft.ifft2(np.fft.fft2(a) * keep).real.astype(np.float32)
+
+
+def cliff(size):
+    """Dark rock with horizontal layers, blocks and cracks. The picture repeats, up is up, and it covers 8 m or more.
+    cliff.jpg: red = brightness (middle 0.5), green = ledges where snow lies, blue = cracks."""
+    rng = np.random.default_rng(51)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    down = y + 24 * tile_noise(size, 2, 52, 3) + 5 * tile_noise(size, 9, 53, 3)
+    along = x + 9 * tile_noise(size, 6, 54, 3)
+    height, tone, crack = (np.zeros((size, size), np.float32) for _ in range(3))
+    for layers, deep, blocks in ((17, 1.0, True), (74, 0.28, False)):
+        thick = rng.uniform(0.35, 1.8, layers) ** 1.3
+        edges = np.concatenate([[0], np.cumsum(thick) / thick.sum() * size])
+        inside = down % size
+        index = np.clip(np.searchsorted(edges, inside, side="right") - 1, 0, layers - 1)
+        height += deep * rng.uniform(-1, 1, layers)[index]
+        tone += deep * rng.uniform(-1, 1, layers)[index]
+        near = np.minimum(inside - edges[index], edges[index + 1] - inside)
+        crack = np.maximum(crack, (0.9 if blocks else 0.35) * np.exp(-near / 2.0))
+        if not blocks:
+            continue
+        for layer in range(layers):
+            mask = index == layer
+            cuts = np.sort(rng.uniform(0, size, rng.integers(4, 11)))
+            place = (along + (inside - edges[layer]) * rng.uniform(-0.5, 0.5)) % size
+            k = np.searchsorted(cuts, place) % len(cuts)
+            gap = np.min(np.abs((place[..., None] - cuts + size / 2) % size - size / 2), axis=2)
+            height += mask * 0.55 * rng.uniform(-1, 1, len(cuts))[k]
+            tone += mask * 0.35 * rng.uniform(-1, 1, len(cuts))[k]
+            crack = np.maximum(crack, mask * 0.8 * np.exp(-gap / 1.8))
+    height += 0.45 * tile_noise(size, 7, 55, 4) - 0.9 * crack
+    height = blur(height, 0.9)
+    # The fine detail is from the CC0 cliff photo.
+    photo = np.asarray(Image.open(os.path.join(OUT, "rock_color.jpg")).convert("L"), np.float32) / 255
+    detail = photo - blur(photo, 40)
+    bright = 0.52 + 0.10 * tone + 0.95 * detail - 0.30 * crack + 0.12 * (height - blur(height, 14))
+    slope = blur(np.roll(height, -2, 0) - np.roll(height, 2, 0), 2.0)  # More height further down: the surface looks up.
+    ledge = np.clip((slope - 0.16) * 3.2, 0, 1) * np.clip(0.55 + 0.9 * tile_noise(size, 3, 56, 4), 0, 1)
+    save("cliff.jpg", np.dstack([bright, blur(ledge, 0.8), crack]), 84, True)
+    normal = to_normal(height * 7, 0.5) * 2 - 1
+    small = np.asarray(Image.open(os.path.join(OUT, "rock_normal.jpg")).convert("RGB"), np.float32) / 127.5 - 1
+    normal[..., :2] = normal[..., :2] * 0.75 + small[..., :2] * 0.6
+    save("cliff_normal.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 86, True)
+
+
 def surfaces():
     size = 1024
-    # Ice. Red: cracks. Green: clouds inside. Blue: small bumps for the roughness.
+    # Ice. Red: cracks. Green: clouds inside. Blue: bubbles.
     warp = (tile_noise(size, 3, 1) * 30, tile_noise(size, 3, 2) * 30)
     broad = np.clip(1 - cells(size, 16, 5, warp) / 5.0, 0, 1) ** 1.5
     fine = np.clip(1 - cells(size, 70, 6, warp) / 2.6, 0, 1) * np.clip(tile_noise(size, 2, 9) * 1.4 + 0.1, 0, 1)
     cracks = np.clip(broad * np.clip(0.55 + tile_noise(size, 3, 8), 0, 1) + 0.7 * fine, 0, 1)
     clouds = np.clip(0.5 + 0.5 * tile_noise(size, 2, 3), 0, 1)
-    save("ice_mask.jpg", np.dstack([cracks, clouds, np.clip(0.5 + 0.4 * tile_noise(size, 12, 4), 0, 1)]), 80, True)
+    # Trapped air: round bubbles, many small ones and a few large ones, in groups.
+    rng = np.random.default_rng(14)
+    bubbles = np.zeros((size, size), np.float32)
+    group = tile_noise(size, 3, 15)
+    for x, y in rng.integers(0, size, (2600, 2)):
+        if group[y, x] < 0.15:
+            continue
+        r = 1.5 + 6 * rng.random() ** 4
+        k = int(r) + 2
+        oy, ox = np.mgrid[-k:k + 1, -k:k + 1]
+        ring = np.clip(1.4 - np.abs(np.hypot(ox, oy) - r * 0.7) / 1.3, 0.25, 1) * (np.hypot(ox, oy) < r + 0.7)
+        rows, cols = (y + oy) % size, (x + ox) % size
+        bubbles[rows, cols] = np.maximum(bubbles[rows, cols], ring)
+    save("ice_mask.jpg", np.dstack([cracks, clouds, bubbles]), 82, True)
+    cliff(size)
 
     # Cloth: soft folds of a thick jacket, mostly across the limb, and a very fine weave.
     n = 512

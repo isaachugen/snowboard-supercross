@@ -2,6 +2,7 @@
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "CourseMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -238,7 +239,7 @@ void ACourseProps::BuildScenery()
 bool ACourseProps::BuildSceneryModels()
 {
 	const Course::Scenery Kind = Course::Active().Props;
-	const TCHAR* const Trees[] = {TEXT("tree_a"), TEXT("tree_b"), TEXT("tree_c")};
+	const TCHAR* const Trees[] = {TEXT("tree_a"), TEXT("tree_b"), TEXT("tree_c"), TEXT("tree_d")};
 	const TCHAR* const Spires[] = {TEXT("ice_a"), TEXT("ice_b"), TEXT("ice_c")};
 	const TCHAR* const Rocks[] = {TEXT("rock_a"), TEXT("rock_b"), TEXT("rock_c")};
 	const TArrayView<const TCHAR* const> Names = Kind == Course::Scenery::Trees ? MakeArrayView(Trees)
@@ -266,26 +267,37 @@ bool ACourseProps::BuildSceneryModels()
 
 void ACourseProps::BuildMountains()
 {
-	const Course::Course& C = Course::Active();
-	UInstancedStaticMeshComponent* Rock = NewSet(TEXT("Cone"), FLinearColor(0.22f, 0.26f, 0.34f));
-	UInstancedStaticMeshComponent* Snow = NewSet(TEXT("Cone"), FLinearColor(0.75f, 0.81f, 0.90f));
-	Rock->SetCastShadow(false);
-	Snow->SetCastShadow(false);
-	FRandomStream Random(17 + Course::Selected());
-	for (double X = -600.0; X < C.Length() + 3500.0; X += 330.0)
+	// SnowField shows the mountains. Only the trees on the slopes outside the course are here.
+	const std::vector<CourseMesh::FarTree> Forest = CourseMesh::FarTrees();
+	if (Forest.empty()) return;
+	// Three crossed pictures of a complete tree: 6 triangles each, less than a cone.
+	TArray<UInstancedStaticMeshComponent*> FarModels;
+	for (const TCHAR* Name : {TEXT("tree_a_lod2"), TEXT("tree_b_lod2"), TEXT("tree_c_lod2")})
 	{
-		for (const double Side : {-1.0, 1.0})
+		if (UInstancedStaticMeshComponent* Set = NewModel(Name, true))
 		{
-			const double Tall = Random.FRandRange(700.0f, 1300.0f);
-			const double Wide = Tall * Random.FRandRange(1.3f, 1.8f);
-			// The foot of a cone never reaches the course.
-			const double Y = Side * (Wide * 0.5 + Random.FRandRange(260.0f, 900.0f));
-			const double Foot = -C.Grade * FMath::Min(X, C.Length()) - 250.0;
-			const FRotator Turn(0.0, Random.FRandRange(0.0f, 360.0f), 0.0);
-			Place(Rock, FVector(X, Y, Foot + Tall * 0.5), FVector(Wide, Wide * 0.9, Tall), Turn);
-			// The same shape at the top, a little wider.
-			constexpr double Part = 0.45;
-			Place(Snow, FVector(X, Y, Foot + Tall * (1.0 - Part * 0.5) + 6.0), FVector(Wide * 1.04, Wide * 0.94, Tall) * Part, Turn);
+			Set->SetCastShadow(false);
+			FarModels.Add(Set);
 		}
+	}
+	if (!FarModels.IsEmpty())
+	{
+		int32 Count = 0;
+		for (const CourseMesh::FarTree& Tree : Forest)
+		{
+			// Neighbours get different directions.
+			const double Turn = FMath::Fmod(Count * 137.5, 360.0);
+			Place(FarModels[Count % FarModels.Num()], FVector(Tree.Foot.X, Tree.Foot.Y, Tree.Foot.Z) - FVector(0.0, 0.0, 0.2),
+				FVector(Tree.Size), FRotator(0.0, Turn, 0.0));
+			++Count;
+		}
+		return;
+	}
+	UInstancedStaticMeshComponent* Trees = NewSet(TEXT("Cone"), FLinearColor(0.03f, 0.09f, 0.06f));
+	Trees->SetCastShadow(false);
+	for (const CourseMesh::FarTree& Tree : Forest)
+	{
+		const FVector Foot(Tree.Foot.X, Tree.Foot.Y, Tree.Foot.Z);
+		Place(Trees, Foot + FVector(0.0, 0.0, 5.0 * Tree.Size), FVector(4.8, 4.8, 10.0) * Tree.Size);
 	}
 }

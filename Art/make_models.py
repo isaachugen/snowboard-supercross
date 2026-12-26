@@ -162,8 +162,8 @@ class Model:
             poly.use_smooth = True
         layer = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
         for i, s in enumerate(self.shades):
-            r, g, b = s if isinstance(s, tuple) else (s, s, s)
-            layer.data[i].color = (min(1, r), min(1, g), min(1, b), 1.0)
+            r, g, b, a = (tuple(s) + (1.0,))[:4] if isinstance(s, tuple) else (s, s, s, 1.0)
+            layer.data[i].color = (min(1, r), min(1, g), min(1, b), min(1, a))
         mesh.color_attributes.active_color = layer
         mesh.color_attributes.render_color_index = 0
         # Simple box UVs: 1 unit = 1 m.
@@ -425,7 +425,8 @@ def crystal(m, rng, foot, height, radius, lean, sides=6):
             z = height * t - (1.0 if k == 0 else 0) + height * 0.030 * noise.noise(spot * 1.7) * (k > 0)
             ring.append(Vector(foot) + bend * (t ** 1.3) + Vector((size * far * math.cos(a) + tip[0] * size * t, size * far * math.sin(a) * 0.88 + tip[1] * size * t, z)))
         rings.append(ring)
-        shades.append(tuple(lerp(low, high, t ** 1.4) for low, high in ((0.42, 1.0), (0.60, 1.0), (0.76, 1.0))))
+        # Alpha is the thickness for the light inside the ice: 1 = 0.8 m or more.
+        shades.append(tuple(lerp(low, high, t ** 1.4) for low, high in ((0.55, 1.0), (0.70, 1.0), (0.82, 1.0))) + (min(1, size / 0.8),))
     m.rings(rings, "Ice", caps=(False, True), shade=shades)
 
 
@@ -449,7 +450,9 @@ def rock(name, seed, lumps, faces):
     m = Model(name, sharp=32)
     bpy.ops.object.select_all(action="DESELECT")
     # Real rock breaks along a few directions.
-    grain = [Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized() for _ in range(3)]
+    # The first one is almost level, like the layers in the picture.
+    a = rng.uniform(0, math.pi)
+    grain = [Vector((rng.uniform(-0.14, 0.14), rng.uniform(-0.14, 0.14), 1)).normalized(), Vector((math.cos(a), math.sin(a), 0.12)), Vector((-math.sin(a), math.cos(a), -0.1))]
     for center, size in lumps:
         bm = bmesh.new()
         bmesh.ops.create_icosphere(bm, subdivisions=5, radius=1.0)
@@ -469,7 +472,7 @@ def rock(name, seed, lumps, faces):
             step = layer - math.floor(layer)
             crack = max(0.0, 1 - abs(step - 0.5) * 9)          # Narrow lines between the layers.
             rough = noise.noise(v.co * 3.0 + shift) * 0.055 + noise.noise(v.co * 8.0 + shift) * 0.022
-            v.co *= 1 + rough + 0.030 * (math.floor(layer) % 2) - 0.045 * crack
+            v.co *= 1 + rough + 0.055 * (math.floor(layer) % 2) - 0.05 * crack
             v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2])) + Vector(center)
         mesh = bpy.data.meshes.new("work")
         bm.to_mesh(mesh)

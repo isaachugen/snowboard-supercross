@@ -9,6 +9,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "SlopeGameMode.h"
+#include "SlopeHUD.h"
 #include "SnowField.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -171,6 +172,11 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 	if (Menu.Update(*PC, DeltaSeconds))
 	{
 		return; // The run waits while the menu is open.
+	}
+	const ASlopeHUD* Display = Cast<ASlopeHUD>(PC->GetHUD());
+	if (Display && Display->IsCountdown())
+	{
+		return;
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right) || PC->WasInputKeyJustPressed(EKeys::Tab))
 	{

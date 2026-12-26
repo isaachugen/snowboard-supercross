@@ -18,9 +18,12 @@ build() {
   "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" SnowboardSupercrossEditor Mac Development -project="$PROJECT" -waitmutex
 }
 
-# One line for each file that the materials, textures and models come from.
+# One line for each script, texture and model that the generated files come from.
 art_stamp() {
-  (cd "$ROOT" && shasum Scripts/make_materials.py Art/models/* Art/textures/*)
+  (cd "$ROOT" && {
+    find Scripts -maxdepth 1 -type f \( -name 'make_*.py' -o -name 'import_*.py' -o -name in_unreal.py \)
+    find Art -type f \( -iname '*.glb' -o -iname '*.jpg' -o -iname '*.json' \)
+  } | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum)
 }
 
 # Makes the materials and imports the models when one of these files changes.
@@ -32,13 +35,17 @@ materials() {
   [[ -x "$editor" ]] || editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
   rm -rf "$out" # Only generated files are here.
   # The import can report an error for one model, so examine the files and not only the exit code.
-  "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/make_materials.py" -unattended -nosplash \
+  "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/in_unreal.py" -unattended -nosplash \
       -AllowCommandletRendering || echo "The import reported a problem. Search the log for SNOW ART." >&2
-  if [[ -f "$out/M_Snow.uasset" && -f "$out/M_Ice.uasset" && -f "$out/M_Block.uasset" ]]; then
+  local missing="" name
+  for name in M_Snow M_Ice M_Block M_FxSnow M_FxGlow M_FxStreak M_FxShadow; do
+    [[ -f "$out/$name.uasset" ]] || missing="$missing $name"
+  done
+  if [[ -z "$missing" ]]; then
     art_stamp > "$out/made_by.txt"
     echo "Models imported: $(ls "$out"/SM_*.uasset 2>/dev/null | wc -l | tr -d ' ') of $(ls "$ROOT"/Art/models/*.glb | wc -l | tr -d ' ')"
   else
-    echo "WARNING: the materials were not made. The game will use plain colours." >&2
+    echo "WARNING: not made:$missing. The game works without them. The next start tries again." >&2
   fi
 }
 
