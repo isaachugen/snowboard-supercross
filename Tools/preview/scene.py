@@ -420,12 +420,12 @@ def cave(textures):
         flat = lambda size: s.vec("SCALE", s.join(x, y, 0.0), 1.0 / size)
         level = limited(s, s.math("ABSOLUTE", walls.up), 4.0, -2.2)
         image = load(textures["ice_mask"], True)
-        top, deep = (s.split(s.mix(s.join(*walls.color(image, size, MASK_MEAN)), far_mean(s, s.picture(image, flat(size)), MASK_MEAN, size), level)) for size in (5.2, 6.4))
+        top, deep = (s.split(s.mix(s.join(*walls.color(image, size, MASK_MEAN)), far_mean(s, s.picture(image, flat(size)), MASK_MEAN, size), level)) for size in (4.2, 6.4))
         total = lambda *v: v[0] if len(v) == 1 else s.math("ADD", v[0], total(*v[1:]))
         place = s.node("NewGeometry")
         edge = s.math("SUBTRACT", 1.0, s.math("ABSOLUTE", s.vec("DOT_PRODUCT", place.outputs["Normal"], place.outputs["Incoming"])))
-        parts = ((top[1], 0.44), (deep[1], 0.36), (top[0], 1.8), (deep[0], 0.8), (s.math("POWER", edge, 3.0), 0.6))
-        ice = total(0.36, *(s.math("MULTIPLY", v, k) for v, k in parts))
+        parts = ((top[1], 0.85), (deep[1], 0.60), (top[0], 0.30), (deep[0], 0.20), (s.math("POWER", edge, 3.0), 0.6))
+        ice = total(0.20, *(s.math("MULTIPLY", v, k) for v, k in parts))
         pack = s.split(far_mean(s, s.picture(load(textures["snow_pack"], True), flat(2.5)), (0.5, 0.5, 0.0), 2.5))[0]
         return dict(color=s.vec("SCALE", light, s.lerp(ice, s.lerp(0.72, 1.28, pack), vertex.outputs["Alpha"])), opacity=1.0)
     return build

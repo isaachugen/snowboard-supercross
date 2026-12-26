@@ -458,17 +458,17 @@ def cave_with_textures(material):
     link(pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, -3200, 2200), "z", -3000, 2200), level, "")
     level = limited(material, level, 4.0, -2.2, -2600, 2200)
     layers = []
-    for size, inside, y in ((520.0, 0.0, 0), (640.0, 35.0, 900)):
+    for size, inside, y in ((420.0, 0.0, 0), (640.0, 35.0, 900)):
         side = Walls(material, -3200, y, inside).color(Textures["ice_mask"], size, linear, y)
         above = sample(material, Textures["ice_mask"], scaled(material, flat, 1.0 / size, -2800, y + 1900), -2500, y + 1900, linear)
         layers.append(mix(material, side, above, level, -1800, y, "", "RGB"))
     top, deep = layers
-    ice = add(material, scaled(material, pick(material, top, "y", -1500, 0), 0.44, -1350, 0), scaled(material, pick(material, deep, "y", -1500, 200), 0.36, -1350, 200), -1200, 100)
-    ice = add(material, ice, add(material, scaled(material, pick(material, top, "x", -1500, 400), 1.8, -1350, 400),
-                                 scaled(material, pick(material, deep, "x", -1500, 600), 0.8, -1350, 600), -1200, 500), -1050, 200)
+    ice = add(material, scaled(material, pick(material, top, "y", -1500, 0), 0.85, -1350, 0), scaled(material, pick(material, deep, "y", -1500, 200), 0.60, -1350, 200), -1200, 100)
+    ice = add(material, ice, add(material, scaled(material, pick(material, top, "x", -1500, 400), 0.30, -1350, 400),
+                                 scaled(material, pick(material, deep, "x", -1500, 600), 0.20, -1350, 600), -1200, 500), -1050, 200)
     rim = node(material, unreal.MaterialExpressionFresnel, -1350, 800, exponent=3.0, base_reflect_fraction=0.0)
     ice = add(material, ice, scaled(material, rim, 0.6, -1200, 800), -900, 300)
-    whole = node(material, unreal.MaterialExpressionAdd, -800, 300, const_b=0.36)
+    whole = node(material, unreal.MaterialExpressionAdd, -800, 300, const_b=0.20)
     link(ice, whole, "A")
     pack = sample(material, Textures["snow_pack"], scaled(material, flat, 1.0 / 250.0, -2800, 2600), -2500, 2600, linear)
     out(multiply(material, light, mix(material, whole, between(material, 0.72, 1.28, pack, -1000, 1000, "R"), vertex, -500, 300, "", "", "A"), -300, 0), Prop.MP_EMISSIVE_COLOR)

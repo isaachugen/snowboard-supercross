@@ -66,7 +66,7 @@ inline Style StyleOf(int Course)
 	{
 	case 1: return {{0.030, 0.105, 0.175}, {0.16, 0.52, 0.62}, {1.00, 0.50, 0.15}, {1.00, 0.36, 0.04}, {1.00, 0.72, 0.10}}; // Warm lanterns below the wood.
 	case 2: return {{0.018, 0.090, 0.200}, {0.08, 0.50, 0.78}, {0.12, 0.72, 1.00}, {0.00, 0.62, 1.00}, {1.00, 0.06, 0.42}}; // Cold and electric.
-	case 3: return {{0.022, 0.075, 0.180}, {0.14, 0.42, 0.72}, {1.00, 0.24, 0.10}, {1.00, 0.12, 0.04}, {0.95, 0.90, 0.80}}; // Red lamps of the mountain rescue.
+	case 3: return {{0.022, 0.085, 0.180}, {0.12, 0.44, 0.72}, {1.00, 0.40, 0.12}, {1.00, 0.12, 0.04}, {0.95, 0.90, 0.80}}; // Red lamps of the mountain rescue.
 	default: return {{0.040, 0.070, 0.190}, {0.20, 0.42, 0.80}, {1.00, 0.56, 0.22}, {0.48, 0.14, 1.00}, {1.00, 0.50, 0.08}}; // Lanterns and violet evening light.
 	}
 }
@@ -104,9 +104,10 @@ inline Plan MakePlan(int Course, int Index)
 	Count = 0;
 	for (double X = T.Mouth + 21; X < T.Exit - 14; X += 17 + 8 * Chance(P.Seed, Count), ++Count)
 	{
-		const double A = (Chance(P.Seed, 40 + Count) - 0.5) * T.Width * 0.45;
+		// Beside the middle, so that the camera does not go through the light in the air.
+		const double A = (Count % 2 ? 1 : -1) * (0.22 + 0.12 * Chance(P.Seed, 40 + Count)) * T.Width;
 		const Vec At = Place(T, X, A, Slope::TunnelRoof(T, A));
-		const double End = X + 2.6, B = A * 0.4 + 1.6 * (Chance(P.Seed, 80 + Count) - 0.5);
+		const double End = X + 2.6, B = A * (0.75 + 0.2 * Chance(P.Seed, 80 + Count));
 		P.Windows.push_back({At, Place(T, End, B, 0), 1.0 + 0.7 * Chance(P.Seed, 60 + Count)});
 	}
 	return P;
@@ -133,12 +134,12 @@ inline Tone Arrives(const Plan& P, const Vec& At, const Vec& N)
 	const Slope::Tunnel& T = *P.T;
 	const auto Facing = [&N](const Vec& To, double Soft) { return Soft + (1 - Soft) * std::max(0.0, N.Dot(To.Unit())); };
 	// Blue light comes through the ice from everywhere, and a little more from above.
-	Tone L = P.Look.Dark * (1.25 + 0.55 * N.Z);
+	Tone L = P.Look.Dark * (0.62 + 0.30 * N.Z);
 	// Day at the two ends.
 	const Tone Day{0.62, 0.76, 0.98};
 	const double In = std::max(0.0, At.X - T.Mouth), Out = std::max(0.0, T.Exit - At.X);
-	L = L + Day * ((At.X < T.Mouth ? 0.62 + 0.03 * std::min(8.0, T.Mouth - At.X) : 0.62 * std::exp(-In / 9)) * (0.72 + 0.28 * N.Z - 0.12 * N.X));
-	L = L + Day * (0.80 * std::exp(-Out / 10) * (0.70 + 0.30 * N.X));
+	L = L + Day * ((At.X < T.Mouth ? 0.62 + 0.03 * std::min(8.0, T.Mouth - At.X) : 0.62 * std::exp(-In / 7)) * (0.72 + 0.28 * N.Z - 0.12 * N.X));
+	L = L + Day * (0.70 * std::exp(-Out / 8) * (0.70 + 0.30 * N.X));
 	for (const Window& W : P.Windows)
 	{
 		if (std::abs(At.X - W.At.X) > 16) continue;
@@ -148,14 +149,14 @@ inline Tone Arrives(const Plan& P, const Vec& At, const Vec& N)
 		// The spot of sun on the floor, and the soft light around it.
 		L = L + Tone{1.05, 1.02, 0.88} * (1.35 * Slope::Smooth((1.35 - Off / Wide) / 0.6) * Slope::Smooth((Along - 0.45) / 0.4) * Facing(Way * -1, 0.1));
 		const Vec Up = W.At - At, Down = W.To - At;
-		L = L + Tone{0.55, 0.92, 1.0} * (0.55 * Facing(Up, 0.35) / (1 + Up.Dot(Up) / 7.0));
-		L = L + Tone{0.85, 0.95, 1.0} * (0.42 * Facing(Down, 0.4) / (1 + Down.Dot(Down) / 6.0));
+		L = L + Tone{0.45, 0.90, 1.0} * (0.40 * Facing(Up, 0.12) / (1 + Up.Dot(Up) / 5.0));
+		L = L + Tone{0.85, 0.95, 1.0} * (0.34 * Facing(Down, 0.10) / (1 + Down.Dot(Down) / 4.0));
 	}
 	for (const Lamp& One : P.Lamps)
 	{
 		const Vec To = One.At - At;
 		const double Square = To.Dot(To);
-		if (Square < 400) L = L + One.Light * (1.15 * Facing(To, 0.45) / (1 + Square / 3.2) * Slope::Smooth((20 - std::sqrt(Square)) / 8));
+		if (Square < 400) L = L + One.Light * (1.00 * Facing(To, 0.12) / (1 + Square / 4.0) * Slope::Smooth((20 - std::sqrt(Square)) / 8));
 	}
 	return L;
 }
@@ -163,7 +164,7 @@ inline Tone Arrives(const Plan& P, const Vec& At, const Vec& N)
 /** What the snow on the floor shows. Pressed: 0 to 1, in the groove of a board. */
 inline Color SnowLight(int Index, const Vec& At, const Vec& N, double Pressed)
 {
-	const Tone White{0.93 - 0.26 * Pressed, 0.96 - 0.20 * Pressed, 1.0 - 0.12 * Pressed};
+	const Tone White{1.12 - 0.42 * Pressed, 1.18 - 0.34 * Pressed, 1.24 - 0.22 * Pressed}; // As the snow in IceLight().
 	return Shown(Arrives(PlanOf(Index), At, N) * White, 1);
 }
 
@@ -262,7 +263,9 @@ inline double Shells(double U, double V, int Seed)
 	return Slope::Smooth((Second - Near) / 0.75);
 }
 
-constexpr int RingFloor = 14, RingArc = 8, RingRoof = 22, RingPoints = RingFloor + 2 * RingArc + RingRoof;
+constexpr int RingFloor = 16, RingArc = 10, RingRoof = 34, RingPoints = RingFloor + 2 * RingArc + RingRoof;
+
+constexpr double RingStep = 0.36;
 
 /** One point of the cross-section. It starts at the left end of the flat floor and goes round to the right. */
 struct RingPoint { double A = 0, Up = 0, NA = 0, NZ = 1, Wall = 0; }; // NA, NZ: into the tunnel. Wall: 0 = floor, 1 = ice that no board touches.
@@ -283,7 +286,10 @@ inline RingPoint RingAt(const Slope::Tunnel& T, int K)
 	return {Half * std::cos(Angle), Round + Tall * std::sin(Angle), -Tall * std::cos(Angle) / Long, -Half * std::sin(Angle) / Long, 1};
 }
 
-/** The colour of the ice at a place of the wall. Dish: from Shells(). */
+/** A stronger N: the light then shows the small shapes of the ice. Even = the direction without them. */
+inline Vec Bent(const Vec& N, const Vec& Even, double K) { return (Even + (N - Even) * K).Unit(); }
+
+/** The colour of the ice at a place of the wall. Dish: from Shells(). The edges between the shells are thin and bright. */
 inline Color IceLight(const Plan& P, const Vec& At, const Vec& N, double Up, double Dish, double& Kind)
 {
 	const Slope::Tunnel& T = *P.T;
@@ -293,45 +299,80 @@ inline Color IceLight(const Plan& P, const Vec& At, const Vec& N, double Up, dou
 	const double Layer = Slope::Patches(Along / 14, Up * 1.4 + 0.4 * Slope::Patches(Along / 5, 7.5) + 20);
 	const double Milk = Slope::Smooth((Layer - 0.45) / 0.35);
 	const Tone Clear{0.20, 0.50, 0.72}, White{0.62, 0.84, 0.98};
-	Tone Out = L * (Clear * (1 - Milk) + White * Milk) * (0.62 + 0.55 * Dish);
+	Tone Out = L * (Clear * (1 - Milk) + White * Milk) * (0.62 + 0.22 * Dish + 1.1 * std::pow(1 - Dish, 4));
 	// Thin places glow. There are more of them near the roof.
 	const double High = std::clamp(Up / T.High, 0.0, 1.0);
 	const double Thin = Slope::Smooth((Slope::Patches(Along / 6.5 + 40, Up / 3.2 + (At.Y - Slope::TunnelMiddle(T, At.X)) / 5 + 40) - 0.52 + 0.20 * High) / 0.35);
-	Out = Out + P.Look.Thin * (Thin * (0.10 + 0.30 * High) * (0.35 + 0.65 * Dish));
+	Out = Out + P.Look.Thin * (Thin * (0.05 + 0.24 * High) * (0.55 + 1.2 * std::pow(1 - Dish, 3)));
 	for (const Window& W : P.Windows)
 	{
 		const double D = (At - W.At).Size() / W.Size;
 		if (D > 4) continue;
-		Out = Out + Tone{1.25, 1.75, 1.75} * Slope::Smooth((1.5 - D) / 0.8) + Tone{0.10, 0.55, 0.70} * (0.8 * std::exp(-D * D / 2.2));
+		Out = Out + Tone{0.75, 1.25, 1.30} * (Slope::Smooth((1.5 - D) / 0.8) * (0.62 + 0.38 * Dish)) + Tone{0.05, 0.42, 0.58} * (0.8 * std::exp(-D * D / 2.6) * (0.3 + 0.7 * Dish));
 	}
 	// Frost on the lower part of the walls and on edges.
 	const double Frost = Slope::Smooth((Slope::Patches(Along / 1.7, Up / 0.9 + 60) - 0.35 - 0.24 * Up) / 0.25);
 	Kind = std::max(Kind, 0.8 * Frost);
-	return Shown(Out * (1 - Kind) + L * Tone{0.90, 0.95, 1.0} * Kind, Kind);
+	// Snow: soft lumps, and long lines from the boards of other riders.
+	const double Lumps = Slope::Patches(Along / 1.1, At.Y / 0.55 + 70), Lines = Slope::Patches(Along / 16, (At.Y - Slope::TunnelMiddle(T, At.X)) / 0.32 + 30);
+	return Shown(Out * (1 - Kind) + L * Tone{0.90, 0.95, 1.0} * (Kind * (0.80 + 0.46 * Lumps + 0.40 * Lines)), Kind);
 }
 
 /** The step between the normal snow and the floor of the cave: the board goes into the snow. */
 inline double FloorStep(const Slope::Tunnel& T, double X) { return FloorDown * Slope::Smooth((X - T.Mouth + Slope::TunnelIn) / 1.5); }
 
+/** How far the ice is behind the shape that a rider feels. V: number of the ring point, as in RingAt(). Never into the way. */
+inline double Relief(const Plan& P, double X, double V, double Wall)
+{
+	const Slope::Tunnel& T = *P.T;
+	const double End = Slope::Smooth(std::min(X - T.Mouth, T.Exit - X) / 2.5);
+	return End * Wall * (0.32 * Shells(X / 2.3 + 0.3 * std::sin(V / 2), V / 4.4, P.Seed) + 0.22 * Slope::Patches(X / 7 + P.Seed * 9, V / 9));
+}
+
+/** A place on the visible wall. */
+inline Vec OnWall(const Plan& P, double X, double Side, double Up)
+{
+	const Slope::Tunnel& T = *P.T;
+	const double Round = Slope::TunnelRound, Tall = T.High - Round, Half = T.Width / 2;
+	double V = RingFloor, NA = 0, NZ = 1, Wall = 0;
+	if (Up < Round)
+	{
+		const double Angle = std::acos(1 - Up / Round), Part = Angle / (RiderSim::Pi / 2);
+		V += RingArc * Part;
+		NA = -std::sin(Angle);
+		NZ = std::cos(Angle);
+		Wall = Slope::Smooth((Part - 0.66) / 0.3);
+	}
+	else
+	{
+		const double Angle = std::asin(std::min(1.0, (Up - Round) / Tall)), Long = std::hypot(Tall * std::cos(Angle), Half * std::sin(Angle));
+		V += RingArc + RingRoof * Angle / RiderSim::Pi;
+		NA = -Tall * std::cos(Angle) / Long;
+		NZ = -Half * std::sin(Angle) / Long;
+		Wall = 1;
+	}
+	const double Out = Relief(P, X, Side < 0 ? RingPoints + RingFloor - V : V, Wall);
+	return Place(T, X, Side * (Slope::TunnelSpace(T, Up) - NA * Out), Up - NZ * Out);
+}
+
 /** Walls, roof and floor below the snow. */
 inline void AddTube(Mesh& M, const Plan& P)
 {
 	const Slope::Tunnel& T = *P.T;
-	const int Rings = static_cast<int>(std::lround((T.Exit - T.Mouth) / 0.5));
+	const int Rings = static_cast<int>(std::lround((T.Exit - T.Mouth) / RingStep));
 	const int Base = static_cast<int>(M.Points.size());
 	const size_t First = M.Points.size(), FirstTriangle = M.Triangles.size();
 	std::vector<double> Dishes;
 	for (int I = 0; I <= Rings; ++I)
 	{
-		const double X = T.Mouth + 0.5 * I, End = Slope::Smooth(std::min(X - T.Mouth, T.Exit - X) / 2.5);
+		const double X = T.Mouth + (T.Exit - T.Mouth) * I / Rings;
 		for (int K = 0; K < RingPoints; ++K)
 		{
 			const RingPoint R = RingAt(T, K);
-			const double V = K < RingFloor + RingArc + RingRoof / 2 ? K : RingPoints - K;
-			const double Dish = Shells(X / 2.3 + 0.3 * std::sin(V), V / 3.1 + (R.A < 0 ? 50 : 0), P.Seed);
-			const double Large = Slope::Patches(X / 7 + P.Seed * 9, V / 6 + (R.A < 0 ? 30 : 0));
+			const double V = K;
+			const double Dish = Shells(X / 2.3 + 0.3 * std::sin(V / 2), V / 4.4, P.Seed);
 			// Never into the way of the rider.
-			const double Out = End * R.Wall * (0.30 * Dish + 0.22 * Large) + (1 - R.Wall) * FloorStep(T, X) + (R.Wall < 0.5 ? 0.05 * Slope::Patches(X / 0.9, R.A / 0.8 + 90) : 0);
+			const double Out = Relief(P, X, V, R.Wall) + (1 - R.Wall) * FloorStep(T, X) + (R.Wall < 0.5 ? 0.05 * Slope::Patches(X / 0.9, R.A / 0.8 + 90) : 0);
 			Point(M, Place(T, X, R.A - R.NA * Out, R.Up - R.NZ * Out), {}, {});
 			Dishes.push_back(1 + (Dish - 1) * R.Wall);
 		}
@@ -351,7 +392,7 @@ inline void AddTube(Mesh& M, const Plan& P)
 		// Riders carry snow in. It lies on the floor, with an uneven edge at the walls.
 		const double Off = std::abs(R.A) - Slope::TunnelFlat(T), Edge = 1.5 * (Slope::Patches(At.X / 3.1 + P.Seed, R.A > 0 ? 3.5 : 9.5) - 0.35);
 		double Kind = R.Up > 2 ? 0 : 1 - Slope::Smooth((Off - Edge) / 0.9);
-		M.Colors[K] = IceLight(P, At, M.Normals[K], R.Up, Dishes[K - First], Kind);
+		M.Colors[K] = IceLight(P, At, Bent(M.Normals[K], {0, R.NA, R.NZ}, 2.0), R.Up, Dishes[K - First], Kind);
 	}
 }
 
@@ -444,8 +485,8 @@ inline void AddRocks(Mesh& M, const Plan& P)
 	int Key = 0;
 	for (double X = T.Mouth + 5; X < T.Exit - 4; X += 3.5 + 8 * Chance(P.Seed, 5000 + Key), ++Key)
 	{
-		const double Side = Chance(P.Seed, 5100 + Key) < 0.5 ? -1 : 1, Up = 1.9 + 2.2 * Chance(P.Seed, 5200 + Key), Size = 0.35 + 0.65 * Chance(P.Seed, 5300 + Key);
-		const Vec Middle = Place(T, X, Side * (Slope::TunnelSpace(T, Up) + 0.55 * Size + 0.12), Up);
+		const double Side = Chance(P.Seed, 5100 + Key) < 0.5 ? -1 : 1, Up = 2.6 + 1.9 * Chance(P.Seed, 5200 + Key), Size = 0.40 + 0.70 * Chance(P.Seed, 5300 + Key);
+		const Vec Middle = OnWall(P, X, Side, Up) + Vec{0, Side * 0.38 * Size, 0};
 		constexpr int Rows = 6, Sides = 9;
 		const int Base = static_cast<int>(M.Points.size());
 		for (int I = 0; I <= Rows; ++I)
@@ -454,7 +495,7 @@ inline void AddRocks(Mesh& M, const Plan& P)
 				const double B = RiderSim::Pi * I / Rows, C = 2 * RiderSim::Pi * K / Sides;
 				const Vec N{std::sin(B) * std::cos(C), std::sin(B) * std::sin(C), std::cos(B)};
 				const bool bPole = I == 0 || I == Rows;
-				const double Out = Size * (0.70 + 0.45 * Chance(P.Seed * 77 + Key, bPole ? I * 100 : I * 100 + K));
+				const double Out = Size * (0.84 + 0.26 * Chance(P.Seed * 77 + Key, bPole ? I * 100 : I * 100 + K));
 				const Vec At = Middle + Vec{N.X * Out * 1.35, N.Y * Out, N.Z * Out * 0.8};
 				const double Frost = 0.75 * Slope::Smooth((N.Z - 0.35) / 0.4);
 				Point(M, At, N, Shown(Arrives(P, At, N) * (Tone{0.105, 0.110, 0.125} * (1 - Frost) + Tone{0.75, 0.88, 1.0} * Frost), 0.6));
@@ -469,10 +510,10 @@ inline void AddRocks(Mesh& M, const Plan& P)
 }
 
 /** A bar of light between two points. Out = the direction away from the wall. */
-inline void AddBar(Mesh& M, const Vec& A, const Vec& B, const Vec& Out, double Wide, const Color& C)
+inline void AddBar(Mesh& M, const Vec& A, const Vec& B, const Vec& Away, double Wide, const Color& C)
 {
-	const Vec Way = (B - A).Unit(), Side = Cross(Way, Out).Unit() * Wide;
-	const Vec Top = Out.Unit() * Wide;
+	const Vec Out = Away.Unit(), Way = (B - A).Unit(), Side = Cross(Way, Out).Unit() * Wide;
+	const Vec Top = Out * Wide;
 	const int K = Point(M, A + Side, Out, C);
 	for (const Vec& V : {A + Top, A - Side, B + Side, B + Top, B - Side}) Point(M, V, Out, C);
 	Quad(M, K, K + 1, K + 4, K + 3, Side + Top);
@@ -483,20 +524,20 @@ inline void AddBar(Mesh& M, const Vec& A, const Vec& B, const Vec& Out, double W
 inline void AddLights(Mesh& M, const Plan& P)
 {
 	const Slope::Tunnel& T = *P.T;
-	const auto Wall = [&T](double X, double Side, double Up) { return Place(T, X, Side * (Slope::TunnelSpace(T, Up) - 0.06), Up); };
-	const Color A = Shown(P.Look.PaintA * 1.7 + Tone{0.10, 0.10, 0.10}, 1), B = Shown(P.Look.PaintB * 1.6 + Tone{0.10, 0.10, 0.10}, 1);
+	const auto Wall = [&P](double X, double Side, double Up) { return OnWall(P, X, Side, Up) - Vec{0, 0.03 * Side, 0}; };
+	const Color A = Shown(P.Look.PaintA * 0.95 + Tone{0.02, 0.02, 0.02}, 1), B = Shown(P.Look.PaintB * 0.85 + Tone{0.02, 0.02, 0.02}, 1);
 	for (const Lamp& One : P.Lamps)
 	{
 		// A round glass in a dark cage.
-		const Vec Out{0, -One.Side, 0};
+		const Vec Out{0, -One.Side, 0}, Base = OnWall(P, One.At.X, One.Side, 3.5);
 		constexpr int Sides = 8;
-		const int Middle = Point(M, One.At + Out * 0.30, Out, Shown(One.Light * 2.2 + Tone{0.7, 0.6, 0.45}, 1));
+		const int Middle = Point(M, Base + Out * 0.26, Out, Shown(One.Light * 1.5 + Tone{0.5, 0.4, 0.3}, 1));
 		for (int Row = 0; Row < 3; ++Row)
 			for (int K = 0; K < Sides; ++K)
 			{
-				const double Angle = 2 * RiderSim::Pi * K / Sides, Size = Row == 0 ? 0.17 : 0.24;
-				const Color C = Row == 0 ? Shown(One.Light * 2.0 + Tone{0.5, 0.4, 0.3}, 1) : Shown(Tone{0.02, 0.025, 0.03}, 1);
-				Point(M, One.At + Out * (Row == 0 ? 0.24 : Row == 1 ? 0.22 : -0.5) + Vec{Size * std::cos(Angle), 0, Size * std::sin(Angle)}, Out, C);
+				const double Angle = 2 * RiderSim::Pi * K / Sides, Size = Row == 0 ? 0.20 : 0.25;
+				const Color C = Row == 0 ? Shown(One.Light * 1.4 + Tone{0.25, 0.18, 0.12}, 1) : Shown(Tone{0.02, 0.025, 0.03}, 1);
+				Point(M, Base + Out * (Row == 0 ? 0.18 : Row == 1 ? 0.16 : -0.35) + Vec{Size * std::cos(Angle), 0, Size * std::sin(Angle)}, Out, C);
 			}
 		for (int K = 0; K < Sides; ++K)
 		{
@@ -560,7 +601,7 @@ inline void AddBeams(Mesh& M, const Plan& P)
 			for (int Row = 0; Row <= 4; ++Row)
 				for (int K = -3; K <= 3; ++K)
 				{
-					const double Part = Row / 4.0, Wide = W.Size * (0.55 + 0.45 * Part), Soft = 1 - std::abs(K) / 3.0;
+					const double Part = Row / 4.0, Wide = W.Size * (0.80 + 0.50 * Part), Soft = 1 - std::abs(K) / 3.0;
 					const double Alpha = 0.15 * Soft * Soft * (3 - 2 * Soft) * (1 - 0.75 * Part) * (Row == 0 ? 0.6 : 1);
 					Point(M, W.At + (W.To - W.At) * Part + Side * (Wide * K / 3), Cross(Way, Side), {0.72f, 0.92f, 1.0f, static_cast<float>(Alpha)});
 				}
@@ -724,7 +765,8 @@ inline void AddBarrier(Parts& Out, const Plan& P)
 		double X = T.Mouth - T.Before;
 		while (X < T.Mouth - 1.0)
 		{
-			const double A = BarrierFront(T, X, Side), B = BarrierFront(T, X + 0.2, Side), Lean = Side * (B - A) / 0.2 + (Slope::TunnelMiddle(T, X + 0.2) - Slope::TunnelMiddle(T, X)) / 0.2;
+			const double A = BarrierFront(T, X, Side), B = BarrierFront(T, X - 1.5, Side), D = BarrierFront(T, X + 1.5, Side);
+			const double Lean = std::clamp(Side * (D - B) / 3 + (Slope::TunnelMiddle(T, X + 1.5) - Slope::TunnelMiddle(T, X - 1.5)) / 3, -2.5, 2.5);
 			const double Y = Slope::TunnelMiddle(T, X) + Side * A;
 			// Away from the course, at a right angle to the line of the wall.
 			const Vec Back = Vec{-Lean * Side, Side, 0}.Unit();
