@@ -271,9 +271,10 @@ def stone_color(material, bright, gain, x, y):
 
 
 # How much snow stays on rock (vertex alpha 1). More COVER_SHIFT = more snow. Art/render_sheets.py has its own numbers for its older picture.
-COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -4.06
+# Snow lies up to 45 degrees, only on ledges and in gullies at 55, and slides off above 65.
+COVER_UP, COVER_GULLY, COVER_LEDGE, COVER_SHIFT = 8.0, 2.3, 2.2, -5.8
 # From 900 m to 2.4 km the gullies of the picture go away, because the picture repeats each 60 m and that shows on a far wall.
-COVER_FAR = 2.31
+COVER_FAR = 2.9
 # Size of the rock layers beside the course in cm: the beds are 1 to 6 m thick. Ice hangs where the picture is higher than ICE_FROM.
 ROCK_BESIDE, ICE_FROM = 6000.0, 2.85
 
@@ -374,11 +375,11 @@ def snow_with_textures(material):
     icy = limited(material, icy, 10.0, -10.0 * ICE_FROM, -1400, 3700)
     dark = mix(material, dark, mix(material, tint(material, 0.10, 0.24, 0.33, -1400, 3900), tint(material, 0.42, 0.60, 0.68, -1400, 4050), linear_near, -1200, 3900, part_output="R"),
                icy, -1000, 3700)
-    # Snow everywhere, but not on steep faces: COVER_UP. The gullies and the ledges move the edge. About 65 % snow on a steep side.
+    # Snow everywhere, but not on steep faces: COVER_UP. The gullies and the ledges move the edge.
     cover = scaled(material, pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, -2100, 1750), "z", -1950, 1750), COVER_UP, -1800, 1750)
     gully = scaled(material, pick(material, linear_far, "z", -1900, 3200), COVER_GULLY, -1700, 3200)
     gully = add(material, gully, add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.35, -1700, 1550),
-                                     scaled(material, pick(material, linear_far, "y", -1900, 2050), 0.9, -1700, 2050), -1500, 1600), -1600, 1900)
+                                     scaled(material, pick(material, linear_far, "y", -1900, 2050), COVER_LEDGE, -1700, 2050), -1500, 1600), -1600, 1900)
     distant = limited(material, node(material, unreal.MaterialExpressionPixelDepth, -2100, 3400), 1.0 / 150000.0, -0.6, -1950, 3400)
     gully = mix(material, gully, node(material, unreal.MaterialExpressionConstant, -1700, 3350, r=COVER_FAR), distant, -1500, 1900)
     cover = add(material, cover, gully, -1400, 1700)

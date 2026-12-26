@@ -255,7 +255,10 @@ inline Color SnowColor(double X, double Y, const Vec& Normal)
 	const double Wide = 0.5 * Slope::Patches((X + 0.25 * Beside) / 330.0 + 20, Beside / 900.0 + 20)
 		+ 0.5 * Slope::Patches(X / 900.0 + 60, Z / 160.0 + 600);
 	const double Break = Close + (Wide - Close) * Slope::Smooth((Off - 160) / 200);
-	Out.A = static_cast<float>(Slope::Smooth((Steep - 1.75 + 1.6 * Break) / 0.35) * Foot);
+	double Bare = Slope::Smooth((Steep - 1.75 + 1.6 * Break) / 0.35);
+	// Beside the lanes, each place above 45 degrees can be rock and ice: the material puts snow on its ledges.
+	if (C.Lanes) Bare = std::max(Bare, Slope::Smooth((Steep - 0.85) / 0.25) * (1 - Slope::Smooth((Off - 80) / 60)));
+	Out.A = static_cast<float>(Bare * Foot);
 	return Out;
 }
 

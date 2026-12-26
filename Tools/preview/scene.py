@@ -431,7 +431,7 @@ def snow_textured(textures, sun):
         dark = s.vec("SCALE", (0.104, 0.106, 0.120), times(times(small[0], large[0]), 4.0))
         icy = limited(s, total(times(large[2], 2.0), times(large[1], 1.6), times(small[0], 0.7)), 10.0, -10.0 * unreal_numbers("ICE_FROM"))
         dark = s.mix(dark, s.mix((0.10, 0.24, 0.33), (0.42, 0.60, 0.68), small[0]), icy)
-        gully = total(times(large[2], 2.3), times(small[1], 0.35), times(large[1], 0.9))
+        gully = total(times(large[2], 2.3), times(small[1], 0.35), times(large[1], unreal_numbers("COVER_LEDGE")))
         gully = s.lerp(gully, unreal_numbers("COVER_FAR"), limited(s, s.node("CameraData").outputs["View Z Depth"], 1 / 1500, -0.6))
         cover = limited(s, total(times(walls.up, 8.0), gully), 1.0, unreal_numbers("COVER_SHIFT"))
         rock = limited(s, total(times(vertex.outputs["Alpha"], 1.1), times(cover, -1.2)), 5.0, 0.0)
