@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # Name -> the part of the height that must be in the snow. Cliffs use the end of their shoulder.
 MODELS = {"cliff_blocks": 0, "cliff_ledge": 0, "cliff_long": 0, "cliff_tower": 0, "cliff_wall": 0,
           "rock_block": 0.2, "rock_boulder_a": 0.24, "rock_cluster": 0.2, "rock_dome": 0.16, "rock_mossy_b": 0.22, "rock_shard": 0.3,
-          "rock_slab": 0.3, "log_fallen": 0, "log_straight": 0, "stump_a": 0, "fir_young": 0}
+          "rock_slab": 0.3, "log_fallen": 0, "log_straight": 0, "stump_a": 0, "fir_young": 0, "fir_mid": 0, "fir_tall": 0}
 
 
 def read(name):

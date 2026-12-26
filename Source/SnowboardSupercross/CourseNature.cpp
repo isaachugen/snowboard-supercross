@@ -21,7 +21,8 @@ namespace CourseNatureParts
 		{500.0f, true},   // Middle
 		{220.0f, false},  // Small
 		{260.0f, true},   // Wood
-		{320.0f, true},   // Tree
+		{200.0f, true},   // Tree: no far version
+		{1200.0f, true},  // Forest
 	};
 
 	UStaticMesh* FindScanMesh(const FString& Name)

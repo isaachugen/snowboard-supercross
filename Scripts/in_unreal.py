@@ -21,6 +21,28 @@ NEEDED = {"make_materials": ("M_Snow", "M_Ice", "M_Block"),
           "make_sky_materials": ("M_ThinCloud",)}
 
 
+# The folder with the parent materials of each group.
+FOLDERS = {"import_scans": "/Game/Scans", "import_venue": "/Game/Venue"}
+
+
+def broken_materials(folder):
+    """The materials directly in this folder that do not compile. The game shows them grey, without an error."""
+    library, assets = unreal.MaterialEditingLibrary, unreal.EditorAssetLibrary
+    if not hasattr(library, "get_statistics") or not assets.does_directory_exist(folder):
+        return []
+    broken = []
+    for path in assets.list_assets(folder, recursive=False, include_folder=False):
+        if not str(path).split("/")[-1].startswith("M_"):
+            continue
+        asset = assets.load_asset(path)
+        if isinstance(asset, unreal.Material):
+            try:
+                library.get_statistics(asset)
+            except Exception as error:
+                broken.append(f"{path}: {error}")
+    return broken
+
+
 def generated():
     folder = "/Game/Generated"
     if not unreal.EditorAssetLibrary.does_directory_exist(folder):
@@ -38,6 +60,9 @@ def run_group(group):
     missing = [name for name in NEEDED.get(group, ()) if f"/Game/Generated/{name}" not in after]
     if missing:
         raise RuntimeError("not made: " + " ".join(missing))
+    broken = broken_materials(FOLDERS.get(group, "/Game/Generated"))
+    if broken:
+        raise RuntimeError("does not compile: " + " | ".join(broken))
 
 
 def write(group, ending, text):

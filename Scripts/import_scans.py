@@ -16,6 +16,8 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 GAME = "/Game/Scans"
 TAG = "ScanHash"
 VERSION = "1"  # Change it to import everything again.
+PARENT_TAG = "ScanParent"
+PARENT_VERSION = "2"  # Change it to make the two parent materials again. The meshes stay.
 FAR_SCREEN_SIZE = 0.12  # The far version starts when the object fills this part of the screen height.
 
 Assets = unreal.EditorAssetLibrary
@@ -46,12 +48,37 @@ def allow_instances(material):
     material.set_editor_property("used_with_instanced_static_meshes", True)
 
 
+def default_orm():
+    """Occlusion 1, roughness 0.8, no metal, for a material without its own picture. It must be linear, as the sampler."""
+    path = f"{GAME}/T_DefaultORM"
+    if not Assets.does_asset_exist(path):
+        task = unreal.AssetImportTask()
+        task.set_editor_property("filename", os.path.join(ROOT, "orm_default.jpg"))
+        task.set_editor_property("destination_path", GAME)
+        task.set_editor_property("destination_name", "T_DefaultORM")
+        task.set_editor_property("automated", True)
+        task.set_editor_property("replace_existing", True)
+        task.set_editor_property("save", False)
+        attempt("async_", lambda: task.set_editor_property("async_", False))
+        Tools.import_asset_tasks([task])
+    texture = Assets.load_asset(path)
+    if not texture:
+        raise RuntimeError("orm_default.jpg was not imported")
+    fix_texture(texture, "ORM")
+    return texture
+
+
 def parent_material(name, masked):
     """Our own parents: the engine's glTF materials may not permit instanced meshes in the game."""
     path = f"{GAME}/{name}"
-    if Assets.does_asset_exist(path):
-        return Assets.load_asset(path)
-    material = Tools.create_asset(name, GAME, unreal.Material, unreal.MaterialFactoryNew())
+    material = Assets.load_asset(path) if Assets.does_asset_exist(path) else None
+    if material:
+        if str(Assets.get_metadata_tag(material, PARENT_TAG)) == PARENT_VERSION:
+            return material
+        Lib.delete_all_material_expressions(material)  # Repair it here, so that the instances keep their parent.
+    else:
+        material = Tools.create_asset(name, GAME, unreal.Material, unreal.MaterialFactoryNew())
+    plain_orm = default_orm()
 
     def node(kind, x, y):
         return Lib.create_material_expression(material, kind, x, y)
@@ -67,7 +94,7 @@ def parent_material(name, masked):
     def texture(parameter, y, kind, default):
         sample = node(unreal.MaterialExpressionTextureSampleParameter2D, -800, y)
         sample.set_editor_property("parameter_name", parameter)
-        sample.set_editor_property("texture", unreal.load_asset(default))
+        sample.set_editor_property("texture", unreal.load_asset(default) if isinstance(default, str) else default)
         sample.set_editor_property("sampler_type", kind)
         Lib.connect_material_expressions(scaled, "", sample, "UVs")
         return sample
@@ -76,7 +103,7 @@ def parent_material(name, masked):
     color = texture("Color", -300, kinds.SAMPLERTYPE_COLOR, "/Engine/EngineResources/WhiteSquareTexture")
     normal = texture("Normal", 0, kinds.SAMPLERTYPE_NORMAL, "/Engine/EngineMaterials/DefaultNormal")
     # Linear Color, not Masks: this fits the default texture and the settings in fix_textures.
-    packed = texture("ORM", 300, kinds.SAMPLERTYPE_LINEAR_COLOR, "/Engine/EngineResources/WhiteSquareTexture")
+    packed = texture("ORM", 300, kinds.SAMPLERTYPE_LINEAR_COLOR, plain_orm)
     tint = node(unreal.MaterialExpressionVectorParameter, -800, -500)
     tint.set_editor_property("parameter_name", "Tint")
     tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
@@ -98,6 +125,9 @@ def parent_material(name, masked):
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
     allow_instances(material)
     Lib.recompile_material(material)
+    if hasattr(Lib, "get_statistics"):
+        Lib.get_statistics(material)  # Raises an error if the material does not compile (UE 5.9).
+    Assets.set_metadata_tag(material, PARENT_TAG, PARENT_VERSION)
     Assets.save_loaded_asset(material)
     return material
 
@@ -236,6 +266,8 @@ def main():
     with open(os.path.join(ROOT, "manifest.json"), encoding="utf-8") as file:
         assets = json.load(file)["assets"]
     unreal.AssetRegistryHelpers.get_asset_registry().search_all_assets(True)
+    for name, masked in (("M_Scan", False), ("M_ScanCut", True)):
+        parent_material(name, masked)  # Also repairs parents that an older version of this file made.
     new, failed = {}, []
     with unreal.ScopedSlowTask(len(assets), "Importing scans") as progress:
         for asset in assets:

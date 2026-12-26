@@ -67,6 +67,17 @@ It can change the course, move along it, change the game speed, give unlimited b
 It also changes the feel values. A `*` shows a changed value. "Save feel values" writes `Saved/DebugTuning.txt`,
 and the game loads that file at the next start.
 
+## Grabs
+
+| Button | Grab | Button | Grab |
+|---|---|---|---|
+| L1 | Mute | R1 | Indy |
+| L1 + steer forward | Nose | R1 + steer back | Tail |
+| L1 + steer back | Melon | R1 + steer forward | Stalefish |
+| L2, or L1 and R1 together | Method | R2 (Classic only) | Indy |
+
+The rider keeps the first grab until you release the button. All grabs give the same points.
+
 ## Models
 
 `Scripts/mac.sh` runs `Scripts/in_unreal.py` in the editor. That runs `make_materials.py`, and then each `make_*_materials.py` and `import_*.py`.
@@ -81,6 +92,21 @@ The models come from code (needs `pip install bpy`): `python Art/make_foliage.py
 `SnowFx.h` moves the particles and `HudLayout.h` lays out the display. Both are plain C++ and have tests in `Tests/EffectsTest.cpp`.
 `Scripts/make_effect_materials.py` makes their materials. An effect without its material is off; the log tells you which.
 `Tests/EffectsPreview.cpp` draws test pictures without Unreal. The graffiti font is in `Content/Fonts`, with its licence.
+
+## Rider
+
+The rider is one mesh with 114 bones: jacket, trousers, hood, scarf, gloves, boots, hat, goggles and long hair. `RiderPose.h` moves the body.
+`ClothWind.h` moves the hem, hood, hair, scarf, sleeves and trouser legs in the wind. The material adds small ripples with the wave formula of `ClothWind.h`.
+If `SK_Rider` is missing, the game shows the rider of separate parts.
+
+```bash
+python3 -m venv /tmp/art && /tmp/art/bin/pip install bpy numpy pillow imageio-ffmpeg
+/tmp/art/bin/python Art/make_rider.py                      # Sews the clothes, lets them hang on the body, paints, and writes Art/rider
+/tmp/art/bin/python Art/render_rider.py /tmp/rider sheet   # Pictures of all poses in the wind, without Unreal
+/tmp/art/bin/python Art/render_rider.py /tmp/rider film    # Carve, charge, 540 Indy and landing as MP4
+```
+
+`Scripts/make_rider_materials.py` makes the materials and `Scripts/import_rider.py` imports the mesh. Both are groups of `Scripts/mac.sh`. `Tests/run.sh` examines the cloth and the body motion.
 
 ## Slope test
 

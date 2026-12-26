@@ -110,6 +110,9 @@ struct Pose
 	Vec FootFrontAt{Stance, AnkleY, AnkleZ}, FootBackAt{-Stance, AnkleY, AnkleZ};
 	double PointFront = 0, PointBack = 0;                 // Toes down.
 	double Carve = 0;                                     // Leans board and rider toward +Y.
+	double HipTwist = 0;                                  // Turns the hips to the right. They follow the shoulders.
+	double StepFront = 0, StepBack = 0;                   // 1 = this boot is out of its binding, at StepAt, to push on the snow.
+	Vec StepAt{-0.10, 0.26, 0.17};
 };
 
 /** Calls F(value in A, value in B) for each number. */
@@ -126,7 +129,8 @@ void EachNumber(Pose& A, const Pose& B, Function F)
 	F(A.ChestOpen, B.ChestOpen); F(A.ChestBend, B.ChestBend); F(A.ChestSide, B.ChestSide);
 	F(A.LookOpen, B.LookOpen); F(A.LookDown, B.LookDown);
 	F(A.BoardPitch, B.BoardPitch); F(A.BoardRoll, B.BoardRoll);
-	F(A.Twist, B.Twist); F(A.Carve, B.Carve);
+	F(A.Twist, B.Twist); F(A.Carve, B.Carve); F(A.HipTwist, B.HipTwist);
+	F(A.StepFront, B.StepFront); F(A.StepBack, B.StepBack); Three(A.StepAt, B.StepAt);
 }
 
 inline Pose Mix(Pose A, const Pose& B, double Part01)
@@ -136,6 +140,21 @@ inline Pose Mix(Pose A, const Pose& B, double Part01)
 }
 
 inline Pose Ride() { return Pose(); }
+
+/**
+ * The pose in which Art/make_rider.py makes the skinned rider. Both sides are equal and the joints are half bent,
+ * because the cloth keeps its shape best near this pose. After a change here, make the model again.
+ */
+inline Pose BindPose()
+{
+	Pose P;
+	P.Hips = {0, -0.12, 0.86};
+	P.HipOpen = 0; P.HipBend = 14;
+	P.ChestOpen = 0; P.ChestBend = 24;
+	P.LookOpen = 0; P.LookDown = 4;
+	P.ArmFront = {0.32, 0.07, -0.36}; P.ArmBack = {-0.32, 0.07, -0.36};
+	return P;
+}
 
 /** Deep, with the chest low, one arm forward and one arm back. */
 inline Pose Crouch()
@@ -197,6 +216,18 @@ inline Pose Reach()
 	P.LookDown = 22;
 	P.ArmFront = {0.46, 0.14, 0.06}; P.ArmBack = {-0.42, -0.06, 0.24};
 	P.BoardAt = {0.0, 0.0, 0.05}; P.BoardPitch = 6;
+	return P;
+}
+
+/** The first moment of a jump: long legs, and the arms swing up. */
+inline Pose Stretch()
+{
+	Pose P;
+	P.Hips = {0.0, -0.10, 0.90};
+	P.HipBend = 8; P.ChestOpen = 34; P.ChestBend = 14;
+	P.LookDown = 0;
+	P.ArmFront = {0.42, 0.18, 0.20}; P.ArmBack = {-0.38, 0.06, 0.26};
+	P.BoardPitch = 9;
 	return P;
 }
 
@@ -387,6 +418,11 @@ struct State
 	double Impact = 0;                  // 0 to 1.
 	double Fast = 0;                    // Speed, 0 to 1.
 	double Time = 0;
+	double Speed = 20;     // Metres per second. Below 6 the rider pushes with one foot.
+	double Rise = 0;       // Speed up or down, metres per second. The legs take fast changes of it.
+	double Charge = 0;     // 0 to 1 while the player holds the jump.
+	double AirTime = 9;    // Seconds since the take-off.
+	bool bRest = false;    // After the finish: no push.
 };
 
 inline Pose Target(const State& S)
@@ -403,10 +439,20 @@ inline Pose Target(const State& S)
 	{
 		const double Flip = std::clamp(std::abs(S.FlipRate) * 0.9, 0.0, 1.0);
 		P = Mix(Mix(P, Ball(), Flip), Reach(), S.Near * (1 - Flip));
+		P = Mix(P, Stretch(), 0.85 * (1 - 0.6 * Flip) * std::exp(-std::pow(S.AirTime / 0.17, 2)));
 	}
 	else
 	{
-		P = Mix(P, Land(), std::clamp(S.Impact * 1.6, 0.0, 1.0));
+		P = Mix(P, Land(), std::clamp(S.Impact * 1.9 - 0.25, 0.0, 1.0));
+		if (S.bCrouch && !S.bRail)
+		{
+			// Before the jump the body goes lower and the arms go back, ready to swing.
+			const double Load = std::clamp(S.Charge, 0.0, 1.0);
+			P.Hips.Z -= 0.055 * Load;
+			P.ChestBend += 6 * Load;
+			P.ArmFront = P.ArmFront + Vec{-0.16, -0.10, -0.06} * Load;
+			P.ArmBack = P.ArmBack + Vec{-0.03, -0.10, 0.06} * Load;
+		}
 	}
 	if (S.bRail && !S.bAir)
 	{
@@ -419,10 +465,38 @@ inline Pose Target(const State& S)
 		(Press > 0 ? P.ArmBack : P.ArmFront).Z += 0.24 * Size;
 	}
 	// Small motion, so that the rider is never frozen.
-	const double Sway = std::sin(S.Time * 5.3), Bump = std::sin(S.Time * 21.0) * S.Fast;
-	P.ArmFront.Z += 0.025 * Sway;
-	P.ArmBack.Z -= 0.025 * Sway;
-	if (!S.bAir) P.Hips.Z += 0.007 * Bump;
+	const double Calm = 1 - std::clamp(S.Fast * 2.2, 0.0, 1.0);
+	const double Sway = std::sin(S.Time * 2.9) + 0.6 * std::sin(S.Time * 4.7 + 1);
+	const double Bump = (std::sin(S.Time * 21.0) + 0.7 * std::sin(S.Time * 34.0 + 2) + 0.8 * std::sin(S.Time * 13.0 + 4)) * S.Fast;
+	P.ArmFront.Z += 0.018 * Sway;
+	P.ArmBack.Z -= 0.020 * std::sin(S.Time * 2.5 + 0.8) + 0.012 * Sway;
+	P.ArmBack.X += 0.014 * std::sin(S.Time * 1.9);
+	// Breathing, and small moves to keep the balance.
+	P.ChestBend += (0.6 + 1.2 * Calm) * std::sin(S.Time * 1.75);
+	P.Hips.X += 0.012 * Calm * std::sin(S.Time * 1.3);
+	P.ChestSide += 1.5 * Calm * std::sin(S.Time * 1.3 + 2.4);
+	P.LookDown += 1.5 * std::sin(S.Time * 0.9);
+	if (!S.bAir)
+	{
+		P.Hips.Z += 0.005 * Bump;
+		P.ArmFront.Z += 0.004 * Bump;
+		P.LookDown -= 0.4 * Bump;
+		// Slow: one foot pushes, as on a skateboard. The foot goes back on the snow, then up and forward.
+		const double Push = S.bRail || S.bCrouch || S.bTuck || S.bRest || S.Impact > 0.1 ? 0 : std::clamp((6 - S.Speed) / 1.5, 0.0, 1.0);
+		if (Push > 0)
+		{
+			const double Turn = std::fmod(S.Time, 1.15) / 1.15;
+			const double Down = std::clamp(Turn / 0.55, 0.0, 1.0), Up = std::clamp((Turn - 0.55) / 0.45, 0.0, 1.0);
+			const double Smooth = Up * Up * (3 - 2 * Up);
+			P.StepBack = Push;
+			P.StepAt = {Turn < 0.55 ? 0.14 - 0.62 * Down : -0.48 + 0.62 * Smooth, 0.25, 0.17 + 0.13 * std::sin(3.14159265 * Up)};
+			const double Drive = std::sin(3.14159265 * Down) * Push;
+			P.Hips = P.Hips + Vec{0.10, 0.05, 0.02 - 0.05 * Drive} * Push;
+			P.HipOpen += 40 * Push; P.ChestOpen += 28 * Push; P.ChestBend += 10 * Drive;
+			P.ArmFront = P.ArmFront + Vec{-0.12 * Drive, 0.02, -0.04} * Push;
+			P.ArmBack = P.ArmBack + Vec{0.20 * Drive, 0.06, 0.0} * Push;
+		}
+	}
 
 	if (S.bSwitch)
 	{
@@ -432,19 +506,22 @@ inline Pose Target(const State& S)
 		std::swap(P.HoldFrontAt, P.HoldBackAt);
 		std::swap(P.FootFrontAt, P.FootBackAt);
 		std::swap(P.PointFront, P.PointBack);
-		for (Vec* V : {&P.Hips, &P.ArmFront, &P.ArmBack, &P.HoldFrontAt, &P.HoldBackAt, &P.FootFrontAt, &P.FootBackAt, &P.BoardAt}) V->X = -V->X;
+		std::swap(P.StepFront, P.StepBack);
+		for (Vec* V : {&P.Hips, &P.ArmFront, &P.ArmBack, &P.HoldFrontAt, &P.HoldBackAt, &P.FootFrontAt, &P.FootBackAt, &P.BoardAt, &P.StepAt}) V->X = -V->X;
 		for (double* V : {&P.HipOpen, &P.ChestOpen, &P.ChestSide, &P.LookOpen, &P.BoardPitch}) *V = -*V;
 	}
 	if (S.bAir)
 	{
 		const double Spin = std::clamp(S.YawRate, -1.0, 1.0);
 		P.Twist = Spin * (bGrab ? 6 : 26); // The shoulders lead the spin, and the head looks into it.
+		P.HipTwist = 0.2 * P.Twist;
 		P.LookOpen -= Spin * 24;
 	}
 	else
 	{
 		// The upper body turns away from the spin while the trick charges, and leans away from the flip.
 		P.Twist = -50 * S.WindYaw;
+		P.HipTwist = 0.35 * P.Twist;
 		P.Hips.X -= Side * 0.09 * S.WindFlip;
 		P.ArmFront.X -= Side * 0.12 * S.WindFlip;
 		P.ArmBack.X -= Side * 0.12 * S.WindFlip;
@@ -457,31 +534,145 @@ inline Pose Target(const State& S)
 			const double Travel = (S.bSwitch ? 180 : 0) - S.SlideYaw, Across = std::min(1.0, std::abs(S.SlideYaw) / 90);
 			P.Twist += Across * std::clamp(Near180(Travel - (90 - P.ChestOpen)), -58.0, 58.0);
 			P.LookOpen -= Across * Near180(Travel - (90 - P.LookOpen));
+			P.HipTwist = 0.35 * P.Twist;
 		}
-		if (!S.bRail) P.Carve = Side * S.Steer * (S.bTuck ? 12 : 20);
+		if (!S.bRail)
+		{
+			// Toe side: the knees and hips go over the toes and the chest stays up. Heel side: the rider sits, with the arms in front.
+			const double Turn = Side * S.Steer, Toe = std::max(0.0, Turn), Heel = std::max(0.0, -Turn), Low = S.bTuck ? 0.4 : 1;
+			P.Carve = Turn * (S.bTuck ? 13 : 24);
+			P.Hips = P.Hips + Vec{0.02 * Toe, 0.05 * Toe - 0.07 * Heel, -0.05 * Toe - 0.08 * Heel} * Low;
+			P.ChestBend += (-14 * Toe + 9 * Heel) * Low;
+			P.ChestOpen += Side * (8 * Heel - 10 * Toe) * Low;
+			P.ArmFront = P.ArmFront + Vec{0, -0.04 * Toe + 0.12 * Heel, 0.10 * Toe + 0.09 * Heel} * Low;
+			P.ArmBack = P.ArmBack + Vec{0, -0.10 * Toe + 0.20 * Heel, 0.16 * Toe + 0.10 * Heel} * Low;
+			P.LookDown -= 3 * std::abs(Turn);
+		}
 	}
 	return P;
 }
 
-/** Moves a pose toward a target. It starts and ends softly, and does not depend on the frame rate. */
+/**
+ * Moves the pose with one spring for each number. Each body part has its own speed: the eyes and hips are first, the chest
+ * follows, and the arms are last and swing a little too far. So no two parts start or stop together.
+ */
 struct Mover
 {
-	Pose Middle, Now;
+	Pose Now;        // With the bumps. Use this for Solve.
 	double Spin = 0; // The board turns on the palm, degrees.
-	void Snap(const Pose& Wanted) { Middle = Now = Wanted; Spin = 0; }
-	/** The board spins while the trick is held, and then goes on to the next full turn. */
-	void StepSpin(bool bSpins, double Dt)
+
+	void Snap(const State& S)
 	{
-		if (bSpins) Spin += 900 * Dt * Now.Loose;
-		else Spin += (360 * std::ceil(Spin / 360 - 0.02) - Spin) * (1 - std::exp(-14 * Dt));
+		Base = Now = Target(S);
+		Speed = Pose();
+		EachNumber(Speed, Speed, [](double& V, double) { V = 0; });
+		Spin = Knee = KneeSpeed = 0;
+		Rise = S.Rise;
+		bAir = S.bAir;
+	}
+
+	void Step(const State& S, double Seconds)
+	{
+		const double Frame = std::clamp(Seconds, 0.0, 0.1);
+		if (Frame <= 0) return;
+		const Pose Wanted = Target(S);
+		if (bAir && !S.bAir)
+		{
+			// The feet stop first. Hips, chest and arms still go down.
+			const double Hit = std::clamp(S.Impact, 0.0, 1.0);
+			Speed.Hips.Z -= 2.6 * Hit;
+			Speed.ChestBend += 190 * Hit;
+			Speed.ArmFront.Z -= 2.4 * Hit;
+			Speed.ArmBack.Z -= 2.8 * Hit;
+			Speed.LookDown += 60 * Hit;
+		}
+		else if (!S.bAir)
+		{
+			KneeSpeed -= std::clamp(0.5 * (S.Rise - Rise), -0.9, 0.9); // The snow goes up and the hips stay.
+		}
+		bAir = S.bAir;
+		Rise = S.Rise;
+
+		static const Pose Fast = Rates(), Damp = Damps();
+		const double Hurry = S.bCrash ? 1.6 : S.Impact > 0.2 ? 1.25 : 1.0;
+		const int Steps = std::max(1, static_cast<int>(std::ceil(Frame * 240)));
+		const double Dt = Frame / Steps;
+		for (int I = 0; I < Steps; ++I)
+		{
+			// Four poses side by side: speed, distance, rate and damping of each number.
+			Pose Pull = Wanted;
+			EachNumber(Pull, Base, [](double& P, double B) { P -= B; });
+			Pose Rate = Fast;
+			EachNumber(Rate, Pull, [Hurry](double& R, double D) { R = R * R * Hurry * Hurry * D; });
+			Pose Brake = Fast;
+			EachNumber(Brake, Damp, [Hurry](double& R, double Z) { R = 2 * R * Hurry * Z; });
+			EachNumber(Speed, Rate, [Dt](double& V, double A) { V += A * Dt; });
+			EachNumber(Speed, Brake, [Dt](double& V, double K) { V /= 1 + K * Dt; });
+			EachNumber(Base, Speed, [Dt](double& P, double V) { P += V * Dt; });
+			KneeSpeed += (-190 * Knee - 15 * KneeSpeed) * Dt;
+			Knee = std::clamp(Knee + KneeSpeed * Dt, -0.13, 0.09);
+		}
+		for (double* V : {&Base.HoldFront, &Base.HoldBack, &Base.Loose, &Base.StepFront, &Base.StepBack}) *V = std::clamp(*V, 0.0, 1.0);
+		for (double* V : {&Base.HoldFront, &Base.HoldBack}) if (*V > 0.985) *V = 1; // The hand is on the board.
+		if (Base.Loose < 0.004 && !(Wanted.Loose > 0)) Base.Loose = 0;
+
+		Now = Base;
+		Now.Hips.Z += Knee;
+		Now.ChestBend -= 70 * Knee;
+		Now.ArmFront.Z -= 0.5 * Knee;
+		Now.ArmBack.Z -= 0.7 * Knee;
+
+		// The board spins while the trick is held, and then goes on to the next full turn.
+		if (S.bAir && S.Style == Grab::PolarTwist) Spin += 900 * Frame * Now.Loose;
+		else Spin += (360 * std::ceil(Spin / 360 - 0.02) - Spin) * (1 - std::exp(-14 * Frame));
 		if (Spin >= 360) Spin -= 360;
 	}
-	/** Seconds: time for 90 percent of the way. */
-	void Step(const Pose& Wanted, double Seconds, double Dt)
+
+private:
+	Pose Base, Speed;
+	double Knee = 0, KneeSpeed = 0, Rise = 0;
+	bool bAir = false;
+
+	/** How fast each number goes to its target, 1/s. After about 3 divided by this time, most of the way is done. */
+	static Pose Rates()
 	{
-		const double Part01 = 1 - std::exp(-3.9 * Dt / Seconds);
-		Middle = Mix(Middle, Wanted, Part01);
-		Now = Mix(Now, Middle, Part01);
+		Pose P;
+		const auto All = [](double V) { return Vec{V, V, V}; };
+		P.Hips = All(14);
+		P.HipOpen = P.HipBend = 13;
+		P.ChestOpen = P.ChestBend = P.ChestSide = 11;
+		P.LookOpen = 16; P.LookDown = 13;
+		P.ArmFront = All(10); P.ArmBack = All(9);
+		P.HoldFrontAt = P.HoldBackAt = All(30);
+		P.HoldFront = P.HoldBack = 17;
+		P.BoardAt = All(16); P.BoardPitch = P.BoardRoll = 14;
+		P.Loose = 13;
+		P.FootFrontAt = P.FootBackAt = All(14); P.PointFront = P.PointBack = 14;
+		P.Twist = 14; P.HipTwist = 8;
+		P.Carve = 8.5;
+		P.StepFront = P.StepBack = 13; P.StepAt = All(26);
+		return P;
+	}
+
+	/** 1 = no swing past the target, less = more swing. */
+	static Pose Damps()
+	{
+		Pose P;
+		const auto All = [](double V) { return Vec{V, V, V}; };
+		P.Hips = {0.75, 0.75, 0.42};
+		P.HipOpen = P.HipBend = 0.75;
+		P.ChestOpen = P.ChestBend = P.ChestSide = 0.62;
+		P.LookOpen = 0.9; P.LookDown = 0.8;
+		P.ArmFront = All(0.52); P.ArmBack = All(0.48);
+		P.HoldFrontAt = P.HoldBackAt = All(1);
+		P.HoldFront = P.HoldBack = 1;
+		P.BoardAt = All(0.85); P.BoardPitch = P.BoardRoll = 0.72;
+		P.Loose = 1;
+		P.FootFrontAt = P.FootBackAt = All(0.9); P.PointFront = P.PointBack = 0.9;
+		P.Twist = 0.6; P.HipTwist = 0.65;
+		P.Carve = 0.72;
+		P.StepFront = P.StepBack = 1; P.StepAt = All(0.95);
+		return P;
 	}
 };
 
@@ -521,7 +712,7 @@ inline Body Solve(const Pose& Wanted, double Spin = 0)
 	P.BoardAt.Y += 2.2 * P.Loose * (1 - P.Loose);
 	const Quat All = Lean(-P.Carve);
 	const Quat BoardRot = Bend(-P.BoardPitch) * Lean(P.BoardRoll);
-	const Quat HipRot = Turn(90 - P.HipOpen + 0.35 * P.Twist) * Bend(P.HipBend);
+	const Quat HipRot = Turn(90 - P.HipOpen + P.HipTwist) * Bend(P.HipBend);
 	const Quat ChestRot = Turn(90 - P.ChestOpen + P.Twist) * Bend(P.ChestBend) * Lean(P.ChestSide);
 	const double Hold[2] = {P.HoldFront, P.HoldBack};
 
@@ -532,8 +723,15 @@ inline Body Solve(const Pose& Wanted, double Spin = 0)
 		const double Side = I == 0 ? 1 : -1; // Left foot = nose side.
 		const Vec Bound = P.BoardAt + BoardRot * Vec{Side * Stance, AnkleY, AnkleZ};
 		Ankle[I] = Bound + ((I == 0 ? P.FootFrontAt : P.FootBackAt) - Bound) * P.Loose;
-		const Quat FootRot = Between(BoardRot * Turn(90 - Side * Duck),
+		Quat FootRot = Between(BoardRot * Turn(90 - Side * Duck),
 			Turn(90 - P.HipOpen - Side * 8) * Bend(I == 0 ? P.PointFront : P.PointBack), P.Loose);
+		const double Out01 = std::clamp(I == 0 ? P.StepFront : P.StepBack, 0.0, 1.0);
+		if (Out01 > 0)
+		{
+			// The free boot goes up out of the binding first, and points more to the travel direction.
+			Ankle[I] = Ankle[I] + (P.StepAt - Ankle[I]) * Out01 + Vec{0, 0, 0.45 * Out01 * (1 - Out01)};
+			FootRot = Between(FootRot, Turn(I == 0 ? 150 : 30) * Bend(std::clamp((0.05 - Side * -P.StepAt.X) * 40, 0.0, 26.0)), Out01);
+		}
 		Foot[I] = FootRot * Vec{1, 0, 0};
 		Out[BootL + I] = {Ankle[I], FootRot};
 		// From the hips to the joints. The left side of a part is -Y.
@@ -548,10 +746,11 @@ inline Body Solve(const Pose& Wanted, double Spin = 0)
 		for (int I = 0; I < 2; ++I)
 		{
 			const Vec Arm = HoldPoint(P, I) - (Hips + Shoulder[I]);
-			const double Short = Arm.Size() - (UpperArm + LowerArm + Grip) * 0.995;
+			// A hand that only starts to reach does not pull the body yet.
+			const double Short = Arm.Size() - (UpperArm + LowerArm + Grip) * 0.995 - 0.7 * (1 - Hold[I]);
 			if (Hold[I] <= 0 || Short <= 0) continue;
-			Hips = Hips + Arm.Unit() * (Short * Hold[I] * (1 - P.Loose));
-			P.BoardAt = P.BoardAt - Arm.Unit() * (Short * Hold[I] * P.Loose); // A loose board comes to the hand.
+			Hips = Hips + Arm.Unit() * (Short * (1 - P.Loose));
+			P.BoardAt = P.BoardAt - Arm.Unit() * (Short * P.Loose); // A loose board comes to the hand.
 		}
 		for (int I = 0; I < 2; ++I)
 		{
@@ -590,8 +789,16 @@ inline Body Solve(const Pose& Wanted, double Spin = 0)
 		const Vec Start = Hips + Shoulder[I];
 		// A free arm turns with the upper body. A holding arm includes the glove.
 		const Vec Free = Start + Turn(P.Twist) * (I == 0 ? P.ArmFront : P.ArmBack);
-		Vec End = Free + (HoldPoint(P, I) - Free) * Hold[I];
-		const Vec Toward = ChestRot * Vec{-0.55, Side * 0.55, -0.65};
+		// On the way to the board the hand goes around the shoulder, not through it.
+		Vec End = Free + (HoldPoint(P, I) - Free) * Hold[I] + ChestRot * Vec{0.10, Side * 0.22, 0} * (4 * Hold[I] * (1 - Hold[I]));
+		// The elbow points back, out and down. When the arm itself points that way, a direction that turns with the arm
+		// takes over, so that the elbow does not jump to the other side.
+		const Vec Behind = (ChestRot * Vec{-0.55, Side * 0.55, -0.65}).Unit(), Reach01 = (End - Start).Unit();
+		const Vec Across = Behind - Reach01 * Behind.Dot(Reach01);
+		const Vec Hang = (ChestRot * Vec{0.25, Side * 0.55, -0.80}).Unit(), Pole = ChestRot * Vec{-1, 0, 0};
+		const double Same = Hang.Dot(Reach01);
+		const Vec Swing = Pole - (Hang + Reach01) * (Pole.Dot(Reach01) / std::max(0.15, 1 + Same)); // Pole, turned from Hang to the arm.
+		const Vec Toward = Across + (Swing - Reach01 * Swing.Dot(Reach01)) * (1.1 * (1 - std::min(1.0, Across.Size() * 1.1)));
 		const double Fore = LowerArm + Grip * Hold[I];
 		const Vec Elbow = Joint(Start, End, UpperArm, Fore, Toward, 0.985 + 0.013 * Hold[I]);
 		const Quat Low = Limb(End - Elbow, Toward * -1.0);

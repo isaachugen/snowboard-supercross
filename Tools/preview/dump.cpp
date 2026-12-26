@@ -367,7 +367,7 @@ static void WriteNature(const Vec& Eye)
 {
 #if HAS_NATURE
 	struct Rule { double Cull; bool bShadow; };
-	static const Rule Rules[] = {{1800, true}, {900, true}, {500, true}, {220, false}, {260, true}, {320, true}}; // In the order of NatureLayout::Class.
+	static const Rule Rules[] = {{1800, true}, {900, true}, {500, true}, {220, false}, {260, true}, {200, true}, {1200, true}}; // In the order of NatureLayout::Class.
 	std::map<std::pair<std::string, int>, Set> Sets;
 	std::vector<NatureLayout::Item> Items = NatureLayout::Make();
 	if (HasCourseRocks())

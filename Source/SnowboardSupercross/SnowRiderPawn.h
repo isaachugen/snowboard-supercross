@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CameraMove.h"
+#include "ClothWind.h"
 #include "DebugMenu.h"
 #include "GameFramework/Pawn.h"
 #include "RiderInput.h"
@@ -11,6 +12,8 @@
 
 class UCameraComponent;
 class ASnowField;
+class UMaterialInstanceDynamic;
+class UPoseableMeshComponent;
 class UStaticMeshComponent;
 
 /** The rider that the player sees. RiderSim.h does all movement and RiderPose.h gives the body pose. */
@@ -41,6 +44,8 @@ private:
 	void ChangeCameraMotion(int32 Direction);
 	void PressSnow(double Steer);
 	void LoadModels();
+	bool LoadSkin();
+	void UpdateCloth(float DeltaSeconds, bool bSnap);
 	void UpdateBody(const FRiderInput& Input, float DeltaSeconds, bool bSnap);
 
 	/** Camera shake strength. 0 = off. Set this in Config/DefaultGame.ini. */
@@ -64,6 +69,13 @@ private:
 	UPROPERTY(VisibleAnywhere)
 	TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 
+	/** The rider as one mesh with bones. Without its asset, Parts has all body parts. With it, Parts has only the board. */
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UPoseableMeshComponent> Skin;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> SkinLooks;
+
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UCameraComponent> Camera;
 
@@ -74,6 +86,11 @@ private:
 	ERiderLayout Layout = ERiderLayout::Modern;
 	bool bHasModels = false;
 	RiderPose::Mover Pose;
+	RiderPose::Body Placed;          // All body parts now, rider space, metres.
+	ClothWind::Sim Cloth;
+	TArray<int32> SkinBones;         // For each bone of the mesh: its number in ClothWind.h, or -1.
+	TArray<FTransform> SkinRest;     // Bones of the mesh without a pose, component space.
+	TArray<FTransform> SkinNow;
 	double PoseTime = 0.0;
 	double CrashView = 0.0;  // 0 = upright, 1 = on the side.
 	double StartOffset = 0.0;

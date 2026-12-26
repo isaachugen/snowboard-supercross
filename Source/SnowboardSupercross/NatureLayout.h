@@ -19,7 +19,7 @@ namespace NatureLayout
 namespace Slope = RiderSim::Slope;
 using RiderSim::Vec;
 
-enum class Class : uint8_t { Cliff, Large, Middle, Small, Wood, Tree };
+enum class Class : uint8_t { Cliff, Large, Middle, Small, Wood, Tree, Forest }; // Forest = large firs with a far version.
 
 /** One model. The directions are the same as in VenueLayout::Item. */
 struct Item
@@ -109,10 +109,18 @@ struct Turner
 	Vec operator()(const Spot& P) const { return AX * P.X + AY * P.Y + AZ * P.Z; }
 };
 
+/** How a cliff stands: alone (it looks at the riders who arrive), space to others, visible part, weight of the wanted distance. */
+struct Style { bool bAlone = false; double Apart = 0.62, Buried = 0.55, Pull = 0.012, Tallest = 60; };
+
 class Builder
 {
 public:
+	/** A strong picture that the rider sees coming. Between two of them the course is calm. */
+	enum class Scene : uint8_t { Gate, Wall, Skyline, Boulders };
+	struct Moment { Scene What; double X; int Side; }; // Side: -1, 1, or 0 = both.
+
 	std::vector<Item> Items;
+	std::vector<Moment> Moments;
 
 	void Build()
 	{
@@ -120,8 +128,12 @@ public:
 		Finish = Slope::Active().Finish;
 		Trees = CourseMesh::FarTrees();
 		for (const VenueLayout::Item& V : VenueLayout::Make()) Venue.push_back({V.X, V.Y, V.Z, SpaceFor(V.Model), std::string_view(V.Model).substr(0, 7) == "lift_ca"});
+		PlanMoments();
+		for (const Moment& M : Moments) Show(M);
 		Cliffs();
 		Rocks();
+		EdgeRocks();
+		ForestEdge();
 		Wood();
 		YoungFirs();
 	}
@@ -213,7 +225,7 @@ private:
 	 * Moves the model down until all hidden points are in the snow. Then it measures the visible part.
 	 * Returns false if a visible point is on the course, in the venue or in a tree.
 	 */
-	bool Settle(Item& I, double Deep, double& Tall, double& Part) const
+	bool Settle(Item& I, double Deep, double& Tall, double& Part, int* InTrees = nullptr) const
 	{
 		const Turner Turn(I);
 		double Z = 1e9;
@@ -234,7 +246,9 @@ private:
 			if (!Room(P, 0.10 * I.Model->Radius * I.Scale)) return false;
 			for (const CourseMesh::FarTree& T : NearTrees)
 			{
-				if (std::hypot(T.Foot.X - P.X, T.Foot.Y - P.Y) < 2.2) return false;
+				if (std::hypot(T.Foot.X - P.X, T.Foot.Y - P.Y) >= 2.2) continue;
+				if (!InTrees) return false;
+				++*InTrees; // A tree that grows out of a large cliff looks natural, but not many.
 			}
 			if (Up < 0.15) continue;
 			++Count;
@@ -247,7 +261,7 @@ private:
 	// ---- Cliffs
 
 	/** Tries many positions near X and Side * Distance. The best one shows much rock to a rider who arrives. */
-	Fit FitCliff(const Shape& Model, double X, double Side, double Distance, double Scale, bool bAlone = false)
+	Fit FitCliff(const Shape& Model, double X, double Side, double Distance, double Scale, const Style& How = {})
 	{
 		Fit Out;
 		const double Y0 = Slope::Center(X) + Side * Distance;
@@ -261,7 +275,7 @@ private:
 			I.X = X + Random(-10, 10);
 			I.Y = Y0 + Side * Random(-12, 14 + 5 * Scale);
 			// The front looks to the course and a little to the riders who arrive.
-			const double Back = bAlone ? Random(25, 75) : Random(-15, 45);
+			const double Back = How.bAlone ? Random(8, 52) : Random(-15, 45);
 			I.Yaw = Heading(I.X) + (Side > 0 ? 180 - Back : Back);
 			const Slope::Point T = Snow.Tilt(I.X, I.Y, 7);
 			const double C = std::cos(I.Yaw * RiderSim::Rad), S = std::sin(I.Yaw * RiderSim::Rad);
@@ -269,18 +283,19 @@ private:
 			I.Pitch = std::clamp(std::atan(T.X * C + T.Y * S) / RiderSim::Rad * Random(0.7, 1.05), -28.0, 28.0);
 			I.Roll = Random(-24, 3);
 			double Tall = 0, Part = 0;
-			if (!Settle(I, 0.3 * Scale, Tall, Part) || Part < 0.25 || Tall < 2.2) continue;
+			int InTrees = 0;
+			if (!Settle(I, 0.3 * Scale, Tall, Part, &InTrees) || Part < 0.25 || Tall < 2.2 || Tall > How.Tallest) continue;
 			bool bFree = true;
 			for (const Item& Other : Items)
 			{
-				bFree &= Other.Kind != Class::Cliff || std::hypot(Other.X - I.X, Other.Y - I.Y) > 0.62 * (Other.Model->Radius * Other.Scale + Model.Radius * Scale);
+				bFree &= Other.Kind != Class::Cliff || std::hypot(Other.X - I.X, Other.Y - I.Y) > How.Apart * (Other.Model->Radius * Other.Scale + Model.Radius * Scale);
 			}
 			if (!bFree) continue;
 			const Vec Eye{I.X - 90, Slope::Center(I.X - 90), 0};
 			const Vec To = (Eye - Vec{I.X, I.Y, 0}).Unit();
 			const double Facing = To.X * -S + To.Y * C;
 			// A half buried cliff looks better than one that stands on the snow.
-			const double Score = 1.2 - 1.6 * std::abs(Part - 0.55) + 0.7 * std::max(0.0, Facing) - 0.012 * std::abs(std::abs(Off(I.X, I.Y)) - Distance);
+			const double Score = 1.2 - 1.6 * std::abs(Part - How.Buried) + 0.7 * std::max(0.0, Facing) - 0.05 * InTrees - How.Pull * std::abs(std::abs(Off(I.X, I.Y)) - Distance);
 			if (Score > Out.Score) Out = {I, Score, Tall, Part};
 		}
 		return Out;
@@ -310,7 +325,7 @@ private:
 			const Shape& Model = K == 0 ? Find("cliff_wall") : Pick(Models);
 			const double Scale = std::clamp(Size * Random(0.7, 1.0) * (Model.Radius < 6 ? 1.6 : 0.9), 0.9, 2.6);
 			const double Radius = Model.Radius * Scale;
-			const Fit F = FitCliff(Model, At, Side, Slope::HalfWidth + 4 + 0.8 * Radius + Random(0, 14), Scale, true);
+			const Fit F = FitCliff(Model, At, Side, Slope::HalfWidth + 4 + 0.8 * Radius + Random(0, 14), Scale, {true});
 			if (F.Score > 0)
 			{
 				Items.push_back(F.Best);
@@ -379,31 +394,215 @@ private:
 		}
 	}
 
+	/** Small groups in the background, with different spaces between them. */
 	void Cliffs()
 	{
-		// Large walls on the outer side of the bends: the riders look at them.
-		std::vector<double> Used[2];
-		for (double X = 120; X < Finish - 120; X += 20)
+		for (const double Side : {-1.0, 1.0})
+		{
+			for (double X = Random(60, 200); X < Finish + 160; X += Random(130, 270) + 190 * std::pow(Random(), 2))
+			{
+				if (Drama(X, Side) < 0.35) CliffLine(X, Side, Random(30, 85), Random(0.9, 1.5));
+			}
+		}
+	}
+
+	// ---- Moments
+
+	/** 1 in the middle of a moment, 0 in the calm parts. */
+	double Drama(double X, double Side) const
+	{
+		double Most = 0;
+		for (const Moment& M : Moments)
+		{
+			if (M.Side == 0 || M.Side == Side) Most = std::max(Most, 1 - std::abs(X - M.X) / (M.What == Scene::Wall ? 190 : 140));
+		}
+		return Most;
+	}
+
+	/**
+	 * Bends get a wall on their outer side, jumps get towers on the skyline behind the landing, and the long parts
+	 * without both get gates and boulder fields.
+	 */
+	void PlanMoments()
+	{
+		const auto Free = [this](double X, double Space)
+		{
+			for (const Moment& M : Moments) if (std::abs(M.X - X) < Space) return false;
+			return true;
+		};
+		Moments.push_back({Scene::Gate, Random(170, 230), 0});
+		Moments.push_back({Scene::Gate, Finish - Random(190, 240), 0});
+		Moments.push_back({Scene::Gate, Finish + Random(100, 140), 0}); // Behind the finish arch.
+		std::vector<std::pair<double, double>> Bends;
+		for (double X = 300; X < Finish - 300; X += 20)
 		{
 			const double B = std::abs(Bend(X));
-			if (B < 1.4 || B < std::abs(Bend(X - 20)) || B < std::abs(Bend(X + 20))) continue;
-			const int Right = Bend(X) > 0 ? 0 : 1;
-			bool bFree = true;
-			for (const double U : Used[Right]) bFree &= std::abs(U - X) > 190;
-			if (!bFree) continue;
-			const double At = X + Random(15, 70);
-			CliffLine(At, Right ? 1 : -1, Random(100, 190), Random(1.9, 2.6));
-			Used[Right].push_back(At);
+			if (B >= 1.4 && B >= std::abs(Bend(X - 20)) && B >= std::abs(Bend(X + 20))) Bends.push_back({-B, X});
 		}
-		// Smaller groups with different spaces between them.
-		for (const int Right : {0, 1})
+		std::sort(Bends.begin(), Bends.end());
+		int Walls = 0;
+		for (const auto& [Weight, X] : Bends)
 		{
-			for (double X = Random(80, 240); X < Finish + 120; X += Random(85, 185) + 190 * std::pow(Random(), 2))
+			if (Walls >= 3 || !Free(X + 40, 330)) continue;
+			Moments.push_back({Scene::Wall, X + 40, Bend(X) > 0 ? -1 : 1});
+			++Walls;
+		}
+		int Skylines = 0;
+		for (const Slope::Ramp& R : Slope::Active().Ramps)
+		{
+			const double X = R.Lip() + Random(210, 270);
+			if (Skylines >= 3 || X > Finish - 200 || !Free(X, 290)) continue;
+			Moments.push_back({Scene::Skyline, X, Random() < 0.4 ? 0 : Random() < 0.5 ? -1 : 1});
+			++Skylines;
+		}
+		// Fill the largest gaps.
+		bool bGate = false;
+		while (Moments.size() < 12)
+		{
+			std::sort(Moments.begin(), Moments.end(), [](const Moment& A, const Moment& B) { return A.X < B.X; });
+			double Gap = 460, X = 0;
+			for (size_t K = 1; K < Moments.size(); ++K)
 			{
-				double Gap = 1e9;
-				for (const double U : Used[Right]) Gap = std::min(Gap, std::abs(U - X));
-				if (Gap > 120) CliffLine(X, Right ? 1 : -1, Random(35, 110), Random(0.9, 1.65));
+				const double G = Moments[K].X - Moments[K - 1].X;
+				if (G > Gap) { Gap = G; X = Moments[K - 1].X + G * Random(0.42, 0.58); }
 			}
+			if (X <= 0) break;
+			Moments.push_back({bGate ? Scene::Gate : Scene::Boulders, X, bGate ? 0 : Random() < 0.5 ? -1 : 1});
+			bGate = !bGate;
+		}
+		std::sort(Moments.begin(), Moments.end(), [](const Moment& A, const Moment& B) { return A.X < B.X; });
+
+		// Nobody sees a cliff on a side that falls far below the course.
+		for (Moment& M : Moments)
+		{
+			const auto Fall = [this, &M](int Side) { const double Y = Slope::Center(M.X); return Slope::Height(M.X, Y) - Snow.At(M.X, Y + 100 * Side); };
+			const int Better = Fall(-1) < Fall(1) ? -1 : 1;
+			if ((M.Side == 0 && Fall(-Better) > 28) || (M.Side == -Better && Fall(-Better) > 14)) M.Side = Better;
+		}
+	}
+
+	static double HeightOf(const Shape& Model)
+	{
+		double Top = 0;
+		for (const Spot& S : Model.Shown) Top = std::max(Top, S.Z);
+		return Top;
+	}
+
+	/** Height of the highest point above the course next to it. */
+	static double AboveCourse(const Item& I)
+	{
+		const Turner Turn(I);
+		double Top = -1e9;
+		for (const Spot& S : I.Model->Shown)
+		{
+			const Vec P = Turn(S);
+			Top = std::max(Top, I.Z + P.Z - Slope::Height(I.X + P.X, Slope::Center(I.X + P.X)));
+		}
+		return Top;
+	}
+
+	/** One cliff of about the given height in metres. Reduces the size until it finds a place, or returns null. */
+	const Item* Raise(const Shape& Model, double X, double Side, double Distance, double Tall, Style How, double Above = 0)
+	{
+		// The rider sees only the part above the course. Where the land falls away, the cliff must be higher.
+		const double Middle = Slope::Center(X), Drop = std::clamp(Slope::Height(X, Middle) - Snow.At(X, Middle + Side * (Distance + 12)), 0.0, 32.0);
+		Tall += Drop;
+		How.Tallest += Drop;
+		for (double Size = 1; Size > 0.6; Size *= 0.85)
+		{
+			const double Scale = std::clamp(Tall * Size / (0.72 * HeightOf(Model)), 1.0, 6.4);
+			const Fit F = FitCliff(Model, X, Side, Distance + 0.3 * Model.Radius * Scale, Scale, How);
+			if (F.Part <= 0 || F.Tall < 0.5 * Tall || AboveCourse(F.Best) < Above || std::min(F.Tall, AboveCourse(F.Best)) > 42) continue;
+			Items.push_back(F.Best);
+			return &Items.back();
+		}
+		return nullptr;
+	}
+
+	/** Several cliffs that grow into each other: one summit, lower parts at its sides, broken rock below. */
+	bool Massif(double X, double Side, double Distance, double Tall, int Parts, bool bWide)
+	{
+		static const char* const Summits[] = {"cliff_wall", "cliff_blocks", "cliff_wall", "cliff_long"};
+		static const char* const Flanks[] = {"cliff_wall", "cliff_blocks", "cliff_tower", "cliff_wall", "cliff_ledge"};
+		const Style Close{true, 0.36, 0.68, 0.035, 41};
+		const Shape* Before = bWide ? &Find("cliff_long") : &Pick(Summits);
+		const Item* Summit = Raise(*Before, X, Side, Distance, Tall, bWide ? Style{false, 0.36, 0.66, 0.035, 41} : Close, 0.45 * Tall);
+		if (!Summit) return false;
+		const Item Top = *Summit; // The list of items can move.
+		const double Radius = Top.Model->Radius * Top.Scale, Out = std::abs(Off(Top.X, Top.Y)) - 0.3 * Radius;
+		Foot(Top, Side);
+		double Ends[2] = {0.62 * Radius, 0.62 * Radius};
+		if (!bWide)
+		{
+			// The riders see the snow behind the outer end of the summit. A second cliff hides it.
+			if (const Item* Cover = Raise(Find("cliff_wall"), Top.X - 0.15 * Radius, Side, Out + 0.7 * Radius, 0.75 * Tall, {true, 0.3, 0.6, 0.05, 41})) Foot(Item(*Cover), Side);
+			--Parts;
+		}
+		for (int K = 1; K < Parts; ++K)
+		{
+			const int Way = K % 2;
+			const Shape* Model = &Pick(Flanks);
+			if (Model == Before) Model = Model->Radius < 9 ? &Find("cliff_wall") : &Find("cliff_blocks");
+			Before = Model;
+			const double Part = Tall * Random(0.42, 0.72) * std::pow(0.8, K / 2);
+			const Item* Made = Raise(*Model, Top.X + (Way ? 1 : -1) * Ends[Way], Side, Out + Random(-6, 14), Part, Close);
+			if (!Made) continue;
+			const Item Flank = *Made;
+			Ends[Way] += Flank.Model->Radius * Flank.Scale * Random(0.7, 1.0);
+			Foot(Flank, Side);
+		}
+		return true;
+	}
+
+	/** Looks for a free place near X, first at the edge and then farther from the course. */
+	void Try(double X, double Side, double Distance, double Tall, int Parts, bool bWide)
+	{
+		for (const double Out : {0.0, 14.0, 30.0})
+		{
+			for (const double Shift : {0.0, 22.0, -22.0, 44.0, -44.0, 66.0, -66.0, 88.0, -88.0, 115.0, -115.0})
+			{
+				if (Massif(X + Shift, Side, Distance + Out, Tall, Parts, bWide)) return;
+			}
+		}
+	}
+
+	void Show(const Moment& M)
+	{
+		const double Edge = Slope::HalfWidth + 6;
+		const bool bTrees = Slope::Active().Props == Slope::Scenery::Trees;
+		const double More = bTrees ? 1.15 : 1.0; // The trees hide the lowest part.
+		for (const double Side : {-1.0, 1.0})
+		{
+			if (M.Side != 0 && M.Side != Side) continue;
+			switch (M.What)
+			{
+			case Scene::Gate:
+				Try(M.X + Random(-14, 14), Side, Edge, Random(22, 34) * More, 3, false);
+				break;
+			case Scene::Wall:
+				Try(M.X, Side, Edge + 4, Random(18, 27) * More, 4, true);
+				break;
+			case Scene::Skyline:
+				Try(M.X, Side, Edge + 14, Random(30, 40) * More, M.Side == 0 ? 3 : 4, false);
+				break;
+			case Scene::Boulders:
+				BoulderField(M.X, Side);
+				break;
+			}
+		}
+	}
+
+	/** Large blocks that fell from the mountain: many near one line across the slope, fewer at the ends. */
+	void BoulderField(double X, double Side)
+	{
+		const bool bRises = Snow.Tilt(X, Slope::Center(X) + 95 * Side).Y * Side > 0;
+		Try(X + Random(-20, 20), Side, Slope::HalfWidth + (bRises ? 40 : 10), Random(16, 23), 2, false);
+		for (int K = 0; K < 60; ++K)
+		{
+			const double Way = (Random() + Random() - 1) * 85, Across = Slope::HalfWidth + 5 + 50 * std::pow(Random(), 1.4);
+			const double At = X + Way, Y = Slope::Center(At) + Side * Across;
+			if (K < 14) AddRock(Class::Large, At, Y, Random(0.8, 1.9));
+			else AddRock(Class::Middle, At, Y, Random(0.8, 2.0));
 		}
 	}
 
@@ -471,7 +670,67 @@ private:
 		}
 	}
 
-	// ---- Wood and young trees
+	/** Rocks of 2 to 6 m along the edge, where the rider feels the speed. More near the moments and on Hammer Ridge. */
+	void EdgeRocks()
+	{
+		const double Many = Slope::Active().Props == Slope::Scenery::Rocks ? 1.45 : Slope::Active().Props == Slope::Scenery::Trees ? 0.65 : 1.15;
+		for (const double Side : {-1.0, 1.0})
+		{
+			for (double X = Random(30, 60); X < Finish + 150; X += Random(9, 38) / (Many * (0.4 + Drama(X, Side))))
+			{
+				const double Across = Slope::HalfWidth + 4.5 + 15 * std::pow(Random(), 1.6), Y = Slope::Center(X) + Side * Across;
+				const double Size = 0.7 + 1.35 * std::pow(Random(), 1.5); // A radius of 1 to 3 m.
+				if (!AddRock(Class::Middle, X, Y, Size)) continue;
+				const int Friends = static_cast<int>(Random(0, 3.2));
+				for (int K = 0; K < Friends; ++K) AddRock(Class::Middle, X + Random(-7, 7), Y + Side * Random(-3, 6), Size * Random(0.35, 0.7));
+			}
+		}
+	}
+
+	// ---- Wood and trees
+
+	/** Firs of all sizes along the edge of the forest. The groups are close to each other, with small openings. */
+	void ForestEdge()
+	{
+		if (Slope::Active().Props != Slope::Scenery::Trees) return;
+		std::vector<Vec> Feet;
+		for (const double Side : {-1.0, 1.0})
+		{
+			for (double X = 20; X < Finish + 170; X += Random(2.5, 7))
+			{
+				// Soft openings along the edge.
+				if (Slope::Patches(X / 34, 40 + 9 * Side) < 0.34) continue;
+				const double Across = Slope::HalfWidth + 5 + 27 * std::pow(Random(), 1.4), Y = Slope::Center(X) + Side * Across;
+				if (Woods(X, Y) < 0.22) continue;
+				const double Pick = Random();
+				Item I;
+				I.Model = &Find(Pick < 0.5 ? "fir_tall" : "fir_mid");
+				I.Kind = Class::Forest;
+				I.X = X; I.Y = Y;
+				I.Scale = (Pick < 0.5 ? 0.8 : 1.05) * Random(0.6, 1.3);
+				I.Yaw = Random(0, 360);
+				I.Pitch = Random(-2, 2);
+				I.Roll = Random(-2, 2);
+				const Slope::Point T = Snow.Tilt(X, Y, 2);
+				if (std::hypot(T.X, T.Y) > 1.1 || HasScenery(X, Y, 1.5)) continue;
+				bool bFree = true;
+				for (size_t K = Feet.size(); K-- > 0 && bFree && Feet.size() - K < 12;) bFree = std::hypot(Feet[K].X - X, Feet[K].Y - Y) > 3.2;
+				for (const Item& Other : Items)
+				{
+					if (!bFree) break;
+					if (Other.Kind == Class::Forest) continue;
+					bFree = std::hypot(Other.X - X, Other.Y - Y) > Other.Model->Radius * Other.Scale * (Other.Kind == Class::Cliff ? 0.55 : 0.9) + 1;
+				}
+				if (!bFree) continue;
+				Look(X, Y, 14);
+				double Tall = 0, Part = 0;
+				if (!Settle(I, 0.15, Tall, Part)) continue;
+				Items.push_back(I);
+				Feet.push_back({X, Y, 0});
+			}
+		}
+	}
+
 
 	/** 0 to 1: how much forest grows at this place. High parts of the rocky courses have no trees. */
 	double Woods(double X, double Y) const
