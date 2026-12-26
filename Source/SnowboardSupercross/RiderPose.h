@@ -137,6 +137,21 @@ inline Pose Mix(Pose A, const Pose& B, double Part01)
 
 inline Pose Ride() { return Pose(); }
 
+/**
+ * The pose in which Art/make_rider.py makes the skinned rider. Both sides are equal and the joints are half bent,
+ * because the cloth keeps its shape best near this pose. After a change here, make the model again.
+ */
+inline Pose BindPose()
+{
+	Pose P;
+	P.Hips = {0, -0.12, 0.86};
+	P.HipOpen = 0; P.HipBend = 14;
+	P.ChestOpen = 0; P.ChestBend = 24;
+	P.LookOpen = 0; P.LookDown = 4;
+	P.ArmFront = {0.32, 0.07, -0.36}; P.ArmBack = {-0.32, 0.07, -0.36};
+	return P;
+}
+
 /** Deep, with the chest low, one arm forward and one arm back. */
 inline Pose Crouch()
 {
