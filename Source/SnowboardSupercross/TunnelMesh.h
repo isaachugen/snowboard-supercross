@@ -272,7 +272,7 @@ struct RingPoint { double A = 0, Up = 0, NA = 0, NZ = 1, Wall = 0; }; // NA, NZ:
 
 inline RingPoint RingAt(const Slope::Tunnel& T, int K)
 {
-	const double Flat = Slope::TunnelFlat(T), Round = Slope::TunnelRound;
+	const double Flat = Slope::TunnelFlat(T), Round = Slope::TunnelRound(T);
 	K = (K % RingPoints + RingPoints) % RingPoints;
 	if (K <= RingFloor) return {-Flat + 2 * Flat * K / RingFloor, 0, 0, 1, 0};
 	const auto Arc = [&](double Part, double Side) {
@@ -333,7 +333,7 @@ inline double Relief(const Plan& P, double X, double V, double Wall)
 inline Vec OnWall(const Plan& P, double X, double Side, double Up)
 {
 	const Slope::Tunnel& T = *P.T;
-	const double Round = Slope::TunnelRound, Tall = T.High - Round, Half = T.Width / 2;
+	const double Round = Slope::TunnelRound(T), Tall = T.High - Round, Half = T.Width / 2;
 	double V = RingFloor, NA = 0, NZ = 1, Wall = 0;
 	if (Up < Round)
 	{

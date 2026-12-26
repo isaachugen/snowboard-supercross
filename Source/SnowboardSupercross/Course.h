@@ -44,9 +44,10 @@ namespace Slope
 	{
 		const char* Name = "";
 		double Mouth = 0, Exit = 0;                // X of both ends, whole metres.
-		std::vector<Point> Path;                   // X and distance from the centre line.
-		double Width = 12, High = 7, Deep = 8.5;   // Deep = the floor in the middle, below the snow.
+		std::vector<Point> Path{};                 // X and distance from the centre line.
+		double Width = 12, High = 7, Deep = 0;     // Deep = the floor in the middle, below the snow. 0 = High + 2.
 		double Kick = 1.5;                         // Height of the kicker at the exit.
+		double Flare = 0.26;                       // The open cut becomes wider by this much on each side, for each metre before the mouth.
 		double Reach = 0, Before = 0;              // More than 0: the main line. An ice wall leads to the mouth: its width to the right, and its length.
 		double Left = 0;                           // Its width to the left.
 		double First = 0;                          // Start of the tables. PlanTunnels() makes them.

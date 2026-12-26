@@ -27,7 +27,14 @@ static void CheckMesh(const CourseMesh::Mesh& M, const std::string& Name)
 
 int main()
 {
-	for (int Course = 1; Course < static_cast<int>(Slope::All().size()); ++Course)
+	// A trial of narrow tunnels beside each other, on the course that has none.
+	Slope::Select(0);
+	Slope::Course& Trial = const_cast<Slope::Course&>(Slope::Active());
+	Trial.Tunnels = {
+		{.Name = "Trial A", .Mouth = 1130, .Exit = 1230, .Path = {{1130, -14}, {1230, -12}}, .Width = 7, .High = 5, .Flare = 0.1},
+		{.Name = "Trial B", .Mouth = 1140, .Exit = 1220, .Path = {{1140, 8}, {1180, 11}, {1220, 9}}, .Width = 8.5, .High = 5.5, .Flare = 0.1}};
+	Slope::PlanTunnels(Trial);
+	for (int Course = 0; Course < static_cast<int>(Slope::All().size()); ++Course)
 	{
 		Slope::Select(Course);
 		for (int Index = 0; Index < static_cast<int>(Slope::Active().Tunnels.size()); ++Index)

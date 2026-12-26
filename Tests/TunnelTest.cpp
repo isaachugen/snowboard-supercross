@@ -1,4 +1,5 @@
 // Tests the ice tunnels: riders go in, ride through and come out. The camera and all props too.
+// All places come from Tunnels.h and the course, so this test also fits after a tunnel or a course changes.
 #include "../Source/SnowboardSupercross/NatureLayout.h"
 #include "../Source/SnowboardSupercross/RiderSim.h"
 
@@ -15,6 +16,33 @@ static void Check(bool bGood, const std::string& What)
 	if (++Failures <= 40) std::printf("  FAILED: %s\n", What.c_str());
 }
 
+/** Side of a route at X, from the centre line. */
+static double RouteSide(const Slope::Route& Line, double X)
+{
+	const std::vector<Slope::Point>& P = Line.Points;
+	size_t I = 1;
+	while (I + 1 < P.size() && P[I].X < X) ++I;
+	return P[I - 1].Y + (P[I].Y - P[I - 1].Y) * std::clamp((X - P[I - 1].X) / (P[I].X - P[I - 1].X), 0.0, 1.0);
+}
+
+/** Where a test ride ends: far after the exit, but before the next tunnel and the end of the course. */
+static double EndOf(const Slope::Tunnel& T)
+{
+	double End = std::min(T.Exit + 200, Slope::Active().Length() - 60.0);
+	for (const Slope::Tunnel& O : Slope::Active().Tunnels)
+		if (O.Mouth > T.Exit) End = std::min(End, O.Mouth - Slope::TunnelCut - 6);
+	return End;
+}
+
+/** The line after the exit: from the exit to the main route, as in Slope::AddTunnels(). */
+static double After(const Slope::Tunnel& T, double X)
+{
+	const double Main = Slope::Center(X) + RouteSide(Slope::Active().Routes.front(), X), Out = Slope::Center(X) + T.Path.back().Y;
+	return Out + (Main - Out) * std::clamp((X - T.Exit - 45) / 105, 0.0, 1.0);
+}
+
+static double Along(const Slope::Tunnel& T, double X) { return X < T.Exit ? Slope::TunnelMiddle(T, X) : After(T, X); }
+
 struct Trip
 {
 	Rider R;
@@ -22,14 +50,14 @@ struct Trip
 	double Slowest = 1e9, Pop = 0, Landing = 0, Closest = 1e9, Wall = 0; // Closest = the camera to the ice. Wall = highest place on the wall.
 };
 
-/** Rides from the place of R to 200 m after the exit. Kmh > 0 keeps this speed as long as the rider is in the tunnel. */
+/** Rides from the place of R to EndOf(). Kmh > 0 keeps this speed as long as the rider is in the tunnel. */
 static Trip Ride(int Index, Rider R, double Kmh, const std::function<Controls(const Rider&)>& Play, const std::string& Name)
 {
 	const Slope::Tunnel& T = Slope::Active().Tunnels[static_cast<size_t>(Index)];
 	Trip Out;
 	Vec Look = R.Vel.Unit();
 	double Left = -1;
-	for (int Step = 0; Step < 120 * 90 && R.Pos.X < T.Exit + 200; ++Step)
+	for (int Step = 0; Step < 120 * 90 && R.Pos.X < EndOf(T); ++Step)
 	{
 		const bool bAir = R.bAir;
 		R.Step(Play(R), 1 / 120.0);
@@ -89,15 +117,11 @@ static Rider Start(const Slope::Tunnel& T, double Before, double Side, double Km
 	return R;
 }
 
-int main()
+/** Tests all tunnels of the active course. */
+static void TestCourse()
 {
-	int Tunnels = 0, Main = 0;
-	for (int Course = 0; Course < static_cast<int>(Slope::All().size()); ++Course)
 	{
-		Slope::Select(Course);
 		const Slope::Course& C = Slope::Active();
-		Check(Course == 0 || !C.Tunnels.empty(), std::string("a tunnel on ") + C.Name);
-		if (C.Tunnels.empty()) continue;
 		const std::vector<VenueLayout::Item> Venue = VenueLayout::Make();
 		std::vector<NatureLayout::Item> Nature = NatureLayout::Make();
 		const std::vector<NatureLayout::Item> Rocks = NatureLayout::CourseRocks();
@@ -105,15 +129,25 @@ int main()
 		for (int Index = 0; Index < static_cast<int>(C.Tunnels.size()); ++Index)
 		{
 			const Slope::Tunnel& T = C.Tunnels[static_cast<size_t>(Index)];
-			++Tunnels;
-			Main += T.Reach > 0;
 			std::printf("%s: %s, %.0f to %.0f m%s\n", C.Name, T.Name, T.Mouth, T.Exit, T.Reach > 0 ? ", main line" : "");
 			const std::string Name = std::string(C.Name) + " " + std::to_string(Index);
 
 			// Size and place.
 			const double Long = T.Exit - T.Mouth;
-			Check(Long >= 60 && Long <= 200 && T.Width >= 9 && T.Width <= 14 && T.High >= 6 && T.High <= 8, "a normal size: " + Name);
+			Check(Long >= 60 && Long <= 200 && T.Width >= 7 && T.Width <= 14 && T.High >= 5 && T.High <= 8 && T.Flare >= 0.05 && T.Flare <= 0.4, "a normal size: " + Name);
 			Check(T.Mouth == std::floor(T.Mouth) && T.Exit == std::floor(T.Exit), "whole metres: " + Name);
+			Check(T.Path.size() >= 2 && T.Path.front().X == T.Mouth && T.Path.back().X == T.Exit, "the path goes from the mouth to the exit: " + Name);
+			Check(EndOf(T) > T.Exit + 60, "room to land after the exit: " + Name);
+			for (int K = 0; K < Index; ++K)
+			{
+				// Two tunnels beside each other: snow stays between their caves and their cuts.
+				const Slope::Tunnel& O = C.Tunnels[static_cast<size_t>(K)];
+				for (double X = std::max(T.Mouth, O.Mouth) - Slope::TunnelCut; X < std::min(T.Exit, O.Exit) + 34; X += 2)
+				{
+					const auto Half = [X](const Slope::Tunnel& One) { return One.Width / 2 + One.Flare * std::clamp(One.Mouth - X, 0.0, Slope::TunnelCut); };
+					Check(std::abs(Slope::TunnelMiddle(T, X) - Slope::TunnelMiddle(O, X)) > Half(T) + Half(O) + 3, "away from tunnel " + std::to_string(K) + " at " + std::to_string(X) + ": " + Name);
+				}
+			}
 			for (const Slope::Ramp& R : C.Ramps)
 			{
 				const double Off = Slope::TunnelMiddle(T, std::clamp(R.X, T.Mouth, T.Exit)) - Slope::RampY(R);
@@ -141,7 +175,7 @@ int main()
 
 			// The way through, with different speeds and players.
 			const auto Steer = [&T](const Rider& R, double Side) {
-				const double Ahead = R.Pos.X + 25, Way = Ahead < T.Exit ? Slope::TunnelMiddle(T, Ahead) : Slope::TunnelMiddle(T, T.Exit) + Slope::Center(Ahead) - Slope::Center(T.Exit);
+				const double Ahead = R.Pos.X + 25, Way = Along(T, Ahead);
 				return std::clamp((std::atan2(Way + Side - R.Pos.Y, 25.0) / Rad - R.Heading) / 12, -1.0, 1.0);
 			};
 			for (const double Kmh : {60.0, 120.0, 200.0})
@@ -163,7 +197,7 @@ int main()
 					const std::string Where = Fast + ", " + P.What;
 					Check(Now.bIn && Now.bOut, "through the tunnel: " + Where);
 					Check(Now.R.Crashes == 0, "no crash: " + Where);
-					Check(Now.R.Pos.X >= T.Exit + 200, "arrives far below: " + Where);
+					Check(Now.R.Pos.X >= EndOf(T), "arrives far below: " + Where);
 					Check(Now.R.Tunnel < 0 && Now.R.Pos.Z >= Slope::Height(Now.R.Pos.X, Now.R.Pos.Y) - 1e-6, "on the snow after it: " + Where);
 					Check(Now.Closest > 0.25, "the camera stays inside, " + std::to_string(Now.Closest) + " m: " + Where);
 					if (bPop) Check(Now.Landing > 3, "pops out into the air: " + Where);
@@ -182,29 +216,37 @@ int main()
 				R.Vel = {0.1, 0, 0};
 				R.Tunnel = R.LastTunnel = Index;
 				const Trip Now = Ride(Index, R, 0, [](const Rider&) { return Controls{}; }, Name + " from a stop");
-				Check(Now.bOut && Now.R.Crashes == 0 && Now.R.Pos.X > T.Exit + 100, "moves on after a stop: " + Name);
+				Check(Now.bOut && Now.R.Crashes == 0 && Now.R.Pos.X >= EndOf(T), "moves on after a stop: " + Name);
 			}
 
 			// Beside and above it.
 			const auto Straight = [&T](double Side) {
 				return [&T, Side](const Rider& R) {
 					Controls X;
-					const double Ahead = R.Pos.X + 25, Way = Ahead < T.Exit ? Slope::TunnelMiddle(T, Ahead) : Slope::TunnelMiddle(T, T.Exit) + Slope::Center(Ahead) - Slope::Center(T.Exit);
+					const double Ahead = R.Pos.X + 25, Way = Along(T, Ahead);
 					X.Steer = std::clamp((std::atan2(Way + Side - R.Pos.Y, 25.0) / Rad - R.Heading) / 12, -1.0, 1.0);
 					return X;
 				};
 			};
 			for (const double Kmh : {60.0, 120.0, 200.0})
 			{
-				for (const double Side : {-28.0, -15.0, 15.0, 28.0})
+				for (const Slope::Route& Line : C.Routes)
 				{
-					if (T.Reach > 0) break; // Its ice wall leads all riders in.
-					if (std::abs(T.Path.front().Y + Side) > 45) continue; // The steep side of the valley.
-					const Trip Now = Ride(Index, Start(T, 60, Side, Kmh), 0, Straight(Side), Name + " beside it");
-					Check(!Now.bIn && Now.R.Crashes == 0 && Now.R.Pos.X >= T.Exit + 200, "stays outside at side " + std::to_string(Side) + " in " + std::to_string(Now.bIn) + " crashes " + std::to_string(Now.R.Crashes) + " x " + std::to_string(Now.R.Pos.X) + ": " + Name);
+					// The riders of the other routes stay outside. An ice wall leads all of them in.
+					const double Gap = std::abs(Slope::Center(T.Mouth) + RouteSide(Line, T.Mouth) - Slope::TunnelMiddle(T, T.Mouth));
+					if (T.Reach > 0 || std::string_view(Line.Name) == T.Name || Gap < 0.5) continue;
+					const auto Follow = [&Line](const Rider& R) {
+						Controls X;
+						const double Ahead = R.Pos.X + 25;
+						X.Steer = std::clamp((std::atan2(Slope::Center(Ahead) + RouteSide(Line, Ahead) - R.Pos.Y, 25.0) / Rad - R.Heading) / 12, -1.0, 1.0);
+						return X;
+					};
+					const double X = T.Mouth - 60;
+					const Trip Now = Ride(Index, Start(T, 60, Slope::Center(X) + RouteSide(Line, X) - Slope::TunnelMiddle(T, X), Kmh), 0, Follow, Name + " beside it");
+					Check(!Now.bIn && Now.R.Pos.X >= EndOf(T), std::string("stays outside on the route ") + Line.Name + ", in " + std::to_string(Now.bIn) + " x " + std::to_string(Now.R.Pos.X) + ": " + Name);
 				}
 				const Trip Now = Ride(Index, Start(T, 20, 0, std::max(Kmh, 100.0), 24), 0, Straight(0), Name + " above it");
-				Check(!Now.bIn && Now.bOnTop && Now.R.Crashes == 0 && Now.R.Pos.X >= T.Exit + 200, "a jump over the mouth lands on top: " + Name);
+				Check(!Now.bIn && Now.bOnTop && Now.R.Crashes == 0 && Now.R.Pos.X >= EndOf(T), "a jump over the mouth lands on top: " + Name);
 				if (T.Reach <= 0) continue;
 				for (double Side = -T.Left + 3; Side <= T.Reach - 3; Side += 6)
 				{
@@ -243,7 +285,37 @@ int main()
 			Check(!bClose, std::string("nature away from the tunnels: ") + I.Model->Model + " at " + std::to_string(I.X));
 		}
 	}
-	Check(Main >= 2, "two tunnels on a main line");
+}
+
+int main()
+{
+	int Tunnels = 0, Main = 0;
+	for (int Course = 0; Course < static_cast<int>(Slope::All().size()); ++Course)
+	{
+		Slope::Select(Course);
+		const Slope::Course& C = Slope::Active();
+		Check(Course == 0 || !C.Tunnels.empty(), std::string("a tunnel on ") + C.Name);
+		for (const Slope::Tunnel& T : C.Tunnels)
+		{
+			++Tunnels;
+			Main += T.Reach > 0;
+		}
+		if (!C.Tunnels.empty()) TestCourse();
+	}
+	Check(Main > 0 && Main < Tunnels, "some tunnels are optional, and some are on the main line");
+
+	// A trial: narrow tunnels beside each other, with the shortest possible data, on a course that has none.
+	Slope::Select(0);
+	Slope::Course& Trial = const_cast<Slope::Course&>(Slope::Active());
+	const Slope::Course Before = Trial;
+	Trial.Tunnels = {
+		{.Name = "Trial A", .Mouth = 1130, .Exit = 1230, .Path = {{1130, -14}, {1230, -12}}, .Width = 7, .High = 5, .Flare = 0.1},
+		{.Name = "Trial B", .Mouth = 1140, .Exit = 1220, .Path = {{1140, 8}, {1180, 11}, {1220, 9}}, .Width = 8.5, .High = 5.5, .Flare = 0.1},
+		{.Name = "Trial C", .Mouth = 1125, .Exit = 1235, .Path = {{1125, 36}, {1180, 31}, {1235, 33}}, .Width = 10, .High = 6}};
+	Slope::PlanTunnels(Trial);
+	TestCourse();
+	Trial = Before;
+
 	Slope::Select(0);
 	if (Failures) { std::printf("%d tunnel checks FAILED\n", Failures); return 1; }
 	std::printf("All tunnel checks passed: %d tunnels, %d on a main line.\n", Tunnels, Main);

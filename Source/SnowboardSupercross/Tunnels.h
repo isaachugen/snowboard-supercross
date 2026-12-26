@@ -13,29 +13,36 @@ namespace RiderSim
 {
 namespace Slope
 {
-	constexpr double TunnelRound = 3.4;  // Radius of the curve from the floor to the wall.
 	constexpr double TunnelCover = 1.3;  // Snow and ice above the roof.
 	constexpr double TunnelCut = 34.0;   // Length of the open cut.
 	constexpr double TunnelIn = 8.0;     // The last part of the cut has ice walls and no snow mesh.
 	constexpr double TunnelRide = 0.85;  // Part of the curve that a board can climb: 58 degrees at the end.
 	constexpr double TunnelTall = 1.9;   // A rider needs this height.
 
+	/** Radius of the curve from the floor to the wall. */
+	inline double TunnelRound(const Tunnel& T) { return std::min(3.4, 0.34 * T.Width); }
+
 	/**
-	 * The tunnels of each course. Mouth and exit: whole metres, because the snow mesh has cells of 1 m.
-	 * Keep them away from ramps, rails and groves, and after the place where riders land.
+	 * The tunnels of each course: any number, one entry for each. To move a tunnel, change its entry. Nothing else has its place.
+	 *   {.Name, .Mouth, .Exit, .Path = {{X, metres to the right of the centre line}, ...}, .Width, .High}
+	 * Mouth and exit are whole metres, because the snow mesh has cells of 1 m. The path starts at the mouth and ends at the exit.
+	 * Width 7 to 14 m, High 5 to 8 m, length 60 to 200 m. Course.h explains the other values, which can stay out:
+	 *   .Flare: how fast the open cut in front of the mouth becomes wider. Use about 0.1 in a narrow lane.
+	 *   .Left, .Reach, .Before: a wall of ice across the track, for a tunnel that all riders must take.
+	 * Tests/TunnelTest.cpp examines each tunnel: free of ramps, rails and groves, enough snow above it, gentle curves, and rides through it.
 	 */
 	inline std::vector<Tunnel> MakeTunnels(const char* Course)
 	{
 		const std::string_view Name = Course;
 		if (Name == "Larch Run") return {
-			{"Root cellar: a tunnel beside the creek", 1890, 2040, {{1890, -27}, {1930, -33}, {1985, -31}, {2040, -25}}, 11.5, 6.8, 8.8, 1.5, 0, 0, 0}};
+			{.Name = "Root cellar", .Mouth = 1890, .Exit = 2040, .Path = {{1890, -27}, {1930, -33}, {1985, -31}, {2040, -25}}, .Width = 11.5, .High = 6.8}};
 		if (Name == "Blue Hollow") return {
-			{"The blue gate: below the ice wall", 2060, 2162, {{2060, -1}, {2100, 4}, {2135, 1}, {2162, -3}}, 13.0, 7.4, 8.2, 1.5, 36, 95, 62}};
+			{.Name = "The blue gate", .Mouth = 2060, .Exit = 2162, .Path = {{2060, -1}, {2100, 4}, {2135, 1}, {2162, -3}}, .Width = 13, .High = 7.4, .Deep = 8.2, .Reach = 36, .Before = 95, .Left = 62}};
 		if (Name == "Hammer Ridge") return {
-			{"Wind pipe: a tunnel through the crest", 2570, 2702, {{2570, -37}, {2610, -42}, {2660, -38}, {2702, -31}}, 11.0, 6.6, 8.6, 1.6, 0, 0, 0}};
+			{.Name = "Wind pipe", .Mouth = 2570, .Exit = 2702, .Path = {{2570, -37}, {2610, -42}, {2660, -38}, {2702, -31}}, .Width = 11, .High = 6.6, .Kick = 1.6}};
 		if (Name == "Lantern Cirque") return {
-			{"The lantern hall: below the ice wall", 1760, 1852, {{1760, 6}, {1800, 11}, {1852, 9}}, 13.5, 7.6, 5.8, 1.3, 74, 92, 74},
-			{"The side vault: short and bent", 2540, 2640, {{2540, 34}, {2575, 38}, {2610, 33}, {2640, 26}}, 11.0, 6.6, 6.4, 1.4, 0, 0, 0}};
+			{.Name = "The lantern hall", .Mouth = 1760, .Exit = 1852, .Path = {{1760, 6}, {1800, 11}, {1852, 9}}, .Width = 13.5, .High = 7.6, .Deep = 5.8, .Kick = 1.3, .Reach = 74, .Before = 92, .Left = 74},
+			{.Name = "The side vault", .Mouth = 2540, .Exit = 2640, .Path = {{2540, 34}, {2575, 38}, {2610, 33}, {2640, 26}}, .Width = 11, .High = 6.6, .Deep = 6.4, .Kick = 1.4}};
 		return {};
 	}
 
@@ -71,32 +78,32 @@ namespace Slope
 
 	inline double TunnelMiddle(const Tunnel& T, double X) { return TunnelTable(T.Middle, X - T.First); }
 	inline double TunnelFloor(const Tunnel& T, double X) { return TunnelTable(T.Floor, X - T.First); }
-	inline double TunnelFlat(const Tunnel& T) { return T.Width / 2 - TunnelRound; } // Half of the flat floor.
+	inline double TunnelFlat(const Tunnel& T) { return T.Width / 2 - TunnelRound(T); } // Half of the flat floor.
 
 	/** Height of the floor and wall above the middle of the floor. Before the mouth the walls open. */
 	inline double TunnelRise(const Tunnel& T, double X, double A)
 	{
 		const double Before = std::max(0.0, T.Mouth - X), Steep = 3.0 - 2.2 * Smooth((Before - 2) / 26);
-		const double Out = std::abs(A) - TunnelFlat(T) - 0.26 * Before, Side = Steep / std::hypot(1.0, Steep) * TunnelRound;
+		const double Out = std::abs(A) - TunnelFlat(T) - T.Flare * Before, Side = Steep / std::hypot(1.0, Steep) * TunnelRound(T);
 		if (Out <= 0) return 0;
-		return TunnelRound - std::sqrt(TunnelRound * TunnelRound - std::min(Out, Side) * std::min(Out, Side)) + std::max(0.0, Out - Side) * Steep;
+		return TunnelRound(T) - std::sqrt(TunnelRound(T) * TunnelRound(T) - std::min(Out, Side) * std::min(Out, Side)) + std::max(0.0, Out - Side) * Steep;
 	}
 
 	/** Half of the width that a board can use. */
-	inline double TunnelWay(const Tunnel& T, double X) { return TunnelFlat(T) + 0.26 * std::max(0.0, T.Mouth - X) + TunnelRide * TunnelRound; }
+	inline double TunnelWay(const Tunnel& T, double X) { return TunnelFlat(T) + T.Flare * std::max(0.0, T.Mouth - X) + TunnelRide * TunnelRound(T); }
 
 	/** Height of the roof above the floor. */
 	inline double TunnelRoof(const Tunnel& T, double A)
 	{
 		const double Part = 2 * A / T.Width;
-		return TunnelRound + (T.High - TunnelRound) * std::sqrt(std::max(0.0, 1 - Part * Part));
+		return TunnelRound(T) + (T.High - TunnelRound(T)) * std::sqrt(std::max(0.0, 1 - Part * Part));
 	}
 
 	/** Half of the free width at a height above the floor. */
 	inline double TunnelSpace(const Tunnel& T, double Up)
 	{
-		if (Up < TunnelRound) return TunnelFlat(T) + std::sqrt(std::max(0.0, TunnelRound * TunnelRound - (TunnelRound - Up) * (TunnelRound - Up)));
-		const double Part = std::min(1.0, (Up - TunnelRound) / (T.High - TunnelRound));
+		if (Up < TunnelRound(T)) return TunnelFlat(T) + std::sqrt(std::max(0.0, TunnelRound(T) * TunnelRound(T) - (TunnelRound(T) - Up) * (TunnelRound(T) - Up)));
+		const double Part = std::min(1.0, (Up - TunnelRound(T)) / (T.High - TunnelRound(T)));
 		return T.Width / 2 * std::sqrt(1 - Part * Part);
 	}
 
@@ -135,7 +142,7 @@ namespace Slope
 				Ground.push_back(LandHeight(C.Land.get(), X, Y));
 				// Depth below the snow: down through the cut, level with the hill, and up to the snow at the exit.
 				const double Down = -1.2 + 5.2 * Smooth((X - T.Mouth + TunnelCut) / TunnelCut), Rest = std::min(45.0, 0.45 * Long);
-				const double In = X < T.Mouth ? Down : 4 + (T.Deep - 4) * Smooth((X - T.Mouth) / Rest);
+				const double In = X < T.Mouth ? Down : 4 + ((T.Deep > 0 ? T.Deep : T.High + 2) - 4) * Smooth((X - T.Mouth) / Rest);
 				Deep.push_back(In * (1 - Smooth((X - T.Exit + std::min(62.0, 0.55 * Long)) / std::min(62.0, 0.55 * Long))));
 			}
 			T.Middle = Soft(Middle, 7);
@@ -167,9 +174,9 @@ namespace Slope
 	inline double TunnelBed(const Tunnel& T, double X, double A, double Land)
 	{
 		const double After = X - T.Exit;
-		if (After < 0 || After > 34 || std::abs(A) > 17) return Land;
+		if (After < 0 || After > 34 || std::abs(A) > T.Width + 5) return Land;
 		const double Over = SoftMax(0, Land - (TunnelFloor(T, T.Exit) - 1.5 - 0.42 * After), 1.0);
-		return Land - Over * (1 - Smooth((After - 6) / 28)) * (1 - Smooth((std::abs(A) - 6) / 11));
+		return Land - Over * (1 - Smooth((After - 6) / 28)) * (1 - Smooth((std::abs(A) - T.Width / 2) / (T.Width / 2 + 5)));
 	}
 
 	/** The snow with the hills and open cuts of all tunnels. Land = the snow without them. */
@@ -181,13 +188,16 @@ namespace Slope
 			const double A = Y - TunnelMiddle(T, std::min(X, T.Exit));
 			if (std::abs(A) > 45) continue;
 			Land = TunnelBed(T, X, A, Land);
-			if (X >= T.Exit + DropLength) return Land;
+			if (X >= T.Exit + DropLength) continue;
 			const double Hill = TunnelHill(T, X, A, Land);
-			if (X > T.Exit) return Land + (Hill - Land) * (1 - (X - T.Exit) / DropLength);
-			if (X >= T.Mouth) return Hill;
+			if (X >= T.Mouth)
+			{
+				Land = X > T.Exit ? Land + (Hill - Land) * (1 - (X - T.Exit) / DropLength) : Hill;
+				continue;
+			}
 			// The cut ends softly at its start, and it does not go far into a high bank.
 			const double Far = std::max(0.0, std::abs(A) - 15), Start = std::max(0.0, T.Mouth - 28 - X) / 11;
-			return -SoftMax(-Hill, -TunnelFloor(T, X) - TunnelRise(T, X, A) - 0.1 * Far * Far - 25 * Start * Start * Start, 0.8);
+			Land = -SoftMax(-Hill, -TunnelFloor(T, X) - TunnelRise(T, X, A) - 0.1 * Far * Far - 25 * Start * Start * Start, 0.8);
 		}
 		return Land;
 	}
@@ -294,7 +304,7 @@ namespace Slope
 		{
 			// In the open cut the walls push softly, because the rider can come from the side.
 			Pos.Y -= Side * Over * (Before > 0 ? 1 - std::exp(-(4 + 30 * Smooth(1 - Before / TunnelIn)) * Dt) : 1);
-			const double Lean = TunnelMiddle(T, Pos.X + 0.5) - TunnelMiddle(T, Pos.X - 0.5) - Side * (Before > 0 ? 0.26 : 0);
+			const double Lean = TunnelMiddle(T, Pos.X + 0.5) - TunnelMiddle(T, Pos.X - 0.5) - Side * (Before > 0 ? T.Flare : 0);
 			const Vec Wall = Vec{-Lean * Side, Side, 0}.Unit(); // Points out of the tunnel.
 			Out.Into = std::max(0.0, Vel.Dot(Wall));
 			Vel = Vel - Wall * (Out.Into * 1.08);
@@ -316,8 +326,8 @@ namespace Slope
 	{
 		const Tunnel& T = ActiveTunnel(Index);
 		if (Pos.X >= T.Exit || Pos.X < T.Mouth - TunnelIn) return Heading;
-		const double A = Pos.Y - TunnelMiddle(T, Pos.X), Side = A < 0 ? -1 : 1, Flat = TunnelWay(T, Pos.X) - TunnelRide * TunnelRound;
-		const double Part = std::clamp((std::abs(A) - Flat) / (TunnelRide * TunnelRound), 0.0, 1.0);
+		const double A = Pos.Y - TunnelMiddle(T, Pos.X), Side = A < 0 ? -1 : 1, Flat = TunnelWay(T, Pos.X) - TunnelRide * TunnelRound(T);
+		const double Part = std::clamp((std::abs(A) - Flat) / (TunnelRide * TunnelRound(T)), 0.0, 1.0);
 		if (Part <= 0) return Heading;
 		const double Along = std::atan2(TunnelMiddle(T, Pos.X + 0.5) - TunnelMiddle(T, Pos.X - 0.5), 1.0) / Rad;
 		const double Over = Side * (Heading - Along) - (4 + 50 * (1 - Part) * (1 - Part));
@@ -331,9 +341,9 @@ namespace Slope
 	{
 		const double Before = std::max(TunnelIn, T.Mouth - X), Cut = TunnelCut - 6;
 		// In the open cut the riders stay off its steep sides. Before it, the wall turns them more and more.
-		const double Near = TunnelFlat(T) + 0.26 * Before + 2;
+		const double Near = TunnelFlat(T) + T.Flare * Before + 2;
 		if (Before <= Cut) return Near;
-		const double Rest = (Side < 0 ? T.Left : T.Reach) - TunnelFlat(T) - 0.26 * T.Before - 2;
+		const double Rest = (Side < 0 ? T.Left : T.Reach) - TunnelFlat(T) - T.Flare * T.Before - 2;
 		return Near + Rest * std::pow((Before - Cut) / (T.Before - Cut), 1.4);
 	}
 
@@ -366,13 +376,16 @@ namespace Slope
 		return Out;
 	}
 
+	/** Half of the width that must stay free of props around a tunnel. */
+	inline double TunnelRoom(const Tunnel& T, double X) { return T.Width / 2 + 4.5 + (X < T.Mouth ? T.Flare * std::min(T.Mouth - X, TunnelCut) : X > T.Exit ? 4.0 : 2.5); }
+
 	/** True near a tunnel: on the way to the mouth, on its hill, in front of its ice wall, and where riders land. More = extra distance. */
 	inline bool NearTunnel(double X, double Off, double More)
 	{
 		for (const Tunnel& T : Active().Tunnels)
 		{
 			const double A = std::abs(Center(X) + Off - TunnelMiddle(T, X));
-			if (X > T.Mouth - 90 - More && X < T.Exit + 95 + More && A < 19 + More) return true;
+			if (X > T.Mouth - 90 - More && X < T.Exit + 95 + More && A < TunnelRoom(T, X) + More) return true;
 			if (T.Reach > 0 && X > T.Mouth - T.Before - 12 - More && X < T.Mouth + 14 + More && Center(X) + Off - TunnelMiddle(T, X) < T.Reach + 9 + More && Center(X) + Off - TunnelMiddle(T, X) > -T.Left - 9 - More) return true;
 		}
 		return false;
