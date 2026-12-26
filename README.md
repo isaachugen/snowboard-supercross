@@ -28,6 +28,7 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 | Boost on the snow | Left Shift | R2 | Square |
 | Restart the run | R | Triangle | Triangle |
 | Change gamepad layout | Tab | Options / Start | Options / Start |
+| Camera movement on or off | C | In the debug menu | In the debug menu |
 | Debug menu | M | Create / Select | Create / Select |
 
 ## Courses
