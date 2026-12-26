@@ -217,7 +217,8 @@ private:
 					}
 				}
 				// Part of the uphill side can be in the snow. The base must reach the lowest corner.
-				const double Dug = std::min(2.2, 0.35 * (High - Low));
+				// A mast has only one foot, so it goes down to that corner.
+				const double Dug = Wide < 6 && Deep < 6 ? High - Low : std::min(2.2, 0.35 * (High - Low));
 				if (High - Dug - Low > Base) continue;
 				const double Cost = (High - Low) * 3 + (Off - Line - R) * 0.35 + std::abs(TryX - X) * 0.12 + (HasScenery(MX, MY, R) ? 30 : 0);
 				if (Cost < Best)
@@ -284,9 +285,16 @@ private:
 		Add("start_house", StartX, HouseY, Slope::Height(StartX, HouseY));
 
 		const double Middle = Slope::Center(Finish);
-		const double Left = Slope::Height(Finish, Middle - 33.2), Right = Slope::Height(Finish, Middle + 33.2);
-		// The feet go 2.5 m into the snow. No foot must float.
-		const double Z = std::min(std::max((Left + Right) / 2, Slope::Height(Finish, Middle)), std::min(Left, Right) + 2.3);
+		// Each foot is a wide block with a snow heap. Its lowest corner decides, so that no foot floats. The other foot goes deeper.
+		double Low = 1e9;
+		for (const double Foot : {-33.2, 33.2})
+		{
+			for (const double A : {-1.6, 0.0, 1.6})
+			{
+				for (const double B : {-1.6, 0.0, 1.6}) Low = std::min(Low, Slope::Height(Finish + A, Middle + Foot + B));
+			}
+		}
+		const double Z = Low + 0.1;
 		Add("finish_arch", Finish, Middle, Z);
 	}
 
@@ -296,16 +304,22 @@ private:
 		{
 			const int Key = Side > 0 ? 1 : 0;
 			// Stands before the line, so that they look at the last jump and the finish.
-			for (int K = 0; K < 3; ++K) Site("grandstand", Finish - 38 + 14.5 * K, Side, 0, 1, 6);
-			Site("light_tower", Finish - 52, Side, 0, 1.25, 12);
+			for (int K = 0; K < 5; ++K) Site("grandstand", Finish - 67 + 14.5 * K, Side, 0, 1, 6);
+			Site("light_tower", Finish - 80, Side, 0, 1.25, 12);
 			Site("light_tower", Finish + 8, Side, 0, 1.25, 12);
 			// Clothing of the finish: prints and flags on the way to the line, and around the end area.
-			Fence(Finish - 58, 9, Side, 0.75, 700 + Key);
+			Fence(Finish - 90, 11, Side, 0.75, 700 + Key);
 			for (int K = 0; K < 8; ++K)
 			{
 				static const char* const Flags[] = {"flag_a", "flag_b", "flag_c"};
 				const double X = Finish - 63 + 14.8 * K;
 				OnSnow(Flags[(K + Key) % 3], X, Slope::Center(X) + Side * (Line - 0.6), FaceCourse(X, Side), 1.15);
+			}
+			// Two lines of soft flags show the way to the arch.
+			for (int K = 0; K < 9; ++K)
+			{
+				const double X = Finish - 4 - 11 * K;
+				OnSnow(K % 2 ? "flag_a" : Side > 0 ? "flag_c" : "flag_b", X, Slope::Center(X) + Side * (39 + 2.6 * K), Heading(X) - Side * 25, 1.2);
 			}
 			for (int K = 0; K < 4; ++K) Beside("crash_pad", Finish + 78 + 7 * K, Side, Line, 6.0, 1.3);
 		}
@@ -314,7 +328,6 @@ private:
 		Site("chalet_a", Finish + 78, 1, -30);
 		Site("chalet_b", Finish + 72, -1, 30);
 		Site("chalet_a", Finish + 108, -1, 20, 0.9);
-		Site("inflatable_arch", Finish + 34, -1, 90, 1, 20);
 		Site("helicopter", Finish + 105, 1, -25, 1, 45);
 		Site("groomer", Finish + 135, 1, -60);
 		Site("trail_sign", Finish + 44, 1, -20, 1, 10);
@@ -330,7 +343,7 @@ private:
 			for (int K = 0; K < 3; ++K)
 			{
 				const double X = 24 + 16 * K, Y = Slope::Center(X) + Side * 31.0;
-				OnSnow(K % 2 ? "flag_b" : "flag_a", X, Y, FaceCourse(X, Side));
+				OnSnow(K % 2 ? "flag_b" : "flag_a", X, Y, Heading(X) - Side * 25);
 			}
 		}
 		Site("trail_sign", 26, -LiftWay, -20, 1, 10);

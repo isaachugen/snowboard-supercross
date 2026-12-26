@@ -587,10 +587,10 @@ def look(kind, path):
     elif kind == "levels":
         # Each tree at three detail levels, at the distance where the level starts.
         scene(0.7, 22, 4.2, WARM)
-        for k, name in enumerate(("tree_a", "tree_b", "tree_c", "tree_d")):
-            for part, far in (("", 14), ("_lod1", 30), ("_lod2", 70)):
-                place(name + part, at(far, (k - 1.5) * far * 0.36 + far * 0.06, 0, 30))
-        view = (0, 0, 2.6), (30, 0, 5.4), 26
+        for k, name in enumerate(("tree_a", "tree_b", "tree_c")):
+            for part, far, shift in (("", 16, -8.5), ("_lod1", 32, 0), ("_lod2", 75, 24)):
+                place(name + part, at(far, shift + (k - 1) * 5.2 * (far / 16) ** 0.35, 0, 30 + 50 * k))
+        view = (0, 0, 2.6), (30, 0, 7.0), 24
     else:
         scene(0.6, 20, 4.4, WARM, 20 if kind == "ice-front" else 165)
         ice_wall(11, 1.5, 12, 5.2)
@@ -618,7 +618,7 @@ def main():
         pose_sheet(os.path.join(out, "poses-grabs.png"), ["Mute", "Indy", "Melon", "Stalefish", "Nose Grab", "Tail Grab", "Method", "rail",
                    "boardslide right", "boardslide left", "nose press", "tail press"], 6, 2.2)
     if "signature" in what:
-        pose_sheet(os.path.join(out, "poses-signature.png"), ["CORNICE BREAKER", "WHITEOUT", "POLAR TWIST"], 3, 3.8)
+        pose_sheet(os.path.join(out, "poses-signature.png"), ["CORNICE BREAKER", "WHITEOUT", "POLAR TWIST"], 3, 4.4)
 
 
 if __name__ == "__main__":

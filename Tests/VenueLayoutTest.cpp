@@ -85,11 +85,11 @@ int main(int Count, char** Values)
 			{
 				const double Gap = I.Z - Slope::Height(I.X, I.Y + Foot);
 				Check(!Slope::OnRoute(I.X, Foot, 8.0), "a foot of the arch is off the riding lines");
-				Check(Gap < 2.4 && Gap > -4, "a foot of the arch is in the snow: gap " + std::to_string(Gap));
+				Check(Gap < 0.5 && Gap > -4, "a foot of the arch is in the snow: gap " + std::to_string(Gap));
 			}
 			for (double Off = -30; Off <= 30; Off += 5) Check(I.Z + 11 - Slope::Height(I.X, I.Y + Off) > 8, "free height below the arch");
 		}
-		if (Course > 0) Check(Kinds["grandstand"] == 6 && Kinds["scoreboard"] == 1 && Kinds["chalet_a"] > 1 && Kinds["chalet_b"] > 0, "a complete finish area");
+		if (Course > 0) Check(Kinds["grandstand"] >= 8 && Kinds["scoreboard"] == 1 && Kinds["chalet_a"] > 1 && Kinds["chalet_b"] > 0, "a complete finish area");
 		Check(Kinds["start_house"] == 1 && Kinds["finish_arch"] == 1, "one start house and one finish arch");
 		std::printf("%-16s %5zu objects:", Slope::Active().Name, Items.size());
 		for (const auto& [Name, Number] : Kinds) std::printf(" %s %d,", Name.c_str(), Number);

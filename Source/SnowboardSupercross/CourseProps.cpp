@@ -3,6 +3,7 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CourseMesh.h"
+#include "CourseVenue.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -91,9 +92,16 @@ UInstancedStaticMeshComponent* ACourseProps::NewModel(const TCHAR* Name, bool bM
 
 void ACourseProps::Build()
 {
-	BuildPoles();
-	BuildGates();
-	BuildRails();
+	// The venue has better versions. These simple ones stay for a project without the imported models.
+	if (!ACourseVenue::HasModel(TEXT("finish_arch")))
+	{
+		BuildPoles();
+		BuildGates();
+	}
+	if (!ACourseVenue::HasModel(TEXT("rail_metal")))
+	{
+		BuildRails();
+	}
 	BuildScenery();
 	BuildMountains();
 }
