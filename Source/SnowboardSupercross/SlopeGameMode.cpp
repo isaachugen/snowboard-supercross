@@ -2,6 +2,7 @@
 
 #include "CourseProps.h"
 #include "CourseSky.h"
+#include "CourseVenue.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformTime.h"
@@ -90,6 +91,10 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	{
 		Props->Destroy();
 	}
+	if (Venue)
+	{
+		Venue->Destroy();
+	}
 	Snow = GetWorld()->SpawnActor<ASnowField>();
 	if (Snow)
 	{
@@ -99,6 +104,11 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	if (Props)
 	{
 		Props->Build();
+	}
+	Venue = GetWorld()->SpawnActor<ACourseVenue>();
+	if (Venue)
+	{
+		Venue->Build();
 	}
 	if (Sky)
 	{
