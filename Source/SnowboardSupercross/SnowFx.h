@@ -40,7 +40,7 @@ constexpr int DriftCount = 60;
 constexpr int ShadowCells = 6;  // The shadow is a small grid, so that it follows the shape of the snow.
 constexpr int RingQuads = 40;
 /** Hard limits. When a layer is full, new particles are dropped. */
-constexpr std::array<int, LayerCount> Capacity = {2800, RibbonQuads + 150, 90, ShadowCells * ShadowCells, FlakeCount + DriftCount, 36, RingQuads};
+constexpr std::array<int, LayerCount> Capacity = {6000, RibbonQuads + 150, 90, ShadowCells * ShadowCells, FlakeCount + DriftCount, 36, RingQuads};
 
 struct Color { float R = 1, G = 1, B = 1; };
 struct Vertex { float X = 0, Y = 0, Z = 0, R = 0, G = 0, B = 0, A = 0; };
@@ -194,7 +194,7 @@ private:
 		Rest += PerSecond * Density * Dt;
 		const int N = static_cast<int>(Rest);
 		Rest -= N;
-		return std::min(N, 120);
+		return std::min(N, 260);
 	}
 
 	void Remember(const RiderSim::Rider& R)
@@ -296,19 +296,20 @@ private:
 			// The edge does not cut evenly, so the sheet of snow has thick and thin parts, like fingers.
 			Way += Move.Size();
 			const double Finger = 0.55 + 0.9 * RiderSim::Slope::Patches(Way / 1.3 + 40, 7.5);
+			// Many thin clouds make one dense veil without visible balls. Fine grains fly in it.
 			// One sheet: what goes far to the side also goes high. The rear foot throws more than the front foot.
-			for (int I = Owed(PuffRest, 1150 * Power * Finger, Dt); I > 0; --I)
+			for (int I = Owed(PuffRest, 3000 * Power * Finger, Dt); I > 0; --I)
 			{
 				const double Far = Rand(), Rise = 0.55 + 0.45 * Rand();
-				Puff(OnPath(0.6 - 1.4 * std::sqrt(Rand())) + Side * (0.14 * Out), R.Vel * Rand(0.58, 0.82)
-					+ (Side * (Out * (1.2 + 5.6 * Far)) + N * ((0.8 + 5.6 * Far) * Rise)) * ((0.35 + 0.65 * Power) * (0.7 + 0.3 * Finger)),
-					Rand(0.055, 0.12), Rand(2.0, 3.2), Rand(0.45, 0.85), Rand(0.40, 0.85));
+				Puff(OnPath(0.6 - 1.4 * std::sqrt(Rand())) + Side * (0.14 * Out), R.Vel * Rand(0.68, 0.90)
+					+ (Side * (Out * (1.0 + 4.4 * Far)) + N * ((0.8 + 5.2 * Far) * Rise)) * ((0.35 + 0.65 * Power) * (0.7 + 0.3 * Finger)),
+					Rand(0.07, 0.13), Rand(1.8, 2.8), Rand(0.24, 0.44), Rand(0.35, 0.75));
 			}
-			for (int I = Owed(GrainRest, 1300 * Power * Finger, Dt); I > 0; --I)
+			for (int I = Owed(GrainRest, 3600 * Power * Finger, Dt); I > 0; --I)
 			{
 				const double Far = Rand();
-				Grain(OnPath(Rand(-0.8, 0.7)) + Side * (0.14 * Out), R.Vel * Rand(0.62, 0.95)
-					+ (Side * (Out * (1.6 + 7.6 * Far)) + N * ((1.0 + 7.4 * Far) * Rand(0.5, 1.1))) * (0.4 + 0.6 * Power), Rand(0.010, 0.034), Rand(0.30, 0.8));
+				Grain(OnPath(Rand(-0.8, 0.7)) + Side * (0.14 * Out), R.Vel * Rand(0.70, 0.96)
+					+ (Side * (Out * (1.2 + 6.0 * Far)) + N * ((1.0 + 6.8 * Far) * Rand(0.5, 1.1))) * (0.4 + 0.6 * Power), Rand(0.007, 0.020), Rand(0.30, 0.75));
 			}
 			// Fast and straight, only a little snow leaves both sides of the board. It goes about 30 cm high.
 			const double Cut = std::clamp((Speed - 13.0) / 27.0, 0.0, 1.2) * (R.bTucked ? 0.8 : 1.0);
