@@ -3,10 +3,10 @@
     python scene.py --out FOLDER [--source DIR] [--assets DIR ...] [--course 1] [--view start,jump,bend,finish]
 """
 import argparse
+import ast
 import json
 import math
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -190,7 +190,7 @@ class World:
         self.haze_image = new_image("haze", self.haze)
         self.mirror_image = new_image("mirror", self.seen * self.sky["SkyPower"] * self.sky["SkyTint"])
 
-    def surface(self, s, color, rough=0.7, specular=0.5, normal=None, opacity=None):
+    def surface(self, s, color, rough=0.7, specular=0.5, normal=None, opacity=None, inside=None, thick=1.0):
         """Finishes a material: sun, sky light, haze and fog on top of a base colour."""
         k = self.sky
         place = s.node("NewGeometry")
@@ -233,7 +233,7 @@ class World:
         s.put(k["OcclusionRadius"], corner.inputs["Distance"])
         s.put(normal, corner.inputs["Normal"])
         open_part = s.lerp(1.0, corner.outputs["AO"], min(1.0, k["Occlusion"]))
-        ambient = s.vec("MULTIPLY", color, s.panorama(self.ambient_image, normal))
+        ambient = s.vec("MULTIPLY", color if inside is None else s.vec("ADD", color, inside), s.panorama(self.ambient_image, normal))
         # The mirror part of the sky light. Rough surfaces see the average sky.
         view = s.vec("SCALE", toward, -1.0)
         edge = s.math("SUBTRACT", 1.0, s.math("MAXIMUM", s.vec("DOT_PRODUCT", normal, view), 0.0))
@@ -261,6 +261,19 @@ class World:
             s.put(s.node("BsdfTransparent").outputs[0], seen.inputs[1])
             s.put(glow.outputs[0], seen.inputs[2])
             return seen.outputs[0]
+        if inside is not None:
+            # The Subsurface model of Unreal: light through the snow, the same on all sides, and stronger toward the sun.
+            sun = (self.sun[0], -self.sun[1], self.sun[2])
+            half = s.vec("NORMALIZE", s.vec("ADD", s.vec("SCALE", toward, -1.0), sun))
+            back = s.math("MULTIPLY", limited(s, s.vec("DOT_PRODUCT", normal, half), thick, 1 - thick), 0.5)
+            ahead = s.math("MULTIPLY", s.math("POWER", s.math("MAXIMUM", s.vec("DOT_PRODUCT", toward, sun), 0.0), 12.0), 3.0 + (0.1 - 3.0) * thick)
+            deep = s.node("BsdfDiffuse")
+            s.put(s.vec("SCALE", s.vec("MULTIPLY", inside, through), s.lerp(back, math.pi, ahead)), deep.inputs["Color"])
+            s.put(sun, deep.inputs["Normal"])
+            more = s.node("AddShader")
+            s.put(both.outputs[0], more.inputs[0])
+            s.put(deep.outputs[0], more.inputs[1])
+            return more.outputs[0]
         return both.outputs[0]
 
     def material(self, name, build):
@@ -352,8 +365,49 @@ def turned(s, slope):
     return s.vec("NORMALIZE", s.vec("ADD", s.node("NewGeometry").outputs["Normal"], s.join(slope[0], s.math("MULTIPLY", slope[1], -1.0), slope[2])))
 
 
-def snow_textured(textures):
-    """snow_with_textures() of Scripts/make_materials.py, with the same constants. Without the sparkle: it needs many frames."""
+def unreal_numbers(name, script="make_materials"):
+    """The value of a line `NAME = ...` or `A, NAME = ...` in a script for Unreal."""
+    with open(os.path.join(ROOT, "Scripts", script + ".py"), encoding="utf-8") as file:
+        for line in file:
+            names = [part.strip() for part in line.split("=")[0].split(",")]
+            if "=" in line and name in names and not line.startswith(" "):
+                value = ast.literal_eval(line.split("=", 1)[1].split("#")[0].strip())
+                return value[names.index(name)] if len(names) > 1 else value
+    raise SystemExit(f"{name} is not in {script}.py")
+
+
+def snow_flakes(s, sun):
+    """snow_flakes() of Scripts/make_materials.py. Metres. Unreal axes for the tilt."""
+    close, most = unreal_numbers("FLAKE_CLOSE"), unreal_numbers("FLAKE_TILT")
+    times = lambda *v: s.math("MULTIPLY", *v)
+    place = s.node("NewGeometry")
+    mirror = s.vec("NORMALIZE", s.vec("ADD", place.outputs["Incoming"], (sun[0], -sun[1], sun[2])))
+    mx, my, mz = s.split(mirror)
+    up = s.math("MAXIMUM", mz, 0.05)
+    tilt = s.math("DIVIDE", mx, up), s.math("DIVIDE", times(my, -1.0), up)
+    x, y, _ = s.split(place.outputs["Position"])
+    at = x, times(y, -1.0)
+    away, amount = s.node("CameraData").outputs["View Z Depth"], 0.0
+    length = lambda a, b: s.math("SQRT", s.math("ADD", times(a, a), times(b, b)))
+    for cell, near, far in unreal_numbers("FLAKE_LAYERS"):
+        spot = [times(s.math("FRACT", times(v, 100 / (256 * cell))), 256.0) for v in at]
+        whole = [s.math("FLOOR", v) for v in spot]
+        miss = []
+        for k, (a, b, c) in enumerate(((0.1271, 0.3117, 437.585), (0.2695, 0.1833, 621.231))):
+            wave = s.math("SINE", times(s.math("ADD", times(whole[0], a), times(whole[1], b)), 2 * math.pi))
+            own = times(s.math("SUBTRACT", s.math("FRACT", times(wave, c)), 0.5), most)
+            miss.append(s.math("SUBTRACT", own, tilt[k]))
+        part = limited(s, length(*miss), -2.0 / close, 2.0)
+        part = times(part, limited(s, length(*(s.math("SUBTRACT", s.math("FRACT", v), 0.5) for v in spot)), -4.0, 1.9))
+        part = times(part, limited(s, away, -100 / (far[1] - far[0]), far[1] / (far[1] - far[0])))
+        if near:
+            part = times(part, limited(s, away, 100 / (near[1] - near[0]), -near[0] / (near[1] - near[0])))
+        amount = s.math("ADD", amount, part)
+    return mirror, amount
+
+
+def snow_textured(textures, sun):
+    """snow_with_textures() of Scripts/make_materials.py, with the same constants."""
     def build(s):
         at = s.node("NewGeometry").outputs["Position"]
         x, y, _ = s.split(at)
@@ -365,7 +419,7 @@ def snow_textured(textures):
         far = s.split(far_mean(s, s.picture(pack, flat(17.3)), (0.5, 0.5, 0.0), 17.3))[0]
         grain = limited(s, times(near[0], far), 4.0, -0.5)
         vertex = s.node("VertexColor", layer_name="Color")
-        white = s.vec("MULTIPLY", vertex.outputs[0], s.mix((0.80, 0.87, 0.97), (1.08, 1.08, 1.08), grain))
+        white = s.vec("MULTIPLY", vertex.outputs[0], s.mix((0.73, 0.80, 0.91), (0.98, 0.98, 0.98), grain))
 
         walls = Walls(s, bent=True, single=True)
         cliff = load(textures["cliff"], True)
@@ -382,7 +436,12 @@ def snow_textured(textures):
         stone = [s.math("ADD", *pair) for pair in zip(walls.slope(relief, 8.0), walls.slope(relief, 140.0))]
         slope = [s.lerp(slope[k], stone[k], rock) for k in range(3)]
         rough = s.lerp(s.lerp(0.50, 0.85, near[1]), 0.88, rock)
-        return dict(color=s.mix(white, dark, rock), rough=rough, specular=0.35, normal=turned(s, slope))
+        mirror, flake = snow_flakes(s, sun)
+        snowy = s.math("SUBTRACT", 1.0, rock)
+        flake = times(flake, snowy)
+        inside = s.vec("SCALE", s.vec("MULTIPLY", vertex.outputs[0], unreal_numbers("SNOW_INSIDE")), snowy)
+        return dict(color=s.mix(white, dark, rock), rough=s.lerp(rough, unreal_numbers("FLAKE_ROUGH"), flake), specular=s.lerp(0.35, 1.0, flake),
+                    normal=s.mix(turned(s, slope), mirror, flake), inside=inside, thick=unreal_numbers("SNOW_THICK"))
     return build
 
 
@@ -454,7 +513,7 @@ class Stage:
             style = "textured" if "snow_pack" in self.textures else "plain"
         if style == "textured" and "snow_pack" not in self.textures:
             raise SystemExit("--snow textured needs textures/snow_pack.jpg in an asset folder")
-        return {"plain": snow_plain, "textured": snow_textured}[style](self.textures)
+        return snow_plain(self.textures) if style == "plain" else snow_textured(self.textures, self.world.sun)
 
     def material(self, kind, color=None):
         key = (kind, tuple(color or ()))
@@ -486,8 +545,7 @@ class Stage:
     def spray(self, folder):
         """Particles of SnowFx.h with M_FxSnow of Scripts/make_effect_materials.py."""
         points = np.fromfile(os.path.join(folder, "spray.bin"), np.float32).reshape(-1, 7)
-        with open(os.path.join(ROOT, "Scripts/make_effect_materials.py"), encoding="utf-8") as file:
-            gain = float(re.search(r"FX_SNOW_GAIN = ([\d.]+)", file.read())[1])
+        gain = unreal_numbers("FX_SNOW_GAIN", "make_effect_materials")
         mesh = bpy.data.meshes.new("spray")
         mesh.from_pydata((points[:, :3] * [1, -1, 1]).tolist(), [], np.arange(len(points)).reshape(-1, 4).tolist())
         mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", points[:, 3:].copy().ravel())
@@ -725,8 +783,13 @@ def render(view, folder, o, models, textures):
         # Particles have no shadow and do not make corners darker. So they get a picture of their own, behind solid objects.
         for thing in scene.objects:
             thing.is_holdout = True
+        for simple in ("snow", "ice"):  # Only their outline counts now, so they need no costly material.
+            if simple in bpy.data.materials:
+                tree = bpy.data.materials[simple].node_tree
+                pin = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL").inputs["Surface"]
+                tree.links.new(tree.nodes.new("ShaderNodeBsdfDiffuse").outputs[0], pin)
         stage.spray(folder)
-        c.transparent_max_bounces, c.use_denoising, c.samples = 256, False, 48  # Few samples would show the soft particles as dots.
+        c.transparent_max_bounces, c.use_denoising, c.samples = 256, False, 32  # Few samples would show the soft particles as dots.
         spray = shot()
 
     # The sky behind the scene, and the sun.

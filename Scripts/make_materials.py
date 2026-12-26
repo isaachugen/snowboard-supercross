@@ -271,11 +271,75 @@ COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -3.65
 COVER_FAR = 1.9
 
 
+# Snow lets light through. Unreal uses SNOW_THICK (opacity) for the glow toward the sun. Tools/preview reads these values.
+SNOW_INSIDE, SNOW_THICK = (0.11, 0.18, 0.28), 0.68
+# A flake is a mirror when its tilt is this close to the tilt between the eye and the sun. Larger = more sparkle.
+FLAKE_CLOSE, FLAKE_TILT, FLAKE_ROUGH = 0.15, 3.2, 0.26
+# Size of the flakes in cm, and where they fade in and out (from, to), in cm from the camera.
+FLAKE_LAYERS = ((2.0, None, (700.0, 1500.0)), (6.0, (700.0, 1500.0), (3000.0, 7000.0)))
+
+
+def snow_flakes(material, world, x, y):
+    """Each small cell of the snow has one flake with a tilt of its own. Only a few have the correct tilt, and other ones when
+    the camera moves. Returns the direction of the mirror and the amount (0 to 1). No picture, only numbers from a sine."""
+    m = material
+
+    def one(kind, source, dx, dy, **values):
+        made = node(m, kind, x + dx, y + dy, **values)
+        link(source, made, "")
+        return made
+
+    def size(source, dx, dy):
+        dot = node(m, unreal.MaterialExpressionDotProduct, x + dx, y + dy)
+        link(source, dot, "A")
+        link(source, dot, "B")
+        return one(unreal.MaterialExpressionSquareRoot, dot, dx + 120, dy)
+
+    to_sun, _ = sun(m, x, y - 300)
+    mirror = one(unreal.MaterialExpressionNormalize, add(m, to_sun, node(m, unreal.MaterialExpressionCameraVectorWS, x, y), x + 200, y - 200), 350, -200)
+    up = node(m, unreal.MaterialExpressionMax, x + 650, y - 100, const_b=0.05)
+    link(pick(m, mirror, "z", x + 500, y - 100), up, "A")
+    tilt = node(m, unreal.MaterialExpressionDivide, x + 800, y - 200)
+    link(pick(m, mirror, "xy", x + 500, y - 200), tilt, "A")
+    link(up, tilt, "B")
+    away = node(m, unreal.MaterialExpressionPixelDepth, x, y + 200)
+    flat, total = pick(m, world, "xy", x, y + 400), None
+    for row, (cell, near, far) in enumerate(FLAKE_LAYERS):
+        dy = 500 + 700 * row
+        # The pattern repeats after 256 cells, so that the numbers stay small and exact.
+        place = scaled(m, one(unreal.MaterialExpressionFrac, scaled(m, flat, 1.0 / (256 * cell), x + 150, y + dy), 300, dy), 256.0, x + 450, y + dy)
+        whole = one(unreal.MaterialExpressionFloor, place, 600, dy)
+        parts = []
+        for k, (a, b, c) in enumerate(((0.1271, 0.3117, 437.585), (0.2695, 0.1833, 621.231))):
+            dot = node(m, unreal.MaterialExpressionDotProduct, x + 750, y + dy + 150 * k)
+            link(whole, dot, "A")
+            link(node(m, unreal.MaterialExpressionConstant2Vector, x + 600, y + dy + 150 * k + 80, r=a, g=b), dot, "B")
+            wave = one(unreal.MaterialExpressionSine, dot, 900, dy + 150 * k, period=1.0)
+            parts.append(one(unreal.MaterialExpressionFrac, scaled(m, wave, c, x + 1050, y + dy + 150 * k), 1200, dy + 150 * k))
+        own = scaled(m, append(m, *parts, x + 1350, y + dy), FLAKE_TILT, x + 1500, y + dy)
+        middle = node(m, unreal.MaterialExpressionConstant2Vector, x + 1500, y + dy + 100, r=FLAKE_TILT / 2, g=FLAKE_TILT / 2)
+        miss = node(m, unreal.MaterialExpressionSubtract, x + 1650, y + dy)
+        link(own, miss, "A")
+        link(add(m, tilt, middle, x + 1600, y + dy + 150), miss, "B")
+        right = limited(m, size(miss, 1800, dy), -2.0 / FLAKE_CLOSE, 2.0, x + 2050, y + dy)
+        # A small round spot in the middle of the cell.
+        off = node(m, unreal.MaterialExpressionSubtract, x + 750, y + dy + 350)
+        link(one(unreal.MaterialExpressionFrac, place, 600, dy + 350), off, "A")
+        link(node(m, unreal.MaterialExpressionConstant2Vector, x + 600, y + dy + 450, r=0.5, g=0.5), off, "B")
+        spot = multiply(m, right, limited(m, size(off, 900, dy + 350), -4.0, 1.9, x + 1200, y + dy + 350), x + 2300, y + dy)
+        spot = multiply(m, spot, limited(m, away, -1.0 / (far[1] - far[0]), far[1] / (far[1] - far[0]), x + 1200, y + dy + 500), x + 2450, y + dy)
+        if near:
+            spot = multiply(m, spot, limited(m, away, 1.0 / (near[1] - near[0]), -near[0] / (near[1] - near[0]), x + 1200, y + dy + 600), x + 2600, y + dy)
+        total = add(m, total, spot, x + 2750, y + dy) if total else spot
+    return mirror, total
+
+
 def snow_with_textures(material):
     """White snow with grain, wind ripples and sparkle. The vertex colour gives the course tint and the pressed tracks.
     The vertex ALPHA is the amount of rock: 0 = snow, 1 = rock (CourseMesh.h writes it).
     This material covers most of the screen, so it reads only 7 pictures: 3 for snow and 4 for rock."""
     need("snow_pack", "snow_ripple", "cliff", "cliff_normal")
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
     material.set_editor_property("tangent_space_normal", False)  # The snow meshes have no tangents.
     # The snow meshes have no UVs, so the position in the world is the UV.
     world = node(material, unreal.MaterialExpressionWorldPosition, -2600, 0)
@@ -288,7 +352,7 @@ def snow_with_textures(material):
 
     # Colour: the light parts are pure white x tint, the dark parts are a little blue. Middle grey of the picture is 0.5.
     grain_part = limited(material, multiply(material, near, far, -1600, 100, "R", "R"), 4.0, -0.5, -1450, 100)
-    white = mix(material, tint(material, 0.80, 0.87, 0.97, -1300, 250), tint(material, 1.08, 1.08, 1.08, -1300, 400), grain_part, -1000, 200)
+    white = mix(material, tint(material, 0.73, 0.80, 0.91, -1300, 250), tint(material, 0.98, 0.98, 0.98, -1300, 400), grain_part, -1000, 200)
     course = node(material, unreal.MaterialExpressionVertexColor, -1300, -200)
     snow = multiply(material, course, white, -800, 0)
 
@@ -316,24 +380,27 @@ def snow_with_textures(material):
     level = append(material, pick(material, ripple, "xy", -1250, 550), node(material, unreal.MaterialExpressionConstant, -1250, 680, r=0.0), -1100, 550)
     # The large picture gives the relief that shows from 700 m, the small one the relief beside the course.
     relief = add(material, walls.slope(Textures["cliff_normal"], 800.0, 2500), walls.slope(Textures["cliff_normal"], 14000.0, 3500), -1100, 900)
-    bent_normal(material, mix(material, level, relief, rocky, -900, 600), -700, 600)
-
-    rough = between(material, 0.50, 0.85, near, -700, 800, "G")
-    out(mix(material, rough, node(material, unreal.MaterialExpressionConstant, -700, 950, r=0.88), rocky, -300, 800), Prop.MP_ROUGHNESS)
-    constant(material, 0.35, Prop.MP_SPECULAR, 1000)
-
-    # Sparkle: single grains that light up and go out when the camera moves. Far away the picture gets soft, so they go.
-    # The two pictures of the snow give each grain its own angle. No extra read.
-    camera = node(material, unreal.MaterialExpressionDotProduct, -2400, 2100)
-    link(node(material, unreal.MaterialExpressionCameraVectorWS, -2600, 2100), camera, "A")
-    link(tint(material, 7.0, 5.0, 3.0, -2600, 2250), camera, "B")
-    angle = add(material, scaled(material, near, 6.0, -2200, 2000, "R"), scaled(material, far, 5.0, -2200, 2100, "R"), -2000, 2000)
-    turn = node(material, unreal.MaterialExpressionSine, -1700, 2050, period=1.0)
-    link(add(material, angle, camera, -1850, 2050), turn, "")
-    glint = multiply(material, near, limited(material, turn, 6.0, -4.4, -1500, 2050), -1000, 2000, "B")
+    slope = mix(material, level, relief, rocky, -900, 600)
     snowy = node(material, unreal.MaterialExpressionOneMinus, -900, 2200)
     link(rocky, snowy, "")
-    out(scaled(material, multiply(material, glint, snowy, -700, 2050), 1.6, -500, 2050), Prop.MP_EMISSIVE_COLOR)
+
+    rough = between(material, 0.50, 0.85, near, -700, 800, "G")
+    rough = mix(material, rough, node(material, unreal.MaterialExpressionConstant, -700, 950, r=0.88), rocky, -300, 800)
+
+    # Sparkle: a flake that points the right way becomes a small mirror. The real sun lights it, so there is none in a shadow.
+    mirror, flake = snow_flakes(material, world, -3000, 4600)
+    flake = multiply(material, flake, snowy, -1000, 4600)
+    out(mix(material, rough, node(material, unreal.MaterialExpressionConstant, -500, 900, r=FLAKE_ROUGH), flake, -100, 800), Prop.MP_ROUGHNESS)
+    out(between(material, 0.35, 1.0, flake, -100, 1000), Prop.MP_SPECULAR)
+    summed = add(material, node(material, unreal.MaterialExpressionVertexNormalWS, -700, 750), slope, -500, 600)
+    unit = node(material, unreal.MaterialExpressionNormalize, -350, 600)
+    link(summed, unit, "")
+    out(mix(material, unit, mirror, flake, -100, 600), Prop.MP_NORMAL)
+
+    # Light goes into the snow and comes out beside it: soft borders of shadows, blue in the shade, a glow toward the sun.
+    out(multiply(material, scaled(material, course, 1.0, -700, 1300), multiply(material, tint(material, *SNOW_INSIDE, -900, 1400), snowy, -700, 1400), -500, 1300),
+        Prop.MP_SUBSURFACE_COLOR)
+    constant(material, SNOW_THICK, Prop.MP_OPACITY, 1500)
 
 
 def snow_plain(material):
