@@ -28,6 +28,7 @@ The script uses the newest Unreal 5 version in `/Users/Shared/Epic Games`.
 | Boost on the snow | Left Shift | R2 | Square |
 | Restart the run | R | Triangle | Triangle |
 | Change gamepad layout | Tab | Options / Start | Options / Start |
+| Camera movement on or off | C | In the debug menu | In the debug menu |
 | Debug menu | M | Create / Select | Create / Select |
 
 ## Courses
@@ -36,16 +37,28 @@ All courses are original. Change the course in the debug menu, or set `StartCour
 
 | Course | Idea |
 |---|---|
-| Test Slope | Simple slope for feel tests |
-| Larch Run | Fast forest valley. A ridge divides it two times: rails on the left, jumps on the right |
-| Blue Hollow | Narrow glacier canyon. The high sides work as a natural pipe |
-| Hammer Ridge | Steep ridge with large drops and the widest jumps |
+| Test Slope | Simple slope for feel tests, in a mountain valley |
+| Larch Run | Fast forest valley. The creek divides it two times: the creek bed is fast, the high bank has the jumps |
+| Blue Hollow | Narrow glacier canyon. The floor is fast. Two ledges climb the walls and end with a long drop |
+| Hammer Ridge | High ridge at late sun. Cornices, a rock horn and the largest jumps |
+| Lantern Cirque | Four snow bowls, one below the other. Each headwall has three gates: cornice, chute or kicker |
 
 Rails catch the board when you land on them or ride onto the start. Linked tricks make a combo.
 The combo is counted after 3.5 s on the snow without a trick, at up to 4 times the points. A crash loses it.
 The side of a rail is solid: a slow touch pushes you away, a fast one is a crash.
 A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
 Trees, ice and rocks at the sides cause a crash.
+
+### Change the mountains
+
+The designs are in `Scripts/terrain/courses.py`. `build.py` puts them on real elevation data (see `assets/CREDITS.md`)
+and writes `Source/SnowboardSupercross/CourseData.h`. Python needs numpy, scipy and pillow.
+
+```bash
+python3 Scripts/terrain/build.py --cache /tmp/terrain-tiles   # Downloads the tiles the first time
+Tests/run.sh                                                  # Can each rider finish? No holes, no traps?
+Tests/draw.sh /tmp/pictures                                   # Draws the courses without Unreal (.ppm files)
+```
 
 ## Debug menu
 

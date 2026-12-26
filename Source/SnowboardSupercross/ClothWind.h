@@ -21,7 +21,7 @@ using RiderPose::Vec;
 
 // ---------------------------------------------------------------- Bones
 
-constexpr int HemChains = 8, HemBones = 3, HairChains = 7, HairBones = 5, HoodBones = 2;
+constexpr int HemChains = 8, HemBones = 3, HairChains = 7, HairBones = 5, HoodBones = 2, ScarfChains = 2, ScarfBones = 6;
 
 /** 0 is the root. 1 to 15 have the same number as RiderPose::Part. */
 enum Bone
@@ -33,7 +33,8 @@ enum Bone
 	HoodFirst,
 	HemFirst = HoodFirst + HoodBones,
 	HairFirst = HemFirst + HemChains * HemBones,
-	BoneCount = HairFirst + HairChains * HairBones
+	ScarfFirst = HairFirst + HairChains * HairBones,
+	BoneCount = ScarfFirst + ScarfChains * ScarfBones
 };
 constexpr int PuffCount = HoodFirst - PuffFirst;
 
@@ -47,7 +48,8 @@ inline void BoneName(int Index, char (&Out)[32])
 	if (Index < HoodFirst) std::snprintf(Out, sizeof(Out), "%s", Fixed[Index]);
 	else if (Index < HemFirst) std::snprintf(Out, sizeof(Out), "Hood_%d", Index - HoodFirst);
 	else if (Index < HairFirst) std::snprintf(Out, sizeof(Out), "Hem_%d_%d", (Index - HemFirst) / HemBones, (Index - HemFirst) % HemBones);
-	else std::snprintf(Out, sizeof(Out), "Hair_%d_%d", (Index - HairFirst) / HairBones, (Index - HairFirst) % HairBones);
+	else if (Index < ScarfFirst) std::snprintf(Out, sizeof(Out), "Hair_%d_%d", (Index - HairFirst) / HairBones, (Index - HairFirst) % HairBones);
+	else std::snprintf(Out, sizeof(Out), "Scarf_%d_%d", (Index - ScarfFirst) / ScarfBones, (Index - ScarfFirst) % ScarfBones);
 }
 
 /** Point P goes to Rot * P + Pos. */
@@ -132,27 +134,29 @@ inline void BodyMoves(const Body& Now, Moves& Out)
 // ---------------------------------------------------------------- Chains in the bind pose
 
 struct Chain { int First, Count, Anchor; };
-constexpr int ChainCount = 1 + HemChains + HairChains;
-constexpr int MaxNodes = HairBones + 1;
+constexpr int ScarfChain = 1 + HemChains + HairChains, ChainCount = ScarfChain + ScarfChains;
+constexpr int MaxNodes = ScarfBones + 1;
 
-/** Chain 0 is the hood, then the hem, then the hair. */
+/** Chain 0 is the hood, then the hem, the hair and the scarf ends. */
 inline Chain ChainAt(int C)
 {
 	if (C == 0) return {HoodFirst, HoodBones, RiderPose::Torso};
 	if (C <= HemChains) return {HemFirst + (C - 1) * HemBones, HemBones, Waist};
-	return {HairFirst + (C - 1 - HemChains) * HairBones, HairBones, RiderPose::Head};
+	if (C < ScarfChain) return {HairFirst + (C - 1 - HemChains) * HairBones, HairBones, RiderPose::Head};
+	return {ScarfFirst + (C - ScarfChain) * ScarfBones, ScarfBones, RiderPose::Torso};
 }
 
 // Cross-section of the jacket at the waist and at the hem: half width to the side and to the front.
 constexpr double HemTopSide = 0.205, HemTopFront = 0.150, HemLowSide = 0.232, HemLowFront = 0.192;
 constexpr double HemTopUp = 0.05, HemLong = 0.30; // From the waist joint up, and the length from there.
 constexpr double HairLong = 0.43;
+constexpr double ScarfLong[ScarfChains] = {0.66, 0.52};
 
 /** Angle of a hem chain: 0 = front, positive to the left side of the rider. */
 inline double HemAngle(double Chain01) { return 2 * 3.14159265358979 * Chain01 / HemChains; }
 
 /** Place of a node in the bind pose, rider space. Node 0 is fixed to the body. */
-inline Vec BindNode(int C, int Node)
+inline Vec MakeBindNode(int C, int Node)
 {
 	const Body& B = BindBody();
 	if (C == 0)
@@ -168,12 +172,31 @@ inline Vec BindNode(int C, int Node)
 		const Quat Middle = RiderPose::Between(B[RiderPose::Pelvis].Rot, B[RiderPose::Torso].Rot, 0.5 - 0.5 * T);
 		return B[RiderPose::Torso].Pos + Middle * Vec{Front * std::cos(A) - 0.01, -Side * std::sin(A), HemTopUp - HemLong * T};
 	}
+	if (C >= ScarfChain)
+	{
+		// The scarf has a knot on the left side of the neck. Its two ends go over the back.
+		const int End = C - ScarfChain;
+		const double T = static_cast<double>(Node) / ScarfBones;
+		const Vec Knot{-0.095, End == 0 ? -0.075 : -0.030, 0.500};
+		return B[RiderPose::Torso].Pos + B[RiderPose::Torso].Rot * (Knot + Vec{-0.55, End == 0 ? -0.22 : 0.16, -0.80} * (ScarfLong[End] * T));
+	}
 	// The hair starts below the hat, from ear to ear, and hangs down.
 	const double Across = static_cast<double>(C - 1 - HemChains) / (HairChains - 1) * 2 - 1; // -1 left to 1 right.
 	const double A = Across * 100 * RiderSim::Rad, T = static_cast<double>(Node) / HairBones;
 	const double Wide = 1 - 0.25 * T;
 	const Vec Start{-0.082 * std::cos(A) + 0.010, 0.074 * std::sin(A), 0.075 - 0.022 * std::cos(A)};
 	return B[RiderPose::Head].Pos + B[RiderPose::Head].Rot * (Vec{Start.X, Start.Y * Wide, Start.Z} + Vec{-0.30 * T * std::cos(A * 0.7), 0, -0.95 * T} * HairLong);
+}
+
+inline const Vec& BindNode(int C, int Node)
+{
+	static const auto All = []
+	{
+		std::array<std::array<Vec, MaxNodes>, ChainCount> Made;
+		for (int K = 0; K < ChainCount; ++K) for (int N = 0; N <= ChainAt(K).Count; ++N) Made[static_cast<size_t>(K)][static_cast<size_t>(N)] = MakeBindNode(K, N);
+		return Made;
+	}();
+	return All[static_cast<size_t>(C)][static_cast<size_t>(Node)];
 }
 
 // ---------------------------------------------------------------- Ripples
@@ -336,7 +359,7 @@ private:
 
 	void PushOut(int C, Vec& P) const
 	{
-		const bool bHem = C >= 1 && C <= HemChains, bHair = C > HemChains;
+		const bool bHem = C >= 1 && C <= HemChains, bHair = C > HemChains; // The scarf touches the same things as the hair.
 		const double Skin = bHair ? 0.014 : 0.010;
 		if (!bHem && !bHair) return; // The hood has its own shape.
 		for (const Round& One : Rounds)
@@ -390,10 +413,10 @@ private:
 		for (int C = 0; C < ChainCount; ++C)
 		{
 			const Chain K = ChainAt(C);
-			const bool bHair = C > HemChains, bHood = C == 0;
+			const bool bScarf = C >= ScarfChain, bHair = C > HemChains && !bScarf, bHood = C == 0;
 			// Drag for each metre of air, highest acceleration by air, flutter, damping.
-			const double Drag = bHair ? 0.115 : bHood ? 0.020 : 0.042, Most = bHair ? 95 : bHood ? 30 : 62;
-			const double Wild = (bHair ? 46 : bHood ? 7 : 34) * std::min(Fast, 1.1) * (Speed > 0.5 ? 1 : 0.3), Slow = std::exp(-(bHair ? 3.0 : 5.0) * StepTime);
+			const double Drag = bScarf ? 0.10 : bHair ? 0.115 : bHood ? 0.020 : 0.042, Most = bScarf ? 85 : bHair ? 95 : bHood ? 30 : 62;
+			const double Wild = (bScarf ? 62 : bHair ? 46 : bHood ? 7 : 34) * std::min(Fast, 1.1) * (Speed > 0.5 ? 1 : 0.3), Slow = std::exp(-(bHair || bScarf ? 3.0 : 5.0) * StepTime);
 			const Move World{Rot, Rot * Middle * -1.0};
 			const Move Hold = World * Now[K.Anchor];
 
@@ -418,7 +441,7 @@ private:
 				for (int N = 1; N <= K.Count; ++N)
 				{
 					const Vec Rest = Turned * (BindNode(C, N) - BindNode(C, N - 1));
-					const double Stiff = bHair ? (N == 1 ? 0.045 : 0.012) : bHood ? 0.25 : N == 1 ? 0.16 : 0.045;
+					const double Stiff = bScarf ? (N == 1 ? 0.03 : 0.004) : bHair ? (N == 1 ? 0.045 : 0.012) : bHood ? 0.25 : N == 1 ? 0.16 : 0.045;
 					Vec& P = Nodes[C][N].Pos;
 					const Vec& Top = Nodes[C][N - 1].Pos;
 					P = P + (Top + Rest - P) * Stiff;

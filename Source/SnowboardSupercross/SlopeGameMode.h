@@ -31,7 +31,7 @@ private:
 	UPROPERTY(Config)
 	int32 LocalPlayers = 1;
 
-	/** 0 = Test Slope, 1 = Larch Run, 2 = Blue Hollow, 3 = Hammer Ridge. */
+	/** 0 = Test Slope, 1 = Larch Run, 2 = Blue Hollow, 3 = Hammer Ridge, 4 = Lantern Cirque. */
 	UPROPERTY(Config)
 	int32 StartCourse = 1;
 

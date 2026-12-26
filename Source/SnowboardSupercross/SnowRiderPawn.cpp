@@ -122,6 +122,8 @@ void ASnowRiderPawn::BuildMenu()
 	Menu.Add(TEXT("Show numbers"), [this, OnOff] { return OnOff(bShowStats); }, [this](int32) { bShowStats = !bShowStats; });
 	Menu.Add(TEXT("Camera shake"), [this] { return FString::Printf(TEXT("%.1f"), CameraShake); },
 		[this](int32 Direction) { CameraShake = FMath::Clamp(CameraShake + 0.1f * Direction, 0.0f, 3.0f); });
+	Menu.Add(TEXT("Camera movement (C)"), [this, OnOff] { return CameraMotion > 0.0f ? FString::Printf(TEXT("%.1f"), CameraMotion) : OnOff(false); },
+		[this](int32 Direction) { ChangeCameraMotion(Direction); });
 	Menu.AddTuning(Rider.T);
 	Menu.Add(TEXT("Save feel values"), nullptr, [this](int32)
 	{
@@ -132,6 +134,12 @@ void ASnowRiderPawn::BuildMenu()
 		}
 	});
 	Menu.Add(TEXT("Reset feel values"), nullptr, [this](int32) { Rider.T = RiderSim::Tuning(); });
+}
+
+void ASnowRiderPawn::ChangeCameraMotion(int32 Direction)
+{
+	CameraMotion = FMath::Clamp(CameraMotion + 0.5f * Direction, 0.0f, 2.0f);
+	SaveConfig(); // The game remembers the choice.
 }
 
 void ASnowRiderPawn::MoveAlongCourse(double Metres)
@@ -174,8 +182,14 @@ void ASnowRiderPawn::Tick(float DeltaSeconds)
 		return; // The run waits while the menu is open.
 	}
 	const ASlopeHUD* Display = Cast<ASlopeHUD>(PC->GetHUD());
+	if (PC->WasInputKeyJustPressed(EKeys::C))
+	{
+		CameraMotion = CameraMotion > 0.0f ? 0.0f : 1.0f;
+		SaveConfig();
+	}
 	if (Display && Display->IsCountdown())
 	{
+		UpdateCamera(DeltaSeconds, false);
 		return;
 	}
 	if (PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right) || PC->WasInputKeyJustPressed(EKeys::Tab))
@@ -370,6 +384,23 @@ void ASnowRiderPawn::UpdateCamera(float DeltaSeconds, bool bSnap)
 	const auto Noise = [Clock](float Offset) { return static_cast<double>(FMath::PerlinNoise1D(Clock + Offset)); };
 	Eye += FVector(0.0, Noise(17.3f), Noise(41.7f)) * (9.0 * Shake);
 	View += FRotator(Noise(73.1f) * 1.1, Noise(97.9f) * 0.8, Noise(131.3f) * 1.6) * Shake;
+
+	// Soft movement, as if a person holds the camera. The player can turn it off with C.
+	const double TravelAngle = FMath::Atan2(Rider.Vel.Y, Rider.Vel.X);
+	if (bSnap)
+	{
+		Motion.Reset();
+	}
+	else if (DeltaSeconds > 0.0f)
+	{
+		const double SideForce = Rider.Vel.Size() * FMath::FindDeltaAngleRadians(LastTravelAngle, TravelAngle) / DeltaSeconds;
+		Motion.Step(Rider.Vel.Size(), SideForce, Rider.Impact, Rider.bAir, DeltaSeconds);
+	}
+	LastTravelAngle = TravelAngle;
+	const FVector RightSide = FVector::CrossProduct(FVector::UpVector, LookDirection).GetSafeNormal();
+	Eye += (RightSide * Motion.Side + FVector::UpVector * Motion.Up) * (100.0 * CameraMotion);
+	Eye.Z = FMath::Max(Eye.Z, Lowest);
+	View += FRotator(Motion.Pitch, Motion.Yaw, Motion.Roll) * CameraMotion;
 	Camera->SetWorldLocationAndRotation(Eye, View);
 
 	// A wider view increases the sense of speed.
