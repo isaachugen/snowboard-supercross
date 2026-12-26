@@ -10,6 +10,7 @@
 
 #include "RiderSim.h"
 #include "SnowRibbon.h"
+#include "SnowFx.h"
 #include "SnowTrack.h"
 #include "CourseMesh.h"
 #if __has_include("RiderPose.h")
@@ -593,6 +594,35 @@ struct View
 	}
 };
 
+/** The camera behind the rider. */
+static SnowFx::View FxCamera(const View& V)
+{
+	SnowFx::View E;
+	E.Pos = V.Rider.Pos - V.Look * 7.5 + Vec{0, 0, 2.5};
+	E.Forward = (V.Rider.Pos + V.Look * 5 + Vec{0, 0, 3.4} - E.Pos).Unit();
+	E.Right = Vec{-E.Forward.Y, E.Forward.X, 0}.Unit();
+	E.Up = SnowFx::Cross(E.Forward, E.Right);
+	return E;
+}
+
+/** The snow in the air, as SnowEffects.cpp shows it. scene.py draws it on top of the picture. */
+static void WriteSpray(const SnowFx::System& Fx)
+{
+	std::vector<float> Out;
+	for (const SnowFx::Layer L : {SnowFx::Flakes, SnowFx::Snow})
+		for (size_t K = 0; K < static_cast<size_t>(Fx.Live(L)) * 4; ++K)
+		{
+			const SnowFx::Vertex& P = Fx.Get(L)[K];
+			Out.insert(Out.end(), {P.X, P.Y, P.Z, P.R, P.G, P.B, P.A});
+		}
+	if (Out.empty()) return;
+	std::FILE* F = Open("spray.bin");
+	std::fwrite(Out.data(), 4, Out.size(), F);
+	std::fclose(F);
+	Next();
+	std::fprintf(Json, "{\"type\":\"spray\",\"name\":\"spray\"}");
+}
+
 /** Aims for the next ramp, or for the centre line. Releases a jump at the lip. */
 static RiderSim::Controls Drive(const RiderSim::Rider& R, bool bJump)
 {
@@ -659,6 +689,7 @@ int main(int Count, char** Args)
 	bool bOnSnow = false;
 	double Ready = 0, Riding = 0, Drift = 0;
 	RiderSim::Controls In;
+	SnowFx::System Fx;
 	for (int Step = 0; Step < 60 * 180; ++Step)
 	{
 		In = Drive(V.Rider, true);
@@ -669,6 +700,7 @@ int main(int Count, char** Args)
 		bOnSnow = bNow;
 		Riding = bNow ? Riding + 1.0 / 60 : 0; // After a landing, the camera needs a moment.
 		V.Follow(1.0 / 60, false);
+		Fx.Step(V.Rider, FxCamera(V), 1.0 / 60);
 		if (bJump)
 		{
 			for (const Slope::Ramp& R : C.Ramps) if (V.Rider.bAir && V.Rider.Pos.X > R.Lip()) Ready += 1.0 / 60;
@@ -703,6 +735,7 @@ int main(int Count, char** Args)
 	WriteForest();
 	WriteVenue(Eye);
 	WriteNature(Eye);
+	WriteSpray(Fx);
 
 	// The rider. Without models it is a box on a box.
 	const double Slip = R.bAir || R.Rail >= 0 ? 0 : SnowRibbon::SlipAngle(R.Heading, R.Vel);

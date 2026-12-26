@@ -7,6 +7,7 @@ import unreal
 
 FX_FOLDER = "/Game/Generated"
 FxLib = unreal.MaterialEditingLibrary
+FX_SNOW_GAIN = 0.85  # As bright as snow in the sun with the fixed exposure of CourseSky.cpp. Tools/preview reads it.
 
 
 def fx_node(material, kind, x, y, **values):
@@ -74,6 +75,17 @@ def fx_cloud(material):
     return fx_multiply(material, fx_round(material), add, -600, 100)
 
 
+def fx_snow(material):
+    """The picture of a small snow cloud. Each particle has its own rotation. Without the picture: fx_cloud."""
+    picture = unreal.load_asset(f"{FX_FOLDER}/Textures/snow_puff") if unreal.EditorAssetLibrary.does_asset_exist(f"{FX_FOLDER}/Textures/snow_puff") else None
+    if not picture:
+        unreal.log_warning("M_FxSnow: the picture snow_puff is missing, so the snow clouds are simple")
+        return fx_cloud(material)
+    sample = fx_node(material, unreal.MaterialExpressionTextureSample, -900, 100, texture=picture,
+                     sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    return fx_channel(material, sample, True, -600, 100)
+
+
 def fx_streak(material):
     """Soft across V. Thin at both ends of U. Ribbons keep U = 0.5, so they have no ends."""
     uv = fx_node(material, unreal.MaterialExpressionTextureCoordinate, -1700, 0)
@@ -121,7 +133,7 @@ def fx_make(name, shape, gain, soft=True):
 
 
 # The shadow and the landing ring lie on the snow, so they must not become soft near it.
-for fx_name, fx_shape, fx_gain, fx_soft in (("M_FxSnow", fx_cloud, 1.15, True), ("M_FxGlow", fx_round, 2.0, True),
+for fx_name, fx_shape, fx_gain, fx_soft in (("M_FxSnow", fx_snow, FX_SNOW_GAIN, True), ("M_FxGlow", fx_round, 2.0, True),
                                             ("M_FxStreak", fx_streak, 1.0, True), ("M_FxShadow", fx_round, 1.0, False)):
     try:
         fx_make(fx_name, fx_shape, fx_gain, fx_soft)

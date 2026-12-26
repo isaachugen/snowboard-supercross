@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -482,6 +483,23 @@ class Stage:
         gap = np.linalg.norm(used[:, :2] - self.eye[:2], axis=1).min()
         self.add(mesh, Matrix(), item["cast"], gap < self.world.sky["ShadowFar"] and item["name"] != "far")
 
+    def spray(self, folder):
+        """Particles of SnowFx.h with M_FxSnow of Scripts/make_effect_materials.py."""
+        points = np.fromfile(os.path.join(folder, "spray.bin"), np.float32).reshape(-1, 7)
+        with open(os.path.join(ROOT, "Scripts/make_effect_materials.py"), encoding="utf-8") as file:
+            gain = float(re.search(r"FX_SNOW_GAIN = ([\d.]+)", file.read())[1])
+        mesh = bpy.data.meshes.new("spray")
+        mesh.from_pydata((points[:, :3] * [1, -1, 1]).tolist(), [], np.arange(len(points)).reshape(-1, 4).tolist())
+        mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", points[:, 3:].copy().ravel())
+        mesh.uv_layers.new(name="UV").data.foreach_set("uv", np.tile(np.float32([0, 0, 1, 0, 1, 1, 0, 1]), len(points) // 4))
+
+        def build(s):
+            vertex = s.node("VertexColor", layer_name="Color")
+            shape = s.split(s.picture(load(self.textures["snow_puff"], True), s.node("UVMap", uv_map="UV").outputs[0]))[0]
+            return dict(color=s.vec("SCALE", vertex.outputs[0], gain), opacity=s.math("MULTIPLY", shape, vertex.outputs["Alpha"]))
+        mesh.materials.append(self.world.material("spray", build))
+        self.add(mesh, Matrix(), False, True)
+
     def shape(self, name, material):
         """The engine shapes: 1 m, with the centre in the middle."""
         key = ("shape", name, material.name)
@@ -667,7 +685,8 @@ def render(view, folder, o, models, textures):
                 if item["shape"] + end in models:
                     stage.model(item["shape"] + end)
     for item in view["items"]:
-        (stage.terrain if item["type"] == "mesh" else stage.instances)(folder, item)
+        if item["type"] != "spray":
+            (stage.terrain if item["type"] == "mesh" else stage.instances)(folder, item)
     for text, spot in zip(o.place, view["spots"]):
         name, _, _, turn, scale = text.split(",")
         a, k = math.radians(float(turn)), float(scale)
@@ -692,11 +711,23 @@ def render(view, folder, o, models, textures):
     scene.render.image_settings.color_mode = "RGBA"
     path = os.path.join(folder, "light.exr")
     scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
-    image = bpy.data.images.load(path)
-    pixels = np.empty(width * height * 4, np.float32)
-    image.pixels.foreach_get(pixels)
-    pixels = pixels.reshape(height, width, 4)[::-1].astype(float)
+
+    def shot():
+        bpy.ops.render.render(write_still=True)
+        image = bpy.data.images.load(path)
+        pixels = np.empty(width * height * 4, np.float32)
+        image.pixels.foreach_get(pixels)
+        bpy.data.images.remove(image)
+        return pixels.reshape(height, width, 4)[::-1].astype(float)
+
+    pixels, spray = shot(), None
+    if any(item["type"] == "spray" for item in view["items"]) and "snow_puff" in textures:
+        # Particles have no shadow and do not make corners darker. So they get a picture of their own, behind solid objects.
+        for thing in scene.objects:
+            thing.is_holdout = True
+        stage.spray(folder)
+        c.transparent_max_bounces, c.use_denoising, c.samples = 256, False, 48  # Few samples would show the soft particles as dots.
+        spray = shot()
 
     # The sky behind the scene, and the sun.
     half = math.tan(math.radians(view["fov"]) / 2)
@@ -712,6 +743,8 @@ def render(view, folder, o, models, textures):
         color, cover = Look.clouds(sky, world.eye, dirs, world.sun)
         back = back + (color - back) * cover
     light = pixels[..., :3] + (1 - pixels[..., 3:]) * back
+    if spray is not None:
+        light = spray[..., :3] + (1 - spray[..., 3:]) * light
     return light, sky, world
 
 

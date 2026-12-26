@@ -30,6 +30,7 @@ art_stamp() {
     make_materials) folder="models textures" ;;
     import_*) folder="${1#import_}" ;;
     make_rider_materials) folder=""; sources+=("Source/SnowboardSupercross/ClothWind.h") ;;
+    make_effect_materials) folder=""; sources+=("Art/textures/snow_puff.jpg") ;;
     *) folder="" ;;
   esac
   (cd "$ROOT" && {

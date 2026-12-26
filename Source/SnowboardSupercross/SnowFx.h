@@ -4,6 +4,7 @@
 // Units: metres, seconds. It reads only public fields of RiderSim::Rider.
 
 #include "RiderSim.h"
+#include "SnowRibbon.h"
 
 #include <algorithm>
 #include <array>
@@ -39,7 +40,7 @@ constexpr int DriftCount = 60;
 constexpr int ShadowCells = 6;  // The shadow is a small grid, so that it follows the shape of the snow.
 constexpr int RingQuads = 40;
 /** Hard limits. When a layer is full, new particles are dropped. */
-constexpr std::array<int, LayerCount> Capacity = {900, RibbonQuads + 150, 90, ShadowCells * ShadowCells, FlakeCount + DriftCount, 36, RingQuads};
+constexpr std::array<int, LayerCount> Capacity = {1500, RibbonQuads + 150, 90, ShadowCells * ShadowCells, FlakeCount + DriftCount, 36, RingQuads};
 
 struct Color { float R = 1, G = 1, B = 1; };
 struct Vertex { float X = 0, Y = 0, Z = 0, R = 0, G = 0, B = 0, A = 0; };
@@ -273,7 +274,12 @@ private:
 		PlaneZ = RiderSim::Slope::Height(R.Pos.X, R.Pos.Y) - PlaneX * R.Pos.X - PlaneY * R.Pos.Y;
 
 		const Vec Move = R.Pos - LastPos;
-		const Vec F = R.Forward();
+		// The board as the player sees it: in a hard turn it stands more across the path.
+		const double Slip = bSnow ? SnowRibbon::SlipAngle(R.Heading, R.Vel) : 0.0, Shown = SnowRibbon::ShownSlip(Slip);
+		const double Drift = bSnow ? std::abs(std::sin(Shown * RiderSim::Rad)) : 0.0;
+		const double Extra = (Shown - Slip) * RiderSim::Rad;
+		const Vec Ahead = R.Forward();
+		const Vec F = Ahead * std::cos(Extra) + Cross(N, Ahead).Unit() * std::sin(Extra);
 		const Vec Side = Cross(N, F).Unit(); // To the right of the board.
 		const double Turned = bSnow && !bLastAir && Dt > 1e-6 ? (R.Heading - LastHeading) * RiderSim::Rad / Dt : 0.0;
 		TurnRate += (std::clamp(Turned, -3.0, 3.0) - TurnRate) * std::min(1.0, 14.0 * Dt);
@@ -286,17 +292,39 @@ private:
 		{
 			// The snow goes to the outside of the turn, up and a little back from the rider.
 			const double Out = TurnRate > 0 ? -1.0 : 1.0;
-			const double Power = CarveNow * Fast;
-			for (int I = Owed(PuffRest, 330 * Power, Dt); I > 0; --I)
+			const double Power = std::min(1.5, CarveNow * Fast * (1.0 + 0.9 * Drift));
+			// The edge does not cut evenly, so the sheet of snow has thick and thin parts, like fingers.
+			Way += Move.Size();
+			const double Finger = 0.55 + 0.9 * RiderSim::Slope::Patches(Way / 1.3 + 40, 7.5);
+			// One sheet: what goes far to the side also goes high. The rear foot throws more than the front foot.
+			for (int I = Owed(PuffRest, 420 * Power * Finger, Dt); I > 0; --I)
 			{
-				const double High = Rand();
-				Puff(OnPath(Rand(-0.8, 0.5)) + Side * (0.2 * Out), R.Vel * Rand(0.55, 0.80) + Side * (Out * Rand(2.0, 8.0) * (0.5 + 0.5 * Power))
-					+ N * ((1.5 + 8.0 * High * High) * (0.4 + 0.6 * Power)), Rand(0.12, 0.24), Rand(2.0, 3.6), Rand(0.40, 0.75), Rand(0.40, 0.9));
+				const double Far = Rand(), Rise = 0.55 + 0.45 * Rand();
+				Puff(OnPath(0.6 - 1.4 * std::sqrt(Rand())) + Side * (0.14 * Out), R.Vel * Rand(0.58, 0.82)
+					+ (Side * (Out * (1.5 + 7.5 * Far)) + N * ((0.8 + 7.0 * Far) * Rise)) * ((0.35 + 0.65 * Power) * (0.7 + 0.3 * Finger)),
+					Rand(0.09, 0.20), Rand(2.6, 4.6), Rand(0.35, 0.70), Rand(0.45, 1.0));
 			}
-			for (int I = Owed(GrainRest, 640 * Power, Dt); I > 0; --I)
+			for (int I = Owed(GrainRest, 760 * Power * Finger, Dt); I > 0; --I)
 			{
-				Grain(OnPath(Rand(-0.8, 0.8)) + Side * (0.2 * Out), R.Vel * Rand(0.62, 0.95) + Side * (Out * Rand(2.0, 11.0) * (0.5 + 0.5 * Power))
-					+ N * (Rand(1.0, 9.5) * (0.4 + 0.6 * Power)), Rand(0.02, 0.065), Rand(0.35, 0.85));
+				const double Far = Rand();
+				Grain(OnPath(Rand(-0.8, 0.7)) + Side * (0.14 * Out), R.Vel * Rand(0.62, 0.95)
+					+ (Side * (Out * (2.0 + 10.0 * Far)) + N * ((1.0 + 8.5 * Far) * Rand(0.5, 1.1))) * (0.4 + 0.6 * Power), Rand(0.012, 0.045), Rand(0.35, 0.9));
+			}
+			// Fast and straight, a low, thin sheet leaves both sides of the board, from the front foot to the rear foot.
+			const double Cut = std::clamp((Speed - 13.0) / 27.0, 0.0, 1.2) * (R.bTucked ? 0.8 : 1.0);
+			for (const double Edge : {-1.0, 1.0})
+			{
+				// In a turn, the inner side is in the air.
+				const double Part = Cut * (Edge == Out ? 1.0 : std::max(0.0, 1.0 - 1.6 * CarveNow));
+				double& Rest = Edge < 0 ? LeftRest : RightRest;
+				for (int I = Owed(Rest, 340 * Part * Finger, Dt); I > 0; --I)
+				{
+					const double Far = Rand();
+					const Vec At = OnPath(0.55 - 1.2 * Rand()) + Side * (0.13 * Edge);
+					const Vec Throw = R.Vel * Rand(0.66, 0.88) + (Side * (Edge * (0.9 + 4.8 * Far)) + N * (0.7 + 4.2 * Far * Rand(0.4, 1.0))) * (0.6 + 0.4 * Part);
+					if (I % 2 == 0) Puff(At, Throw, Rand(0.06, 0.13), Rand(3.0, 5.0), Rand(0.32, 0.60), Rand(0.35, 0.75));
+					else Grain(At, Throw * 1.04, Rand(0.010, 0.030), Rand(0.25, 0.55));
+				}
 			}
 			// The tail always lifts a little snow. In a tuck it is a thin, long trail.
 			for (int I = Owed(TailRest, (R.bTucked ? 120 : 60) * Fast, Dt); I > 0; --I)
@@ -600,9 +628,9 @@ private:
 			{
 				// The lower half of a cloud is in shadow. This shows its shape on white snow.
 				const double Up = std::clamp(0.5 + 0.5 * (Corners[I].Z - P.Pos.Z) / (1.4 * Size), 0.0, 1.0);
-				Tint.R *= static_cast<float>(0.42 + 0.58 * Up);
-				Tint.G *= static_cast<float>(0.54 + 0.46 * Up);
-				Tint.B *= static_cast<float>(0.72 + 0.28 * Up);
+				Tint.R *= static_cast<float>(0.60 + 0.40 * Up);
+				Tint.G *= static_cast<float>(0.70 + 0.30 * Up);
+				Tint.B *= static_cast<float>(0.84 + 0.16 * Up);
 			}
 			Put(Out[I], Corners[I], Tint, Alpha);
 		}
@@ -660,7 +688,8 @@ private:
 	bool bLastAir = false, bStarted = false;
 	double TurnRate = 0, CarveNow = 0, Rate = 1;
 	double PlaneZ = 0, PlaneX = 0, PlaneY = 0;
-	double PuffRest = 0, GrainRest = 0, TailRest = 0, SparkRest = 0, MoteRest = 0, DriftRest = 0, LineRest = 0;
+	double PuffRest = 0, GrainRest = 0, TailRest = 0, SparkRest = 0, MoteRest = 0, DriftRest = 0, LineRest = 0, LeftRest = 0, RightRest = 0;
+	double Way = 0; // Metres on the snow.
 	uint32_t Seed = 2463534242u;
 };
 }

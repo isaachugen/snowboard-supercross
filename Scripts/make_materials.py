@@ -521,7 +521,7 @@ def import_file(path, folder, name):
 def import_textures():
     # Kind of each file: c = colour, n = normal, d = numbers. snow_pack and cliff contain the other pictures.
     kinds = {"snow_pack": "d", "snow_ripple": "n", "cliff": "d", "cliff_normal": "n",
-             "ice_mask": "d", "cloth_normal": "n", "tree_color": "c", "tree_mask": "d", "far_color": "c", "far_mask": "d"}
+             "snow_puff": "d", "ice_mask": "d", "cloth_normal": "n", "tree_color": "c", "tree_mask": "d", "far_color": "c", "far_mask": "d"}
     for name, kind in kinds.items():
         try:
             import_file(os.path.join(ART, "textures", name + ".jpg"), TEXTURES, name)

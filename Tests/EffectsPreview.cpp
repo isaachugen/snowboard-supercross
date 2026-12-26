@@ -1,6 +1,7 @@
 // Draws the race display and the particles to pictures, without Unreal. Not a part of Tests/run.sh.
 // Usage: g++ -std=c++20 -O2 Tests/EffectsPreview.cpp -o /tmp/preview && /tmp/preview OUT_FOLDER && python3 Tests/effects_preview_text.py OUT_FOLDER ROBOTO_FOLDER
 // The materials of Scripts/make_effect_materials.py are written again in Cover(). Keep the two equal.
+// Only the snow is different: here it is a round spot. Tools/preview shows it with its real picture snow_puff.jpg.
 
 #include "../Source/SnowboardSupercross/HudLayout.h"
 #include "../Source/SnowboardSupercross/SnowFx.h"
@@ -80,7 +81,7 @@ static std::array<float, 4> Cover(int Layer, double U, double V, const std::arra
 		A = Round * Round;
 		if (Layer == SnowFx::Glow) Gain = 2.0f;
 		else if (Layer == SnowFx::Shadow || Layer == SnowFx::Target) Behind = 1;
-		else { A *= 0.72 + 0.28 * std::sin(2 * Pi * 1.7 * U) * std::sin(2 * Pi * 1.7 * V); Gain = 1.15f; }
+		else { A *= 0.72 + 0.28 * std::sin(2 * Pi * 1.7 * U) * std::sin(2 * Pi * 1.7 * V); Gain = 0.85f; }
 	}
 	A *= C[3] * std::clamp(Behind / 0.3, 0.0, 1.0);
 	return {C[0] * Gain, C[1] * Gain, C[2] * Gain, static_cast<float>(std::clamp(A, 0.0, 1.0))};

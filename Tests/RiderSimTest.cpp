@@ -382,6 +382,17 @@ int main()
 		CHECK(BoardContact(0, 1.5, 0).Half > 0.5 && BoardContact(1, 0, 0).Depth > BoardContact(0, 0, 0).Depth);
 		CHECK(std::abs(SlipAngle(30, {10, 0, 0}) - 30) < 1e-9 && ShownSlip(2) < 2.1 && ShownSlip(-10) < -28 && ShownSlip(80) == 80);
 		for (double A = 0; A < 89; A += 0.1) CHECK(ShownSlip(A + 0.1) >= ShownSlip(A) && ShownSlip(A + 0.1) - ShownSlip(A) < 1);
+		// Straight, the powder is only pressed down. In a right turn the snow goes to the left, in a left turn to the right.
+		for (const double Side : {-1.0, 1.0}) for (const auto& Point : Profile({0, 0, 1, 0, 0.14, 0.10, BoardContact(0.3, 0, 0).Bank, 0}, Side)) CHECK(Point[1] < 0.004);
+		CHECK(BoardContact(0, 0, 1).Bank == 0 && BoardContact(1, 0.3, 0).Bank < -0.06 && BoardContact(-1, -0.3, 0).Bank > 0.06);
+		for (const double Side : {-1.0, 1.0}) for (size_t K = 1; K < 8; ++K)
+		{
+			const auto Turned = Profile({0, 0, 1, 0, 0.4, 0.15, -0.18, 0}, Side);
+			CHECK(Turned[K][0] > Turned[K - 1][0]);
+			// The inner side of a turn has no steep cut.
+			if (Side > 0) CHECK(std::abs(Turned[K][1] - Turned[K - 1][1]) < 0.8 * (Turned[K][0] - Turned[K - 1][0]));
+		}
+		CHECK(Profile({0, 0, 1, 0, 0.14, 0.10, -0.1, 0}, -1)[5][1] > 0.1 && Profile({0, 0, 1, 0, 0.14, 0.10, -0.1, 0}, 1)[5][1] < 0.004);
 		const double X0 = 150, Y0 = Slope::Center(X0) + 3;
 		const auto PathY = [&](double X) { return Y0 + 4 * std::sin((X - X0) / 14); };
 		SnowRibbon::Path P;
@@ -438,7 +449,7 @@ int main()
 				{
 					const double Side = (M / 10.0 - 1) * (B.Half + WallWidth(B.Depth) + 0.07);
 					const double X = B.X - B.DY * Side, Y = B.Y + B.DX * Side;
-					const auto Pf = Profile(B);
+					const auto Pf = Profile(B, Side < 0 ? -1 : 1);
 					double Z = 0;
 					for (size_t Q = 1; Q < Pf.size(); ++Q)
 					{
