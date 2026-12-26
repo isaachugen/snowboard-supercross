@@ -253,8 +253,8 @@ def make(name, *builds):
 
 
 def stone_color(material, bright, gain, x, y):
-    """Dark grey-brown. Bright: a number with the middle 1 / gain."""
-    return multiply(material, scaled(material, bright, gain, x, y), tint(material, 0.104, 0.098, 0.101, x, y + 100), x + 150, y)
+    """Dark blue-grey. Bright: a number with the middle 1 / gain."""
+    return multiply(material, scaled(material, bright, gain, x, y), tint(material, 0.104, 0.106, 0.120, x, y + 100), x + 150, y)
 
 
 # How much snow stays on rock (vertex alpha 1). More COVER_SHIFT = more snow. render_sheets.py has the same numbers.

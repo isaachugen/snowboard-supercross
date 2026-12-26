@@ -1,6 +1,6 @@
 """Makes two pictures to check the models: all models, and the rider poses from the C++ code.
 
-    python Art/render_sheets.py OUTPUT_FOLDER [contact] [poses] [grabs] [signature] [game] [mountain] [levels] [ice-front] [ice-back]
+    python Art/render_sheets.py OUTPUT_FOLDER [contact] [poses] [grabs] [signature] [game] [wall] [mountain] [levels] [ice-front] [ice-back]
 
 It loads the exported .glb files, so it also tests the export. It needs a C++ compiler for the poses.
 """
@@ -246,7 +246,7 @@ def grey(tree, value, color):
 
 
 COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -3.65
-STONE = (0.104, 0.098, 0.101)
+STONE = (0.104, 0.106, 0.120)
 
 
 def stone(tree, shader, shade):
@@ -613,7 +613,14 @@ def scan(name, matrix):
 def look(kind, path):
     """The materials in a low sun, from the height of the game camera."""
     samples = 16
-    if kind == "game":
+    if kind == "wall":
+        # The nearest high rock beside Blue Hollow, to see if the picture repeats.
+        scene(0.6, 22, 4.2, WARM)
+        bpy.data.objects.remove(bpy.data.objects["Ground"])
+        rows = land(2, 1050, -20, 400, 2)
+        x, y, z = min(rows, key=lambda r: math.hypot(r[0] - 1200, r[1] - rows[0][1] - 45))[:3]
+        view = (x, y, z + 5), (x + 30, y + 60, z + 45), 26
+    elif kind == "game":
         scene(0.7, 22, 4.2, WARM)
         everything = {p["name"]: p for p in poses()}
         for name, base in (("ride", at(0, 0, 0, 0)), ("carve right", at(1.5, 2.6, 0, -20)), ("Indy", at(2, -2.8, 0.8, -40))):
@@ -652,7 +659,7 @@ def look(kind, path):
 
 def main():
     out = os.path.abspath(sys.argv[1])
-    looks = ("game", "mountain", "levels", "ice-front", "ice-back")
+    looks = ("game", "wall", "mountain", "levels", "ice-front", "ice-back")
     what = sys.argv[2:] or ["contact", "poses", "grabs", *looks]
     os.makedirs(out, exist_ok=True)
     for kind in looks:
