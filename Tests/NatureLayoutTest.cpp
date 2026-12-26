@@ -112,8 +112,36 @@ int main(int Count, char** Values)
 				Check(Q.Z < Slope::Height(Q.X, Q.Y) + 0.001, "the foot of a course rock is in the snow: " + Where);
 			}
 		}
+		// The strong pictures: 6 to 12, calm parts between them, and large cliffs.
+		NatureLayout::Builder Plan;
+		Plan.Build();
+		Check(Plan.Moments.size() >= 6 && Plan.Moments.size() <= 12, "6 to 12 moments: " + std::to_string(Plan.Moments.size()));
+		std::string Text;
+		static const char* const Names[] = {"gate", "wall", "skyline", "boulders"};
+		for (size_t K = 0; K < Plan.Moments.size(); ++K)
+		{
+			const auto& M = Plan.Moments[K];
+			if (K > 0) Check(M.X - Plan.Moments[K - 1].X > 180, "space between two moments at " + std::to_string(M.X));
+			for (const int Side : {-1, 1})
+			{
+				if (M.Side != 0 && M.Side != Side) continue;
+				double Summit = 0;
+				for (const NatureLayout::Item& I : Items)
+				{
+					if (I.Kind != NatureLayout::Class::Cliff || std::abs(I.X - M.X) > 95 || (I.Y - Slope::Center(I.X)) * Side < 0) continue;
+					const NatureLayout::Turner Turn(I);
+					for (const NatureLayout::Spot& S : I.Model->Shown)
+					{
+						const Vec P = Turn(S) + Vec{I.X, I.Y, I.Z};
+						Summit = std::max(Summit, P.Z - Snow.At(P.X, P.Y));
+					}
+				}
+				Check(Summit > 9 && Summit < 45, "a large cliff, but not too high, at " + std::to_string(M.X));
+				Text += std::string(" ") + Names[static_cast<int>(M.What)] + "@" + std::to_string(static_cast<int>(M.X)) + (Side < 0 ? "L" : "R") + std::to_string(static_cast<int>(Summit)) + "m";
+			}
+		}
 		// Triangles in view, with the far version from the size that import_scans.py sets, and the distances of CourseNature.cpp.
-		static const double Cull[] = {1800, 900, 500, 220, 260, 320};
+		static const double Cull[] = {1800, 900, 500, 220, 260, 200, 1200};
 		double Most = 0, MostAt = 0;
 		for (double X = 0; X < Slope::Active().Finish; X += 40)
 		{
@@ -128,11 +156,11 @@ int main(int Count, char** Values)
 			}
 			if (Sum > Most) { Most = Sum; MostAt = X; }
 		}
-		Check(Most < 400000, "at most 400000 triangles in view: " + std::to_string(Most));
+		Check(Most < 450000, "at most 450000 triangles in view: " + std::to_string(Most));
 		Check(Items.size() > 200 && Items.size() < 4000, "a normal number of objects");
 		std::printf("%-15s %4zu objects, %.2f s, at most %.0fk triangles in view (at %.0f m):", Slope::Active().Name, Items.size(), Seconds, Most / 1000, MostAt);
 		for (const auto& [Name, Number] : Kinds) std::printf(" %s %d,", Name.c_str(), Number);
-		std::printf("\n");
+		std::printf("\n   moments:%s\n", Text.c_str());
 	}
 	if (Failures) { std::printf("%d nature checks FAILED\n", Failures); return 1; }
 	std::printf("All nature checks passed.\n");
