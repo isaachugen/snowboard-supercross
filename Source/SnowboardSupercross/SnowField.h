@@ -12,7 +12,7 @@ class UProceduralMeshComponent;
 
 /**
  * The snow surface of a course. Bands of 1 m cells cover the rideable slope. Where a rider touches the
- * snow, a fine tile replaces that part of the band and is pressed down. One coarse mesh shows the
+ * snow, a fine tile replaces that part of the band and is pressed down. A few meshes show the
  * mountains around the bands. CourseMesh.h makes all points.
  */
 UCLASS()
@@ -42,6 +42,7 @@ private:
 	void BuildBand(int32 Band);
 	void UpdateHoles(int32 Band);
 	void BuildFar();
+	UMaterialInterface* MakeMountainMaterial();
 	bool IsOpen(int32 CellX, int32 CellY) const;
 	void BuildIce();
 	void UpdateTile(FTile& Tile, bool bCreate);
@@ -59,6 +60,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> IceMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> MountainMaterial;
 
 	TMap<int32, FTile> Tiles;
 	TArray<int32> TileOrder; // Oldest first.

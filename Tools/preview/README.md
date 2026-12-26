@@ -24,6 +24,7 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 | `--place name,metres,side,turn,scale` | Puts one more model on the snow |
 | `--camera 3,1` | Heights of the camera and of the point it looks at, above the rider. The game has 2.5,3.4 |
 | `--no-clouds` | The sky when `M_ThinCloud` was not made |
+| `--no-denoise` | Without the noise filter, which makes fine detail soft. Use it with 32 samples or more to judge textures |
 | `--exposure`, `--size`, `--samples`, `--threads`, `--tag` | Picture settings |
 
 One picture of 960x540 takes 20 to 90 s with 2 threads. Never commit the pictures.

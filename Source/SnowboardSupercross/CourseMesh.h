@@ -31,6 +31,14 @@ struct Mesh
 	std::vector<int> Triangles;
 };
 
+/** The far mountains. The first triangles are the ground beside the bands, then groups of mountains that lie together. */
+struct FarMesh : Mesh
+{
+	std::vector<int> Groups;            // Where each group ends in Triangles. The first one is the ground beside the bands.
+	std::vector<Slope::Point> Pictures; // Place in the pictures of the mountains, -0.5 to 0.5: the engine keeps small numbers more exactly.
+	std::vector<float> Detail;          // How much each point uses these pictures, 0 to 1. The ground beside the bands does not use them.
+};
+
 inline int BandCount() { return static_cast<int>(std::ceil((Slope::Active().Length() - StartX) / BandCells)); }
 
 /** First column of a band. A multiple of the tile size, so that all bands use the same grid. */
@@ -343,13 +351,21 @@ inline void Join(Mesh& M, const std::vector<int>& Outer, const std::vector<int>&
 	}
 }
 
-/** The mountains around the bands, down to the far horizon. Empty for a course without Land. */
-inline Mesh MakeFar()
+/** Order of one group of mountains. The engine does not draw the groups behind the camera. */
+inline int GroupOf(const Vec& A, const Vec& B, const Vec& C)
 {
-	Mesh M;
+	const auto Part = [](double V, double First) { return std::clamp(static_cast<int>(std::floor((V / 3 - First) / 5120)), 0, 3); };
+	return Part(A.X + B.X + C.X, Slope::Mountains::X0) * 4 + Part(A.Y + B.Y + C.Y, Slope::Mountains::Off0);
+}
+
+/** The mountains around the bands, down to the far horizon. Empty for a course without Land. */
+inline FarMesh MakeFar()
+{
+	FarMesh M;
 	const Slope::Course& C = Slope::Active();
 	const Slope::Terrain* T = C.Land.get();
 	if (!T) return M;
+	const Slope::Mountains* Peaks = T->Peaks.get();
 	const int Rows = static_cast<int>(T->FarX.size()), Columns = static_cast<int>(T->FarY.size());
 	const int Bands = BandCount();
 	const double EndX = StartX + Bands * BandCells;
@@ -361,16 +377,27 @@ inline Mesh MakeFar()
 	while (T->FarY[static_cast<size_t>(Column0 + 1)] <= -Slope::Terrain::Half + 3) ++Column0;
 	while (T->FarY[static_cast<size_t>(Column1 - 1)] >= Slope::Terrain::Half - 3) --Column1;
 
-	const auto Index = [Columns](int I, int J) { return I * Columns + J; };
-	for (int I = 0; I < Rows; ++I)
+	// The part of this grid that is used. With Peaks, it only fills their hole.
+	int First0 = 0, Last0 = Rows - 1, First1 = 0, Last1 = Columns - 1;
+	if (Peaks)
 	{
-		for (int J = 0; J < Columns; ++J)
+		constexpr double Free = 9; // Room for the triangles between the two meshes.
+		while (T->FarX[static_cast<size_t>(First0)] < Free - Slope::Mountains::Hole) ++First0;
+		while (T->FarX[static_cast<size_t>(Last0)] > Peaks->HoleEnd - Free) --Last0;
+		while (T->FarY[static_cast<size_t>(First1)] < Free - Slope::Mountains::Hole) ++First1;
+		while (T->FarY[static_cast<size_t>(Last1)] > Slope::Mountains::Hole - Free) --Last1;
+	}
+	const int Wide = Last1 - First1 + 1;
+	const auto Index = [Wide, First0, First1](int I, int J) { return (I - First0) * Wide + J - First1; };
+	for (int I = First0; I <= Last0; ++I)
+	{
+		for (int J = First1; J <= Last1; ++J)
 		{
 			const double X = T->FarX[static_cast<size_t>(I)];
-			M.Points.push_back({X, Slope::FarLine(*T, X, Slope::Center(X), static_cast<size_t>(J)), T->Far[static_cast<size_t>(Index(I, J))]});
+			M.Points.push_back({X, Slope::FarLine(*T, X, Slope::Center(X), static_cast<size_t>(J)), T->Far[static_cast<size_t>(I * Columns + J)]});
 			const bool bHole = I >= Row0 && I < Row1 && J >= Column0 && J < Column1;
-			if (bHole || I + 1 == Rows || J + 1 == Columns) continue;
-			const int A = Index(I, J), Down = A + Columns;
+			if (bHole || I == Last0 || J == Last1) continue;
+			const int A = Index(I, J), Down = A + Wide;
 			M.Triangles.insert(M.Triangles.end(), {A, A + 1, Down, A + 1, Down + 1, Down});
 		}
 	}
@@ -431,6 +458,57 @@ inline Mesh MakeFar()
 	Join(M, OuterTop, Top, Keys(OuterTop, false), Keys(Top, false), true);
 	Join(M, OuterBottom, Bottom, Keys(OuterBottom, false), Keys(Bottom, false), false);
 
+	const int EndPoints = static_cast<int>(M.Points.size()); // Up to here, all points belong to the ground beside the bands.
+	if (Peaks)
+	{
+		for (const Slope::Mountains::Point& P : Peaks->Points)
+		{
+			const double X = Peaks->X(P);
+			M.Points.push_back({X, Slope::FarOffset(Peaks->Off(P), Slope::Center(X)), Peaks->Z(P)});
+		}
+		// The border of the hole, and the triangles between it and the ground beside the bands.
+		std::vector<int> HoleLeft, HoleRight, HoleTop, HoleBottom, GridLeft, GridRight, GridTop, GridBottom;
+		constexpr double Hole = Slope::Mountains::Hole;
+		for (size_t K = 0; K < Peaks->Points.size(); ++K)
+		{
+			const double X = Peaks->X(Peaks->Points[K]), Off = Peaks->Off(Peaks->Points[K]);
+			const int Point = EndPoints + static_cast<int>(K);
+			if (X >= -Hole && X <= Peaks->HoleEnd && std::abs(Off) == Hole) (Off < 0 ? HoleLeft : HoleRight).push_back(Point);
+			if (std::abs(Off) <= Hole && (X == -Hole || X == Peaks->HoleEnd)) (X < 0 ? HoleTop : HoleBottom).push_back(Point);
+		}
+		for (int I = First0; I <= Last0; ++I) { GridLeft.push_back(Index(I, First1)); GridRight.push_back(Index(I, Last1)); }
+		for (int J = First1; J <= Last1; ++J) { GridTop.push_back(Index(First0, J)); GridBottom.push_back(Index(Last0, J)); }
+		const auto Fill = [&](std::vector<int>& Outer, const std::vector<int>& Inner, bool bAlongX, bool bFlip) {
+			std::sort(Outer.begin(), Outer.end(), [&M, bAlongX](int A, int B) {
+				const Vec &P = M.Points[static_cast<size_t>(A)], &Q = M.Points[static_cast<size_t>(B)];
+				return bAlongX ? P.X < Q.X : P.Y < Q.Y;
+			});
+			Join(M, Outer, Inner, Keys(Outer, bAlongX), Keys(Inner, bAlongX), bFlip);
+		};
+		Fill(HoleLeft, GridLeft, true, false);
+		Fill(HoleRight, GridRight, true, true);
+		Fill(HoleTop, GridTop, false, true);
+		Fill(HoleBottom, GridBottom, false, false);
+		M.Groups.push_back(static_cast<int>(M.Triangles.size()));
+		std::vector<std::vector<int>> Parts(16);
+		for (const Slope::Mountains::Triangle& Face : Peaks->Triangles)
+		{
+			const int A = EndPoints + Face.A, B = EndPoints + Face.B, D = EndPoints + Face.C;
+			const auto Place = [&M](int K) -> const Vec& { return M.Points[static_cast<size_t>(K)]; };
+			std::vector<int>& Part = Parts[static_cast<size_t>(GroupOf(Place(A), Place(B), Place(D)))];
+			Part.insert(Part.end(), {A, B, D});
+		}
+		for (const std::vector<int>& Part : Parts)
+		{
+			M.Triangles.insert(M.Triangles.end(), Part.begin(), Part.end());
+			if (!Part.empty()) M.Groups.push_back(static_cast<int>(M.Triangles.size()));
+		}
+	}
+	else
+	{
+		M.Groups.push_back(static_cast<int>(M.Triangles.size()));
+	}
+
 	// Normals: the average of the faces. Border points use the normal of the band, so that the light is equal.
 	M.Normals.assign(M.Points.size(), Vec{});
 	for (size_t K = 0; K < M.Triangles.size(); K += 3)
@@ -448,8 +526,37 @@ inline Mesh MakeFar()
 	{
 		const Vec& P = M.Points[K];
 		Vec& N = M.Normals[K];
-		N = static_cast<int>(K) >= FarPoints ? ShadeNormal(P.X, P.Y) : N.Size() > 0 ? N.Unit() : Vec{0, 0, 1};
+		const bool bBand = static_cast<int>(K) >= FarPoints && static_cast<int>(K) < EndPoints;
+		N = bBand ? ShadeNormal(P.X, P.Y) : N.Size() > 0 ? N.Unit() : Vec{0, 0, 1};
 		M.Colors.push_back(ShownColor(P.X, P.Y, N));
+		M.Pictures.push_back({Slope::Mountains::PictureX(P.X) - 0.5, Slope::Mountains::PictureY(P.Y) - 0.5});
+		M.Detail.push_back(static_cast<int>(K) < EndPoints ? 0.f : static_cast<float>(Slope::Smooth(Peaks->Outside(P.X, Peaks->Off(Peaks->Points[K - static_cast<size_t>(EndPoints)])) / 90)));
+	}
+	return M;
+}
+
+/**
+ * One group of MakeFar as a mesh of its own. With bPictures, the alpha of a colour is Detail and not the amount of rock:
+ * M_Mountain gets the rock, the snow and the ice from its pictures.
+ */
+inline Mesh FarGroup(const FarMesh& All, size_t Group, bool bPictures, std::vector<Slope::Point>& Pictures)
+{
+	Mesh M;
+	Pictures.clear();
+	std::vector<int> Known(All.Points.size(), -1);
+	for (int K = Group == 0 ? 0 : All.Groups[Group - 1]; K < All.Groups[Group]; ++K)
+	{
+		const size_t From = static_cast<size_t>(All.Triangles[static_cast<size_t>(K)]);
+		if (Known[From] < 0)
+		{
+			Known[From] = static_cast<int>(M.Points.size());
+			M.Points.push_back(All.Points[From]);
+			M.Normals.push_back(All.Normals[From]);
+			M.Colors.push_back(All.Colors[From]);
+			if (bPictures) M.Colors.back().A = All.Detail[From];
+			Pictures.push_back(All.Pictures[From]);
+		}
+		M.Triangles.push_back(Known[From]);
 	}
 	return M;
 }

@@ -42,6 +42,7 @@ def options():
     p.add_argument("--camera", help="eye,target: other heights above the rider than 2.5,3.4 metres")
     p.add_argument("--no-clouds", action="store_true", help="the sky when M_ThinCloud does not exist")
     p.add_argument("--samples", type=int, default=8)
+    p.add_argument("--no-denoise", action="store_true", help="keeps the fine detail that the noise filter makes soft. Use 32 samples or more")
     p.add_argument("--size", default="960x540")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--tag", default="")
@@ -306,13 +307,15 @@ def limited(s, value, gain, shift):
 class Walls:
     """The class Walls of Scripts/make_materials.py: pictures on steep surfaces, with bent rock layers. Metres."""
 
-    def __init__(self, s, bent=False, single=False):
+    def __init__(self, s, bent=False, single=False, normal=None, tilt=None):
         self.s = s
         place = s.node("NewGeometry")
         x, y, z = s.split(place.outputs["Position"])
         self.x, self.y = x, s.math("MULTIPLY", y, -1.0)
         self.height = self.bent_height(z) if bent else z
-        nx, _, self.up = s.split(place.outputs["Normal"])
+        if tilt:
+            self.height = s.math("ADD", self.height, s.math("ADD", s.math("MULTIPLY", self.x, tilt[0]), s.math("MULTIPLY", self.y, tilt[1])))
+        nx, _, self.up = s.split(normal or place.outputs["Normal"])
         self.face = limited(s, s.math("ABSOLUTE", nx), *((300.0, -204.0) if single else (5.0, -2.9)))
 
     def bent_height(self, z):
@@ -384,6 +387,54 @@ def snow_textured(textures):
         rough = s.lerp(s.lerp(0.50, 0.85, near[1]), 0.88, rock)
         return dict(color=s.mix(white, dark, rock), rough=rough, specular=0.35, normal=turned(s, slope))
     return build
+
+
+def mountain(textures, index):
+    """M_Mountain of Scripts/make_materials.py, with the same constants."""
+    def build(s):
+        times = lambda *v: s.math("MULTIPLY", *v)
+        total = lambda *v: v[0] if len(v) == 1 else s.math("ADD", v[0], total(*v[1:]))
+        # Blender has the first row at the bottom, Unreal at the top.
+        u, v, _ = s.split(s.node("UVMap", uv_map="UV").outputs[0])
+        uv = s.join(total(u, 0.5), s.math("SUBTRACT", 0.5, v), 0.0)
+        shape, cover = (load(textures[f"mountain_{index}_{end}"], True) for end in "ab")
+        nx, ny, snow = s.split(s.picture(shape, uv))
+        ice, open_sky, shade = s.split(s.picture(cover, uv))
+        vertex = s.node("VertexColor", layer_name="Color")
+        use = vertex.outputs["Alpha"]
+
+        # The direction of the surface from the picture, beside the course the one of the mesh.
+        nx, ny = (total(times(value, 2.0), -1.0) for value in (nx, ny))
+        nz = s.math("SQRT", limited(s, total(times(nx, nx), times(ny, ny)), -1.0, 1.0))
+        normal = s.mix(s.node("NewGeometry").outputs["Normal"], s.join(nx, times(ny, -1.0), nz), use)
+
+        walls = Walls(s, bent=True, single=True, normal=normal, tilt=ROCK_TILT)
+        crag, half = load(textures["crag"], True), (0.5, 0.5, 0.5)
+        small, large = walls.color(crag, ROCK_SMALL, half), walls.color(crag, ROCK_LARGE, half)
+        layers = times(small[0], large[0])
+        # Snow stays longest on the ledges and in the corners of the rock.
+        edge = total(times(small[1], 0.8), large[1])
+        white = limited(s, total(snow, times(edge, 0.9)), 7.0, -8.9)
+        white = s.lerp(1.0, white, use)
+        frozen = times(limited(s, total(ice, times(small[1], 0.8)), 3.0, -2.0), use)
+
+        stone = s.vec("SCALE", s.mix((0.125, 0.112, 0.104), (0.092, 0.097, 0.110), large[2]), times(layers, 4.0))
+        stone = s.mix(stone, s.mix((0.10, 0.24, 0.33), (0.42, 0.60, 0.68), small[0]), frozen)
+        snowy = s.vec("MULTIPLY", vertex.outputs[0], (0.94, 0.975, 1.025))
+        color = s.mix(stone, snowy, white)
+        dark = times(s.lerp(1.0, shade, use), s.lerp(1.0, s.lerp(0.45, 1.0, open_sky), use))
+        color = s.vec("SCALE", color, dark)
+
+        relief = load(textures["crag_normal"], True)
+        rocky = times(s.math("SUBTRACT", 1.0, white), 1.0)
+        slope = [times(s.math("ADD", *pair), rocky) for pair in zip(walls.slope(relief, ROCK_SMALL), walls.slope(relief, ROCK_LARGE))]
+        normal = s.vec("NORMALIZE", s.vec("ADD", normal, s.join(slope[0], times(slope[1], -1.0), slope[2])))
+        return dict(color=color, rough=s.lerp(s.lerp(0.88, 0.30, frozen), 0.68, white), specular=0.35, normal=normal)
+    return build
+
+
+# The same numbers as in Scripts/make_materials.py. Metres.
+ROCK_SMALL, ROCK_LARGE, ROCK_TILT = 85.0, 390.0, (0.13, 0.24)
 
 
 def ice_plain(s):
@@ -459,14 +510,15 @@ class Stage:
     def material(self, kind, color=None):
         key = (kind, tuple(color or ()))
         if key not in self.cache:
-            build = {"snow": self.snow_material, "ice": lambda: ice_textured(self.textures) if "ice_mask" in self.textures else ice_plain, "cloud": lambda: cloud_sea(self.world), "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
+            build = {"snow": self.snow_material, "mountain": lambda: mountain(self.textures, self.view["index"]) if f"mountain_{self.view['index']}_a" in self.textures else self.snow_material(), "ice": lambda: ice_textured(self.textures) if "ice_mask" in self.textures else ice_plain, "cloud": lambda: cloud_sea(self.world), "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
             self.cache[key] = self.world.material(kind, build)
         return self.cache[key]
 
     def terrain(self, folder, item):
         raw = np.fromfile(os.path.join(folder, item["name"] + ".bin"), np.float32)
         points = raw[:item["points"] * 10].reshape(-1, 10)
-        faces = raw[item["points"] * 10:].view(np.int32).reshape(-1, 3)  # The mirror also turns Unreal's triangles.
+        count = item["points"] * 10 + item["triangles"] * 3
+        faces = raw[item["points"] * 10:count].view(np.int32).reshape(-1, 3)  # The mirror also turns Unreal's triangles.
         mesh = bpy.data.meshes.new(item["name"])
         mesh.vertices.add(len(points))
         mesh.vertices.foreach_set("co", (points[:, :3] * [1, -1, 1]).astype(np.float32).ravel())
@@ -477,11 +529,13 @@ class Stage:
         mesh.update(calc_edges=True)
         colors = mesh.color_attributes.new("Color", "FLOAT_COLOR", "POINT")
         colors.data.foreach_set("color", points[:, 6:10].copy().ravel())
+        if item.get("uvs"):
+            mesh.uv_layers.new(name="UV").data.foreach_set("uv", raw[count:].reshape(-1, 2)[faces.ravel()].copy().ravel())
         mesh.normals_split_custom_set_from_vertices((points[:, 3:6] * [1, -1, 1]).tolist())
         mesh.materials.append(self.material(item["kind"]))
         used = points[np.unique(faces)][:, :3] * [1, -1, 1]
         gap = np.linalg.norm(used[:, :2] - self.eye[:2], axis=1).min()
-        self.add(mesh, Matrix(), item["cast"], gap < self.world.sky["ShadowFar"] and item["name"] != "far")
+        self.add(mesh, Matrix(), item["cast"], gap < self.world.sky["ShadowFar"] and not item["name"].startswith("far"))
 
     def spray(self, folder):
         """Particles of SnowFx.h with M_FxSnow of Scripts/make_effect_materials.py."""
@@ -701,7 +755,7 @@ def render(view, folder, o, models, textures):
     scene.world = bpy.data.worlds.new("black")
     scene.render.engine = "CYCLES"
     c = scene.cycles
-    c.samples, c.use_denoising, c.use_adaptive_sampling = o.samples, True, False
+    c.samples, c.use_denoising, c.use_adaptive_sampling = o.samples, not o.no_denoise, False
     c.max_bounces = 0
     c.transparent_max_bounces = 48  # Many tree cards stand behind each other.
     scene.render.threads_mode, scene.render.threads = "FIXED", o.threads

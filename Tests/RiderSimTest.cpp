@@ -174,7 +174,7 @@ static void CheckGround()
 		const int K[3] = {Id(P), Id(Q), Id(O)};
 		for (int I = 0; I < 3; ++I) ++Edges[{std::min(K[I], K[(I + 1) % 3]), std::max(K[I], K[(I + 1) % 3])}];
 	};
-	const CourseMesh::Mesh Far = CourseMesh::MakeFar();
+	const CourseMesh::FarMesh Far = CourseMesh::MakeFar();
 	const auto FarPoint = [&](size_t K) { return Far.Points[static_cast<size_t>(Far.Triangles[K])]; };
 	for (size_t K = 0; K < Far.Triangles.size(); K += 3) Face(FarPoint(K), FarPoint(K + 1), FarPoint(K + 2));
 	size_t BandPoints = 0;
@@ -193,9 +193,43 @@ static void CheckGround()
 				Face(M.Points[A + 1], M.Points[A + Row + 1], M.Points[A + Row]);
 			}
 	}
-	size_t Open = 0;
+	// The far mountains exist, are cheap, and only their border is open.
+	CHECK(T.Peaks != nullptr);
+	const Slope::Mountains& Peaks = *T.Peaks;
+	size_t Open = 0, Border = 0;
 	for (const auto& [Key, Count] : Edges) { CHECK(Count <= 2); Open += Count == 1; }
-	CHECK(Open == 2 * (T.FarX.size() - 1) + 2 * (T.FarY.size() - 1));
+	const auto IsBorder = [](const Slope::Mountains::Point& A, const Slope::Mountains::Point& B) {
+		constexpr int End = Slope::Mountains::Cells;
+		return (A.I == B.I && (A.I == 0 || A.I == End)) || (A.J == B.J && (A.J == 0 || A.J == End));
+	};
+	for (const Slope::Mountains::Triangle& F : Peaks.Triangles)
+	{
+		const Slope::Mountains::Point K[3] = {Peaks.Points[static_cast<size_t>(F.A)], Peaks.Points[static_cast<size_t>(F.B)], Peaks.Points[static_cast<size_t>(F.C)]};
+		for (size_t I = 0; I < 3; ++I) Border += IsBorder(K[I], K[(I + 1) % 3]);
+	}
+	CHECK(Open == Border && Border >= 4 * 32);
+	CHECK(Far.Triangles.size() / 3 <= 250000);
+	CHECK(Peaks.HoleEnd >= CourseMesh::StartX + CourseMesh::BandCount() * CourseMesh::BandCells + 40);
+	for (size_t K = 0; K < Peaks.Points.size(); K += 97)
+	{
+		const Slope::Mountains::Point& P = Peaks.Points[K];
+		if (Peaks.Outside(Peaks.X(P), Peaks.Off(P)) > 0) CHECK(std::abs(Peaks.Height(Peaks.X(P), Peaks.Off(P)) - Peaks.Z(P)) < 1e-6);
+	}
+	// The groups for the engine have all triangles, and the ground beside the bands does not use the pictures.
+	size_t Grouped = 0;
+	std::vector<Slope::Point> Pictures;
+	for (size_t Group = 0; Group < Far.Groups.size(); ++Group)
+	{
+		const CourseMesh::Mesh M = CourseMesh::FarGroup(Far, Group, true, Pictures);
+		CHECK(Pictures.size() == M.Points.size() && M.Colors.size() == M.Points.size() && !M.Triangles.empty());
+		Grouped += M.Triangles.size();
+		for (size_t K = 0; K < M.Points.size(); ++K)
+		{
+			CHECK(std::abs(Pictures[K].X) <= 0.5 && std::abs(Pictures[K].Y) <= 0.5 && M.Colors[K].A >= 0 && M.Colors[K].A <= 1);
+			if (Group == 0) CHECK(M.Colors[K].A == 0);
+		}
+	}
+	CHECK(Grouped == Far.Triangles.size() && Far.Groups.size() <= 17);
 
 	// Fine tiles meet the bands and each other without a gap.
 	for (double X0 = 100; X0 < C.Finish; X0 += 355)

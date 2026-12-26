@@ -138,17 +138,22 @@ class Walls:
     """Pictures on steep surfaces, from the X and the Y direction, without stretching. Up in the picture is up in the world.
     Surfaces that look up have snow or frost, so they need no third direction. Inside: moves the picture behind the
     surface by this distance in centimetres, along the view (parallax). Bent: for rock layers that wave, tilt and break.
-    Single: a hard change between the two directions, so each picture needs one read and not two. The rock hides the edge."""
+    Single: a hard change between the two directions, so each picture needs one read and not two. The rock hides the edge.
+    Normal: another direction of the surface than the one of the mesh. Tilt: the layers go down along X and Y."""
 
-    def __init__(self, material, x, y, inside=0.0, bent=False, single=False):
+    def __init__(self, material, x, y, inside=0.0, bent=False, single=False, normal=None, tilt=None):
         self.material, self.x, self.y = material, x, y
         self.world = node(material, unreal.MaterialExpressionWorldPosition, x, y)
         if inside:
             view = node(material, unreal.MaterialExpressionCameraVectorWS, x, y + 150)
             self.world = add(material, self.world, scaled(material, view, -inside, x + 150, y + 150), x + 300, y)
         self.height = self.bent_height(x, y - 900) if bent else pick(material, self.world, "z", x + 300, y + 300)
+        if tilt:
+            lean = add(material, scaled(material, pick(material, self.world, "x", x, y - 1100), tilt[0], x + 150, y - 1100),
+                       scaled(material, pick(material, self.world, "y", x, y - 1000), tilt[1], x + 150, y - 1000), x + 300, y - 1050)
+            self.height = add(material, self.height, lean, x + 1650, y - 900)
         side = node(material, unreal.MaterialExpressionAbs, x + 300, y + 500)
-        link(pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, x, y + 500), "x", x + 150, y + 500), side, "")
+        link(pick(material, normal or node(material, unreal.MaterialExpressionVertexNormalWS, x, y + 500), "x", x + 150, y + 500), side, "")
         self.single = single
         self.face = limited(material, side, *((300.0, -204.0) if single else (5.0, -2.9)), x + 450, y + 500)  # 1 = the surface looks along X.
 
@@ -336,6 +341,91 @@ def snow_with_textures(material):
     out(scaled(material, multiply(material, glint, snowy, -700, 2050), 1.6, -500, 2050), Prop.MP_EMISSIVE_COLOR)
 
 
+# Size of the rock pictures on the far mountains in centimetres, and the tilt of the layers (Scripts/terrain/erosion.py has the same).
+# Tools/preview/scene.py has the same numbers in metres.
+ROCK_SMALL, ROCK_LARGE, ROCK_TILT = 8500.0, 39000.0, (0.13, 0.24)
+
+
+def mountain(material):
+    """The far mountains. Scripts/terrain/mountains.py calculates where snow lies, where ice is and how the surface turns.
+    SnowField.cpp gives the two pictures of the course. The vertex ALPHA is how much they count: 0 beside the course,
+    where this material must look like M_Snow. It reads 6 pictures: 2 of the course, and 4 of rock with layers."""
+    need("mountain_0_a", "mountain_0_b", "crag", "crag_normal")
+    material.set_editor_property("tangent_space_normal", False)
+    linear = Sampler.SAMPLERTYPE_LINEAR_COLOR
+    # The mesh has -0.5 to 0.5, because the engine keeps small numbers more exactly.
+    uv = node(material, unreal.MaterialExpressionAdd, -4600, 0, const_b=0.5)
+    link(node(material, unreal.MaterialExpressionTextureCoordinate, -4800, 0), uv, "A")
+
+    def picture(name, end, y):
+        made = node(material, unreal.MaterialExpressionTextureSampleParameter2D, -4400, y, parameter_name=name,
+                    texture=Textures[f"mountain_0_{end}"], sampler_type=linear)
+        link(uv, made, "UVs")
+        return made
+    shape, cover = picture("Shape", "a", 0), picture("Cover", "b", 300)
+    course = node(material, unreal.MaterialExpressionVertexColor, -4400, -300)
+    one = node(material, unreal.MaterialExpressionConstant, -1500, -500, r=1.0)
+
+    def used(value, y):
+        """The value on the mountains, 1 beside the course."""
+        return mix(material, one, value, course, -700, y, part_output="A")
+
+    # The direction of the surface from the picture, beside the course the one of the mesh.
+    level = node(material, unreal.MaterialExpressionAdd, -3950, 0, const_b=-1.0)
+    link(scaled(material, pick(material, shape, "xy", -4200, 0), 2.0, -4050, 0), level, "A")
+    square = node(material, unreal.MaterialExpressionDotProduct, -3800, 100)
+    link(level, square, "A")
+    link(level, square, "B")
+    up = node(material, unreal.MaterialExpressionSquareRoot, -3400, 100)
+    link(limited(material, square, -1.0, 1.0, -3700, 100), up, "")
+    normal = mix(material, node(material, unreal.MaterialExpressionVertexNormalWS, -3500, -150), append(material, level, up, -3300, 0),
+                 course, -3150, -100, part_output="A")
+
+    walls = Walls(material, -3000, 1300, bent=True, single=True, normal=normal, tilt=ROCK_TILT)
+    small = walls.color(Textures["crag"], ROCK_SMALL, linear, 1300)
+    large = walls.color(Textures["crag"], ROCK_LARGE, linear, 1700)
+    light, ledge = pick(material, small, "x", -1900, 1300), scaled(material, pick(material, small, "y", -1900, 1400), 0.8, -1750, 1400)
+    # Snow stays longest on the ledges and in the corners of the rock.
+    edge = add(material, ledge, pick(material, large, "y", -1900, 1800), -1500, 1500)
+    white = limited(material, add(material, pick(material, shape, "z", -1900, 1000), scaled(material, edge, 0.9, -1200, 1500), -1050, 1000), 7.0, -8.9, -950, 1000)
+    white = used(white, 1000)
+    frozen = limited(material, add(material, pick(material, cover, "x", -1900, 2200), ledge, -1500, 2200), 3.0, -2.0, -1350, 2200)
+    frozen = multiply(material, frozen, course, -900, 2200, b_output="A")
+
+    # Brown-grey and blue-grey rock, darker in the cracks.
+    stone = mix(material, tint(material, 0.125, 0.112, 0.104, -1500, 2000), tint(material, 0.092, 0.097, 0.110, -1500, 2100),
+                pick(material, large, "z", -1900, 2000), -1300, 2000)
+    stone = multiply(material, stone, scaled(material, multiply(material, light, pick(material, large, "x", -1900, 1900), -1700, 1900), 4.0, -1550, 1900), -1050, 1900)
+    ice = mix(material, tint(material, 0.10, 0.24, 0.33, -1100, 2450), tint(material, 0.42, 0.60, 0.68, -1100, 2600), light, -900, 2450)
+    stone = mix(material, stone, ice, frozen, -650, 2000)
+    # The mean colour of the snow of M_Snow, which has no grain at this distance.
+    snow = multiply(material, course, tint(material, 0.94, 0.975, 1.025, -900, 300), -700, 200)
+    color = mix(material, stone, snow, white, -450, 200)
+    # The far meshes have no shadows from the engine. The picture has the shadow of the sun, and how much sky a place sees.
+    open_sky = between(material, 0.45, 1.0, pick(material, cover, "y", -1900, 2800), -1700, 2800)
+    dark = used(multiply(material, open_sky, pick(material, cover, "z", -1900, 2950), -1500, 2850), 2800)
+    out(multiply(material, color, dark, -250, 200), Prop.MP_BASE_COLOR)
+
+    bare = node(material, unreal.MaterialExpressionOneMinus, -450, 1200)
+    link(white, bare, "")
+    slope = add(material, walls.slope(Textures["crag_normal"], ROCK_SMALL, 3300), walls.slope(Textures["crag_normal"], ROCK_LARGE, 4200), -400, 1350)
+    slope = multiply(material, slope, bare, -250, 1300)
+    unit = node(material, unreal.MaterialExpressionNormalize, 0, 1200)
+    link(add(material, normal, slope, -100, 1200), unit, "")
+    out(unit, Prop.MP_NORMAL)
+    rough = between(material, 0.88, 0.30, frozen, -450, 900)
+    out(mix(material, rough, node(material, unreal.MaterialExpressionConstant, -450, 800, r=0.68), white, -250, 900), Prop.MP_ROUGHNESS)
+    constant(material, 0.35, Prop.MP_SPECULAR, 700)
+
+
+def mountain_plain(material):
+    """Without pictures: snow, and rock on steep faces."""
+    white = looks_up(material, 6.0, -3.6, -1200, 300)
+    out(mix(material, tint(material, 0.10, 0.10, 0.11, -800, 200), node(material, unreal.MaterialExpressionVertexColor, -800, 0), white, -300, 0), Prop.MP_BASE_COLOR)
+    constant(material, 0.75, Prop.MP_ROUGHNESS, 400)
+    constant(material, 0.35, Prop.MP_SPECULAR, 500)
+
+
 def snow_plain(material):
     color = node(material, unreal.MaterialExpressionVertexColor, -800, 0)
     out(multiply(material, color, grain(material, 0.12, 0.86, 1.0, 200), -300, 0), Prop.MP_BASE_COLOR)
@@ -519,17 +609,20 @@ def import_file(path, folder, name):
 
 
 def import_textures():
-    # Kind of each file: c = colour, n = normal, d = numbers. snow_pack and cliff contain the other pictures.
-    kinds = {"snow_pack": "d", "snow_ripple": "n", "cliff": "d", "cliff_normal": "n",
+    # Kind of each file: c = colour, n = normal, d = numbers, m = three numbers that must stay exact.
+    # snow_pack and cliff contain the other pictures.
+    kinds = {"snow_pack": "d", "snow_ripple": "n", "cliff": "d", "cliff_normal": "n", "crag": "d", "crag_normal": "n",
              "snow_puff": "d", "ice_mask": "d", "cloth_normal": "n", "tree_color": "c", "tree_mask": "d", "far_color": "c", "far_mask": "d"}
+    kinds.update({f"mountain_{course}_{end}": "m" for course in range(5) for end in "ab"})
+    compression = unreal.TextureCompressionSettings
+    settings = {"n": compression.TC_NORMALMAP, "m": compression.TC_BC7}
     for name, kind in kinds.items():
         try:
             import_file(os.path.join(ART, "textures", name + ".jpg"), TEXTURES, name)
             texture = unreal.load_asset(f"{TEXTURES}/{name}")
             if not isinstance(texture, unreal.Texture2D):
                 raise RuntimeError("no texture was made")
-            texture.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP if kind == "n"
-                                        else unreal.TextureCompressionSettings.TC_DEFAULT)
+            texture.set_editor_property("compression_settings", settings.get(kind, compression.TC_DEFAULT))
             texture.set_editor_property("srgb", kind == "c")
             texture.set_editor_property("flip_green_channel", False)  # The files already use the DirectX direction.
             Assets.save_asset(f"{TEXTURES}/{name}")
@@ -689,6 +782,7 @@ except Exception as failure:
     warn(f"textures failed: {failure}")
 make("M_Block", block)
 make("M_Snow", snow_with_textures, snow_plain)
+make("M_Mountain", mountain, mountain_plain)
 make("M_Ice", ice_with_textures, ice_plain)
 try:
     import_models()

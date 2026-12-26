@@ -89,7 +89,7 @@ static std::FILE* Open(const std::string& Name)
 static void Next() { std::fprintf(Json, bFirstItem ? "\n" : ",\n"); bFirstItem = false; }
 
 /** kind: snow or ice. near: Unreal draws shadows on this part. */
-static void WriteMesh(const std::string& Name, const char* Kind, const Snow::Mesh& M, bool bCast)
+static void WriteMesh(const std::string& Name, const char* Kind, const Snow::Mesh& M, bool bCast, const std::vector<Slope::Point>& Uvs = {})
 {
 	if (M.Triangles.empty()) return;
 	std::FILE* F = Open(Name + ".bin");
@@ -104,10 +104,15 @@ static void WriteMesh(const std::string& Name, const char* Kind, const Snow::Mes
 	}
 	std::fwrite(V.data(), 4, V.size(), F);
 	std::fwrite(M.Triangles.data(), 4, M.Triangles.size(), F);
+	for (const Slope::Point& P : Uvs)
+	{
+		const float Uv[2] = {static_cast<float>(P.X), static_cast<float>(P.Y)};
+		std::fwrite(Uv, 4, 2, F);
+	}
 	std::fclose(F);
 	Next();
-	std::fprintf(Json, "{\"type\":\"mesh\",\"name\":\"%s\",\"kind\":\"%s\",\"points\":%zu,\"triangles\":%zu,\"cast\":%s}",
-		Name.c_str(), Kind, M.Points.size(), M.Triangles.size() / 3, bCast ? "true" : "false");
+	std::fprintf(Json, "{\"type\":\"mesh\",\"name\":\"%s\",\"kind\":\"%s\",\"points\":%zu,\"triangles\":%zu,\"uvs\":%s,\"cast\":%s}",
+		Name.c_str(), Kind, M.Points.size(), M.Triangles.size() / 3, Uvs.empty() ? "false" : "true", bCast ? "true" : "false");
 }
 
 struct Turn { double Pitch = 0, Yaw = 0, Roll = 0; };
@@ -512,7 +517,13 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 		}
 	}
 	WriteMesh("track", "snow", M, true);
-	WriteMesh("far", "snow", Snow::MakeFar(), false);
+	const Snow::FarMesh Mountains = Snow::MakeFar();
+	for (size_t Group = 0; Group < Mountains.Groups.size(); ++Group)
+	{
+		std::vector<Slope::Point> Uvs;
+		const Snow::Mesh Part = Snow::FarGroup(Mountains, Group, Group > 0, Uvs);
+		WriteMesh("far" + std::to_string(Group), Group > 0 ? "mountain" : "snow", Part, false, Uvs);
+	}
 	WriteMesh("cloudsea", "cloud", Snow::MakeCloudSea(), false);
 }
 

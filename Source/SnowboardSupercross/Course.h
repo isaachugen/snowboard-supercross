@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
+
+#include "Mountains.h"
 
 namespace RiderSim
 {
@@ -42,6 +45,7 @@ namespace Slope
 	/**
 	 * The ground of one mountain. Near is a grid of 4 m cells that follows the centre line: smooth, for riding.
 	 * Far is one coarse mesh of all the mountains around it. Its rows and columns become wider with the distance.
+	 * Peaks are the mountains with the detail of erosion. They take the place of Far from Mountains::Hole to the horizon.
 	 */
 	struct Terrain
 	{
@@ -52,6 +56,7 @@ namespace Slope
 		std::vector<float> Center, Near;        // Near = height above the plane -Grade * X.
 		std::vector<double> FarX, FarY;
 		std::vector<float> Far;                 // Full height, one row after the other.
+		std::shared_ptr<const Mountains> Peaks;
 	};
 
 	struct Course
@@ -123,6 +128,9 @@ namespace Slope
 }
 
 #include "CourseData.h" // The designs and the ground of all mountain courses.
+#ifndef NO_MOUNTAINS    // mountains.py needs the ground without them.
+#include "MountainData.h"
+#endif
 
 namespace RiderSim
 {
@@ -130,16 +138,18 @@ namespace Slope
 {
 	inline void AddSnowShapes(Course& C);
 	inline void OpenValley(Course& C);
+	inline void AddPeaks(Course& C, size_t Index);
 
 	inline const std::vector<Course>& All()
 	{
 		static const std::vector<Course> Courses = [] {
 			std::vector<Course> List;
 			AddMountains(List);
-			for (Course& C : List)
+			for (size_t Index = 0; Index < List.size(); ++Index)
 			{
-				OpenValley(C);
-				AddSnowShapes(C);
+				OpenValley(List[Index]);
+				AddSnowShapes(List[Index]);
+				AddPeaks(List[Index], Index);
 			}
 			return List;
 		}();
@@ -185,6 +195,9 @@ namespace Slope
 
 	inline double RampY(const Ramp& R) { return Center(R.Lip()) + R.Y; }
 
+	/** Y of a point at the distance Off from the centre line. In the distance, the bends of the line fade. */
+	inline double FarOffset(double Off, double Middle) { return Off + Middle * (1.0 - Smooth((std::abs(Off) - 150) / 1500)); }
+
 	/** Y of one column of the far mesh. The bends of the course fade in the distance, and the columns open like a fan at both ends. */
 	inline double FarLine(const Terrain& T, double X, double Middle, size_t Column)
 	{
@@ -193,15 +206,15 @@ namespace Slope
 		const double End = Terrain::X0 + (T.Rows - 1) * Terrain::Cell;
 		const double Fan = Smooth(std::max({0.0, -40 - X, X - End}) / 1800);
 		const double Off = T.FarY[Column] + (7500 * U * (0.3 + 0.7 * U * U) - T.FarY[Column]) * Fan;
-		return Off + Middle * (1.0 - Smooth((std::abs(Off) - 150) / 1500));
+		return FarOffset(Off, Middle);
 	}
 
 	/** Height of the coarse mountains. Works everywhere, but it is only exact at the points of the far mesh. */
-	inline double FarHeight(const Terrain& T, double X, double Y)
+	inline double CoarseHeight(const Terrain& T, double X, double Middle, double Off)
 	{
+		const double Y = FarOffset(Off, Middle);
 		const size_t Row = static_cast<size_t>(std::upper_bound(T.FarX.begin() + 1, T.FarX.end() - 1, X) - T.FarX.begin()) - 1;
 		const double U = std::clamp((X - T.FarX[Row]) / (T.FarX[Row + 1] - T.FarX[Row]), 0.0, 1.0);
-		const double Middle = Center(X);
 		size_t Low = 0, High = T.FarY.size() - 1;
 		while (High - Low > 1)
 		{
@@ -213,6 +226,25 @@ namespace Slope
 		const float* A = T.Far.data() + Row * T.FarY.size() + Low;
 		const float* B = A + T.FarY.size();
 		return (A[0] * (1 - V) + A[1] * V) * (1 - U) + (B[0] * (1 - V) + B[1] * V) * U;
+	}
+
+	/** Distance from the centre line on the map of the mountains, where its bends fade as in FarLine. */
+	inline double MapOff(double Middle, double Y)
+	{
+		double Off = Y - Middle;
+		for (int I = 0; I < 6; ++I) Off = Y - Middle * (1.0 - Smooth((std::abs(Off) - 150) / 1500));
+		return Off;
+	}
+
+	/** Height of the mountains around the course. */
+	inline double FarHeight(const Terrain& T, double X, double Y)
+	{
+		const double Middle = Center(X), Off = MapOff(Middle, Y);
+		if (!T.Peaks) return CoarseHeight(T, X, Middle, Off);
+		const double Part = Smooth(T.Peaks->Outside(X, Off) / 10 + 1);
+		if (Part >= 1) return T.Peaks->Height(X, Off);
+		const double Z = CoarseHeight(T, X, Middle, Off);
+		return Part > 0 ? Z + (T.Peaks->Height(X, Off) - Z) * Part : Z;
 	}
 
 	/** The ground from the elevation data, without ramps. */
@@ -441,6 +473,23 @@ namespace Slope
 			}
 		}
 		C.Land = T;
+	}
+
+	inline void AddPeaks([[maybe_unused]] Course& C, [[maybe_unused]] size_t Index)
+	{
+#ifndef NO_MOUNTAINS
+		if (Index >= std::size(MountainTexts)) return;
+		const std::shared_ptr<Terrain> T = std::make_shared<Terrain>(*C.Land);
+		const std::shared_ptr<Mountains> Peaks = std::make_shared<Mountains>(MountainTexts[Index]);
+		// A course with a new length needs new mountains (mountains.py). Until then it shows the coarse ones.
+		if (Peaks->HoleEnd < C.Length() + 40 || Peaks->HoleEnd > C.Length() + 160) return;
+		Peaks->Fit([&T](double X, double Off) {
+			const Spline S((X - Terrain::X0) / Terrain::Cell, T->Rows);
+			return CoarseHeight(*T, X, CenterOf(*T, S), Off);
+		});
+		T->Peaks = Peaks;
+		C.Land = T;
+#endif
 	}
 
 	/** True near a line that riders use. Scenery and buildings stay away from it. */

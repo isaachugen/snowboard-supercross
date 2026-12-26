@@ -2,6 +2,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
@@ -86,23 +87,59 @@ void ASnowField::Build()
 	BuildIce();
 }
 
+/** The material of the far mountains with the pictures of this course. Null if a part of it is missing. */
+UMaterialInterface* ASnowField::MakeMountainMaterial()
+{
+	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_Mountain.M_Mountain"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UTexture* Pictures[2] = {};
+	const TCHAR* const Ends[2] = {TEXT("a"), TEXT("b")};
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const FString Name = FString::Printf(TEXT("mountain_%d_%s"), Slope::Selected(), Ends[Index]);
+		const FString Path = FString::Printf(TEXT("/Game/Generated/Textures/%s.%s"), *Name, *Name);
+		Pictures[Index] = LoadObject<UTexture>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	if (!Parent || !Pictures[0] || !Pictures[1])
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SNOW ART: the far mountains use the plain snow material, because M_Mountain or its pictures are missing."));
+		return nullptr;
+	}
+	UMaterialInstanceDynamic* Made = UMaterialInstanceDynamic::Create(Parent, this);
+	Made->SetTextureParameterValue(TEXT("Shape"), Pictures[0]);
+	Made->SetTextureParameterValue(TEXT("Cover"), Pictures[1]);
+	return Made;
+}
+
 /** The mountains around the bands. They use the same points at the border, so there is no gap. */
 void ASnowField::BuildFar()
 {
-	const Shape::Mesh Mountains = Shape::MakeFar();
+	const Shape::FarMesh Mountains = Shape::MakeFar();
 	if (Mountains.Triangles.empty())
 	{
 		return;
 	}
-	TArray<FVector> Vertices, Normals;
-	TArray<FLinearColor> Colors;
-	ToSnowArrays(Mountains, Vertices, Normals, Colors);
-	const TArray<int32> Triangles(Mountains.Triangles.data(), static_cast<int32>(Mountains.Triangles.size()));
-	UProceduralMeshComponent* Far = NewMesh();
-	Far->SetCastShadow(false);
-	Far->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, TArray<FVector2D>(), Colors,
-		TArray<FProcMeshTangent>(), false);
-	Far->SetMaterial(0, SnowMaterial);
+	MountainMaterial = MakeMountainMaterial();
+	for (size_t Group = 0; Group < Mountains.Groups.size(); ++Group)
+	{
+		// The first group is the ground beside the course. It has the same material as the course.
+		const bool bPictures = Group > 0 && MountainMaterial;
+		std::vector<Slope::Point> Places;
+		const Shape::Mesh Part = Shape::FarGroup(Mountains, Group, bPictures, Places);
+		TArray<FVector> Vertices, Normals;
+		TArray<FLinearColor> Colors;
+		ToSnowArrays(Part, Vertices, Normals, Colors);
+		TArray<FVector2D> Uvs;
+		Uvs.Reserve(Vertices.Num());
+		for (const Slope::Point& Place : Places)
+		{
+			Uvs.Add(FVector2D(Place.X, Place.Y));
+		}
+		const TArray<int32> Triangles(Part.Triangles.data(), static_cast<int32>(Part.Triangles.size()));
+		UProceduralMeshComponent* Far = NewMesh();
+		Far->SetCastShadow(false);
+		Far->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, Uvs, Colors, TArray<FProcMeshTangent>(), false);
+		Far->SetMaterial(0, bPictures ? MountainMaterial.Get() : SnowMaterial.Get());
+	}
 }
 
 bool ASnowField::IsOpen(int32 CellX, int32 CellY) const
