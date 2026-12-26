@@ -1183,13 +1183,17 @@ def paint_sheet(size):
         w, h = RECT[name][2:]
         p.fill(at, np.ones_like(u), SAND, 0.82)
         if name == "pelvis":
-            for x in (0, w / 2, w):
-                p.seam(at, u - x, v)
-            p.fill(at, step(-v, -0.030), SANDLOW, 0.8)
+            # Strong dark cloth on the seat and the hips, as on real snow trousers.
+            p.fill(at, np.ones_like(u), INK, 0.85)
+            p.seam(at, v - 0.030, u)
             continue
         # The first half of the pattern goes along the outer side, from front to back (left) or back to front (right).
         front, back = (0.0, 0.40) if name == "leg_l" else (0.40, 0.0)
         outer, inner = 0.20 * w, 0.62 * w
+        x = u / w if name == "leg_l" else (0.8 - u / w) % 1.0      # 0 = front, 0.4 = outer side, 0.8 = back.
+        low = 0.055 + 0.115 * smooth((x - 0.42) / 0.16)
+        p.fill(at, step(-v, 0) + step(low - v, 0), INK, 0.85)
+        p.seam(at, v - low, u)
         p.seam(at, u - outer, v)
         p.seam(at, u - inner, v)
         knee = box(u, v, *((0.0, 0.155) if name == "leg_l" else (0.235, 0.375)), 0.245, 0.475, 0.003)
