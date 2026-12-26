@@ -532,6 +532,12 @@ private:
 		const double Radius = Top.Model->Radius * Top.Scale, Out = std::abs(Off(Top.X, Top.Y)) - 0.3 * Radius;
 		Foot(Top, Side);
 		double Ends[2] = {0.62 * Radius, 0.62 * Radius};
+		if (!bWide)
+		{
+			// The riders see the snow behind the outer end of the summit. A second cliff hides it.
+			if (const Item* Cover = Raise(Find("cliff_wall"), Top.X - 0.15 * Radius, Side, Out + 0.7 * Radius, 0.75 * Tall, {true, 0.3, 0.6, 0.05, 41})) Foot(Item(*Cover), Side);
+			--Parts;
+		}
 		for (int K = 1; K < Parts; ++K)
 		{
 			const int Way = K % 2;
@@ -553,7 +559,7 @@ private:
 	{
 		for (const double Out : {0.0, 14.0, 30.0})
 		{
-			for (const double Shift : {0.0, 22.0, -22.0, 44.0, -44.0, 66.0, -66.0, 88.0, -88.0})
+			for (const double Shift : {0.0, 22.0, -22.0, 44.0, -44.0, 66.0, -66.0, 88.0, -88.0, 115.0, -115.0})
 			{
 				if (Massif(X + Shift, Side, Distance + Out, Tall, Parts, bWide)) return;
 			}
@@ -667,7 +673,7 @@ private:
 	/** Rocks of 2 to 6 m along the edge, where the rider feels the speed. More near the moments and on Hammer Ridge. */
 	void EdgeRocks()
 	{
-		const double Many = Slope::Active().Props == Slope::Scenery::Rocks ? 1.45 : Slope::Active().Props == Slope::Scenery::Trees ? 0.8 : 1.15;
+		const double Many = Slope::Active().Props == Slope::Scenery::Rocks ? 1.45 : Slope::Active().Props == Slope::Scenery::Trees ? 0.65 : 1.15;
 		for (const double Side : {-1.0, 1.0})
 		{
 			for (double X = Random(30, 60); X < Finish + 150; X += Random(9, 38) / (Many * (0.4 + Drama(X, Side))))
@@ -693,7 +699,7 @@ private:
 			for (double X = 20; X < Finish + 170; X += Random(2.5, 7))
 			{
 				// Soft openings along the edge.
-				if (Slope::Patches(X / 34, 40 + 9 * Side) < 0.3) continue;
+				if (Slope::Patches(X / 34, 40 + 9 * Side) < 0.34) continue;
 				const double Across = Slope::HalfWidth + 5 + 27 * std::pow(Random(), 1.4), Y = Slope::Center(X) + Side * Across;
 				if (Woods(X, Y) < 0.22) continue;
 				const double Pick = Random();

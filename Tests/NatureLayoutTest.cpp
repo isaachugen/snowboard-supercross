@@ -128,7 +128,7 @@ int main(int Count, char** Values)
 				double Summit = 0;
 				for (const NatureLayout::Item& I : Items)
 				{
-					if (I.Kind != NatureLayout::Class::Cliff || std::abs(I.X - M.X) > 125 || (I.Y - Slope::Center(I.X)) * Side < 0) continue;
+					if (I.Kind != NatureLayout::Class::Cliff || std::abs(I.X - M.X) > 150 || (I.Y - Slope::Center(I.X)) * Side < 0) continue;
 					const NatureLayout::Turner Turn(I);
 					for (const NatureLayout::Spot& S : I.Model->Shown)
 					{
