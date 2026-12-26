@@ -75,6 +75,11 @@ void ASnowField::Build()
 	};
 	SnowMaterial = Find(TEXT("/Game/Generated/M_Snow.M_Snow"), FLinearColor(0.78f, 0.82f, 0.88f));
 	IceMaterial = Find(TEXT("/Game/Generated/M_Ice.M_Ice"), FLinearColor(0.16f, 0.45f, 0.70f));
+	CaveMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_IceCave.M_IceCave"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!CaveMaterial)
+	{
+		CaveMaterial = SnowMaterial;
+	}
 
 	const int32 Count = Shape::BandCount();
 	for (int32 Band = 0; Band < Count; ++Band)
@@ -238,8 +243,9 @@ void ASnowField::RemoveOldestTile()
 	UpdateHoles(Key / Shape::TilesAcross * Shape::TileCells / Shape::BandCells);
 }
 
-void ASnowField::BeginStrip()
+void ASnowField::BeginStrip(bool bInTunnel)
 {
+	bCaveStrip = bInTunnel;
 	if (Strips.Num() >= MaxStrips)
 	{
 		if (Strips[0])
@@ -299,7 +305,7 @@ void ASnowField::ShowStrip(int32 From)
 		const TArray<int32> Triangles(Order.data(), static_cast<int32>(Order.size()));
 		Mesh->CreateMeshSection_LinearColor(0, StripVertices, Triangles, StripNormals, TArray<FVector2D>(), StripColors,
 			TArray<FProcMeshTangent>(), false);
-		Mesh->SetMaterial(0, SnowMaterial);
+		Mesh->SetMaterial(0, bCaveStrip ? CaveMaterial : SnowMaterial);
 	}
 	else
 	{
@@ -355,9 +361,10 @@ void ASnowField::LowerSnow(int32 From)
 
 void ASnowField::Ride(const FVector2D& To, const FVector2D& Direction, const SnowRibbon::Contact& Contact, bool bBegin)
 {
-	if (bBegin || Strips.IsEmpty())
+	const bool bInTunnel = Contact.Tunnel >= 0;
+	if (bBegin || Strips.IsEmpty() || bInTunnel != bCaveStrip)
 	{
-		BeginStrip();
+		BeginStrip(bInTunnel);
 		Path.Begin(To.X, To.Y, Direction.X, Direction.Y, Contact);
 		ShowStrip(0);
 		LowerSnow(0);
@@ -369,7 +376,7 @@ void ASnowField::Ride(const FVector2D& To, const FVector2D& Direction, const Sno
 	// A long frame can fill more than one strip.
 	for (int32 Guard = 0; bFull && Guard < 8; ++Guard)
 	{
-		BeginStrip();
+		BeginStrip(bInTunnel);
 		Path.Next();
 		bFull = Path.Go(To.X, To.Y, Direction.X, Direction.Y, Contact);
 		ShowStrip(0);

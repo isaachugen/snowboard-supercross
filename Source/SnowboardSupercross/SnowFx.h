@@ -138,19 +138,24 @@ public:
 	}
 
 	/** Where and when the rider touches the snow again, without more input. */
-	static bool FindLanding(const RiderSim::Rider& R, Vec& Place, double& Seconds)
+	static bool FindLanding(const RiderSim::Rider& R, Vec& Place, double& Seconds, int* Below = nullptr)
 	{
 		constexpr double Dt = 0.05;
 		Vec P = R.Pos, V = R.Vel;
+		int Tunnel = R.Tunnel;
 		for (Seconds = Dt; Seconds < 8; Seconds += Dt)
 		{
 			V.Z -= (V.Z > 0 ? R.T.GravityUp : R.T.GravityDown) * Dt;
 			if (V.Size() > R.T.MaxSpeed) V = V.Unit() * R.T.MaxSpeed;
+			const Vec Old = P;
 			P = P + V * Dt;
-			const double Ground = RiderSim::Slope::Height(P.X, P.Y);
+			Tunnel = RiderSim::Slope::NextTunnel(Tunnel, Old, P);
+			RiderSim::Slope::HoldInTunnel(Tunnel, P, V, Dt);
+			const double Ground = RiderSim::Slope::GroundHeight(Tunnel, P.X, P.Y);
 			if (P.Z > Ground) continue;
 			Place = P - V * std::min(Dt, (Ground - P.Z) / std::max(5.0, -V.Z));
-			Place.Z = RiderSim::Slope::Height(Place.X, Place.Y);
+			Place.Z = RiderSim::Slope::GroundHeight(Tunnel, Place.X, Place.Y);
+			if (Below) *Below = Tunnel;
 			return true;
 		}
 		return false;
@@ -170,6 +175,13 @@ public:
 			Emit(R, Dt);
 			for (Pool* P : {&Spray, &Sparks, &Motes, &Drifts, &Lines}) P->Step(Dt);
 			StepFlakes(Dt);
+			Roof += ((SnowRibbon::TunnelBelow(R) >= 0 ? 1.0 : 0.0) - Roof) * std::min(1.0, 7.0 * Dt);
+			if (const int Tunnel = SnowRibbon::TunnelBelow(R); Tunnel >= 0)
+			{
+				const TunnelMesh::Tone L = TunnelMesh::Arrives(TunnelMesh::PlanOf(Tunnel), R.Pos + Vec{0, 0, 0.8}, {0, 0, 1});
+				const auto Soft = [](double V) { return static_cast<float>(std::clamp(0.12 + 0.95 * V, 0.0, 1.0)); };
+				RoofLight = {Soft(L.R), Soft(L.G), Soft(L.B)};
+			}
 			StepRibbon(R, Dt);
 			const bool bShow = R.bAir && R.AirTime > 0.15;
 			MarkerAlpha += ((bShow ? 1.0 : 0.0) - MarkerAlpha) * std::min(1.0, (bShow ? 8.0 : 20.0) * Dt);
@@ -211,7 +223,7 @@ private:
 		for (Pool* P : {&Spray, &Sparks, &Motes, &Drifts, &Lines}) P->Clear();
 		RibbonAge.fill(1e9);
 		RibbonStep = 0;
-		TurnRate = CarveNow = Heat = MarkerAlpha = 0;
+		TurnRate = CarveNow = Heat = MarkerAlpha = Roof = 0;
 		Rate = 1;
 		for (Vec& F : Flake)
 		{
@@ -268,10 +280,10 @@ private:
 		const double Speed = R.Vel.Size();
 		const double Fast = std::clamp((Speed - 6.0) / 34.0, 0.0, 1.3);
 		const bool bSnow = !R.bAir && R.Rail < 0;
-		const Vec N = RiderSim::Slope::Normal(R.Pos.X, R.Pos.Y);
+		const Vec N = R.GroundUp();
 		PlaneX = -N.X / N.Z;
 		PlaneY = -N.Y / N.Z;
-		PlaneZ = RiderSim::Slope::Height(R.Pos.X, R.Pos.Y) - PlaneX * R.Pos.X - PlaneY * R.Pos.Y;
+		PlaneZ = R.Ground(R.Pos.X, R.Pos.Y) - PlaneX * R.Pos.X - PlaneY * R.Pos.Y;
 
 		const Vec Move = R.Pos - LastPos;
 		// The board as the player sees it: in a hard turn it stands more across the path.
@@ -389,7 +401,7 @@ private:
 		}
 
 		// Low clouds that the wind moves over the snow, near the path ahead.
-		for (int I = Owed(DriftRest, 16, Dt); I > 0; --I)
+		for (int I = Owed(DriftRest, R.Tunnel >= 0 ? 0 : 16, Dt); I > 0; --I)
 		{
 			Particle P;
 			const double X = R.Pos.X + Rand(4.0, 26.0) + 0.7 * R.Vel.X;
@@ -515,7 +527,7 @@ private:
 			P.Age = 0.5;
 			P.FadeIn = 0;
 			P.Stretch = 0.011; // About the time that a camera shutter is open.
-			P.Alpha = 0.85 * std::clamp((P.Pos - Eye.Pos).Dot(Eye.Forward) * 0.5 - 0.6, 0.0, 1.0) * std::clamp((1.6 * BoxSide - (P.Pos - Eye.Pos).Size()) / 5.0, 0.0, 1.0);
+			P.Alpha = 0.85 * (1 - 0.9 * Roof) * std::clamp((P.Pos - Eye.Pos).Dot(Eye.Forward) * 0.5 - 0.6, 0.0, 1.0) * std::clamp((1.6 * BoxSide - (P.Pos - Eye.Pos).Size()) / 5.0, 0.0, 1.0);
 			Quad(Flakes, P, CameraVel);
 		}
 		for (int I = 0; I < Drifts.Num(); ++I) Quad(Flakes, Drifts[I], {});
@@ -535,20 +547,21 @@ private:
 		}
 	}
 
-	static Vec OnSnow(double X, double Y, double Lift) { return {X, Y, RiderSim::Slope::Height(X, Y) + Lift}; }
+	/** The visible floor of a tunnel is a little lower than the riding height. */
+	static Vec OnSnow(int Tunnel, double X, double Y, double Lift) { return {X, Y, RiderSim::Slope::GroundHeight(Tunnel, X, Y) + Lift - (Tunnel >= 0 ? 0.08 : 0.0)}; }
 
 	/** The shadow is directly below the rider. The ring is at the landing point and closes as the rider comes down. */
 	void BuildGround(const RiderSim::Rider& R)
 	{
 		if (MarkerAlpha < 0.02 || !R.bAir) return;
-		const double High = std::max(0.0, R.Pos.Z - RiderSim::Slope::Height(R.Pos.X, R.Pos.Y));
+		const double High = std::max(0.0, R.Pos.Z - R.Ground(R.Pos.X, R.Pos.Y));
 		const double Half = 1.1 + 0.05 * std::min(20.0, High);
 		std::array<Vec, (ShadowCells + 1) * (ShadowCells + 1)> Grid;
 		for (int I = 0; I <= ShadowCells; ++I)
 		{
 			for (int J = 0; J <= ShadowCells; ++J)
 			{
-				Grid[static_cast<size_t>(I * (ShadowCells + 1) + J)] = OnSnow(R.Pos.X + Half * (2.0 * J / ShadowCells - 1), R.Pos.Y + Half * (2.0 * I / ShadowCells - 1), 0.10);
+				Grid[static_cast<size_t>(I * (ShadowCells + 1) + J)] = OnSnow(R.Tunnel, R.Pos.X + Half * (2.0 * J / ShadowCells - 1), R.Pos.Y + Half * (2.0 * I / ShadowCells - 1), 0.10);
 			}
 		}
 		const double Dark = MarkerAlpha * (0.72 - 0.018 * std::min(20.0, High));
@@ -563,7 +576,8 @@ private:
 
 		Vec Place;
 		double Seconds = 0;
-		if (!FindLanding(R, Place, Seconds)) return;
+		int Below = -1;
+		if (!FindLanding(R, Place, Seconds, &Below)) return;
 		const double Radius = 1.0 + 1.6 * std::min(2.5, Seconds);
 		const double Wide = 0.20 + 0.006 * (Place - Eye.Pos).Size();
 		const Color Tint = Seconds < 0.5 ? Color{1.0f, 0.20f, 0.02f} : Color{0.0f, 0.24f, 0.85f};
@@ -572,7 +586,7 @@ private:
 			const auto At = [&](int Step, double Size)
 			{
 				const double A = 2 * RiderSim::Pi * Step / RingQuads;
-				return OnSnow(Place.X + Size * std::cos(A), Place.Y + Size * std::sin(A), 0.14);
+				return OnSnow(Below, Place.X + Size * std::cos(A), Place.Y + Size * std::sin(A), 0.14);
 			};
 			PutQuad(Target, {At(I, Radius - Wide), At(I + 1, Radius - Wide), At(I + 1, Radius + Wide), At(I, Radius + Wide)}, Tint, 0.85 * MarkerAlpha);
 		}
@@ -624,6 +638,13 @@ private:
 		for (size_t I = 0; I < 4; ++I)
 		{
 			Color Tint = P.Tint;
+			if (L == Snow && Roof > 0.01)
+			{
+				const float Dim = static_cast<float>(Roof);
+				Tint.R *= 1 + (RoofLight.R - 1) * Dim;
+				Tint.G *= 1 + (RoofLight.G - 1) * Dim;
+				Tint.B *= 1 + (RoofLight.B - 1) * Dim;
+			}
 			if (L == Snow && P.Stretch <= 0)
 			{
 				// The lower half of a cloud is in shadow. This shows its shape on white snow.
@@ -679,6 +700,8 @@ private:
 	std::array<Vec, RibbonPoints> RibbonPos{}, RibbonSide{};
 	std::array<double, RibbonPoints> RibbonAge{}, RibbonHeat{};
 	double RibbonStep = 0, Heat = 0, MarkerAlpha = 0;
+	double Roof = 0;           // 1 = in an ice tunnel.
+	Color RoofLight;           // The light there. The particles have no light of their own.
 	Color RibbonTint{1.0f, 0.27f, 0.01f};
 
 	View Eye;

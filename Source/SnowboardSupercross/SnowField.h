@@ -47,7 +47,7 @@ private:
 	void UpdateTile(FTile& Tile, bool bCreate);
 	void AddTile(int32 Key);
 	void RemoveOldestTile();
-	void BeginStrip();
+	void BeginStrip(bool bInTunnel);
 	void ShowStrip(int32 From);
 	void LowerSnow(int32 From);
 
@@ -60,6 +60,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> IceMaterial;
 
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> CaveMaterial; // The floor of an ice tunnel shows its own light.
+
 	TMap<int32, FTile> Tiles;
 	TArray<int32> TileOrder; // Oldest first.
 
@@ -67,6 +70,7 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UProceduralMeshComponent>> Strips;
 	SnowRibbon::Path Path;
+	bool bCaveStrip = false;
 	std::vector<SnowRibbon::Row> StripRows;
 	TArray<FVector> StripVertices, StripNormals;
 	TArray<FLinearColor> StripColors;

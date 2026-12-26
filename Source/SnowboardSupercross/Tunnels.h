@@ -378,12 +378,19 @@ namespace Slope
 		return false;
 	}
 
+	/** True if a camera at X belongs into the tunnel of its rider, or into the one that the rider has just left. */
+	inline bool CameraInTunnel(int Index, int Last, double X)
+	{
+		if (Index < 0 && Last < 0) return false;
+		const Tunnel& T = ActiveTunnel(Index >= 0 ? Index : Last);
+		return X < T.Exit + DropLength && X >= T.Mouth - TunnelIn - (Index >= 0 ? 6 : 0) && (Index >= 0 || X >= T.Mouth);
+	}
+
 	/** Keeps the camera in the same tunnel as the rider, away from the walls and the roof. Last = the last tunnel of the rider. */
 	inline void HoldCamera(int Index, int Last, Vec& Eye)
 	{
-		if (Index < 0 && Last < 0) return;
+		if (!CameraInTunnel(Index, Last, Eye.X)) return;
 		const Tunnel& T = ActiveTunnel(Index >= 0 ? Index : Last);
-		if (Eye.X >= T.Exit + DropLength || Eye.X < T.Mouth - TunnelIn - 6 || (Index < 0 && Eye.X < T.Mouth)) return;
 		const double X = std::min(Eye.X, T.Exit), Before = std::max(0.0, T.Mouth - X), Floor = TunnelFloor(T, X), Middle = TunnelMiddle(T, X);
 		const double Most = T.High - 1.1 + 0.6 * Before;
 		Eye.Z = Floor + std::clamp(Eye.Z - Floor, 0.9, Most);

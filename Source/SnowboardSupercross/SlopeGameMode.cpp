@@ -3,6 +3,7 @@
 #include "CourseNature.h"
 #include "CourseProps.h"
 #include "CourseSky.h"
+#include "CourseTunnels.h"
 #include "CourseVenue.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -100,6 +101,10 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	{
 		Nature->Destroy();
 	}
+	if (Tunnels)
+	{
+		Tunnels->Destroy();
+	}
 	Snow = GetWorld()->SpawnActor<ASnowField>();
 	if (Snow)
 	{
@@ -119,6 +124,11 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	if (Nature)
 	{
 		Nature->Build(ACourseNature::HasCourseRocks());
+	}
+	Tunnels = GetWorld()->SpawnActor<ACourseTunnels>();
+	if (Tunnels)
+	{
+		Tunnels->Build();
 	}
 	if (Sky)
 	{

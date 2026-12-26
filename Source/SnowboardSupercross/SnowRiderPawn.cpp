@@ -339,8 +339,8 @@ void ASnowRiderPawn::UpdateBody(const FRiderInput& Input, float DeltaSeconds, bo
 	if (Rider.bAir && Rider.Vel.Z < 0.0)
 	{
 		// The legs open in the last 0.35 s before the snow.
-		const double Above = Rider.Pos.Z - RiderSim::Slope::Height(Rider.Pos.X, Rider.Pos.Y);
-		const double Closing = -RiderSim::Slope::Normal(Rider.Pos.X, Rider.Pos.Y).Dot(Rider.Vel);
+		const double Above = Rider.Pos.Z - Rider.Ground(Rider.Pos.X, Rider.Pos.Y);
+		const double Closing = -Rider.GroundUp().Dot(Rider.Vel);
 		Now.Near = FMath::Clamp(1.4 - 4.0 * Above / FMath::Max(Closing, 1.0), 0.0, 1.0);
 	}
 
@@ -380,7 +380,9 @@ void ASnowRiderPawn::PressSnow(double Steer)
 		const double Slip = SnowRibbon::SlipAngle(Rider.Heading, Rider.Vel);
 		const double Angle = FMath::DegreesToRadians(Rider.Heading - Slip);
 		const FVector2D Way(FMath::Cos(Angle), FMath::Sin(Angle));
-		Snow->Ride(Now, Way, SnowRibbon::BoardContact(Steer, FMath::DegreesToRadians(SnowRibbon::ShownSlip(Slip)), Rider.Impact), !bWasOnSnow || (Now - LastPress).Size() > 6.0);
+		SnowRibbon::Contact Contact = SnowRibbon::BoardContact(Steer, FMath::DegreesToRadians(SnowRibbon::ShownSlip(Slip)), Rider.Impact);
+		Contact.Tunnel = SnowRibbon::TunnelBelow(Rider);
+		Snow->Ride(Now, Way, Contact, !bWasOnSnow || (Now - LastPress).Size() > 6.0);
 	}
 	bWasOnSnow = bOnSnow;
 	LastPress = Now;
@@ -399,7 +401,7 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 	}
 	else
 	{
-		Up = ToUnreal(RiderSim::Slope::Normal(Rider.Pos.X, Rider.Pos.Y)).GetSafeNormal();
+		Up = ToUnreal(Rider.GroundUp()).GetSafeNormal();
 		Forward = ToUnreal(Rider.Forward()).GetSafeNormal();
 		// A hard turn shows as a drift.
 		if (Rider.Rail < 0)
@@ -492,7 +494,10 @@ void ASnowRiderPawn::UpdateCamera(float DeltaSeconds, bool bSnap)
 	const double Back = FMath::Lerp(750.0, 430.0, static_cast<double>(TuckView));
 	const double High = FMath::Lerp(250.0, 130.0, static_cast<double>(TuckView));
 	FVector Eye = Location - LookDirection * Back + FVector(0.0, 0.0, High);
-	const double Lowest = (RiderSim::Slope::Height(Eye.X / 100.0, Eye.Y / 100.0) + 0.9) * 100.0;
+	// Behind a rider who has left a tunnel, the camera is still in it.
+	const int Inside = Rider.Tunnel >= 0 ? Rider.Tunnel : Rider.LastTunnel;
+	const bool bInside = RiderSim::Slope::CameraInTunnel(Rider.Tunnel, Rider.LastTunnel, Eye.X / 100.0);
+	const double Lowest = (RiderSim::Slope::GroundHeight(bInside ? Inside : -1, Eye.X / 100.0, Eye.Y / 100.0) + 0.9) * 100.0;
 	Eye.Z = FMath::Max(Eye.Z, Lowest);
 	// High enough to show the mountains and the sky. The rider is in the lower part of the picture.
 	const double Ahead = FMath::Lerp(340.0, 250.0, static_cast<double>(TuckView));
@@ -524,6 +529,13 @@ void ASnowRiderPawn::UpdateCamera(float DeltaSeconds, bool bSnap)
 	Eye += (RightSide * Motion.Side + FVector::UpVector * Motion.Up) * (100.0 * CameraMotion);
 	Eye.Z = FMath::Max(Eye.Z, Lowest);
 	View += FRotator(Motion.Pitch, Motion.Yaw, Motion.Roll) * CameraMotion;
+	if (bInside)
+	{
+		// Never in the ice.
+		RiderSim::Vec Held{Eye.X / 100.0, Eye.Y / 100.0, Eye.Z / 100.0};
+		RiderSim::Slope::HoldCamera(Rider.Tunnel, Rider.LastTunnel, Held);
+		Eye = FVector(Held.X, Held.Y, Held.Z) * 100.0;
+	}
 	Camera->SetWorldLocationAndRotation(Eye, View);
 
 	// A wider view increases the sense of speed.

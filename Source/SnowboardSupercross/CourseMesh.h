@@ -184,6 +184,7 @@ inline Vec ShadeNormal(double X, double Y)
 		if (U > -0.3 && U <= 0.5) { X -= U + 0.3; break; }
 		if (U > 0.5 && U < Slope::DropLength + 0.3) { X += Slope::DropLength + 0.3 - U; break; }
 	}
+	X = Slope::TunnelLightX(X, Y);
 	const Vec N = Slope::Normal(X, Y);
 	if (!Slope::Active().Land) return N;
 	const Detail D = DetailAt(X, Y);
