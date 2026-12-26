@@ -24,7 +24,7 @@ struct Item
 
 constexpr double Margin = 2.0;                             // Free snow between the rideable part and the first solid thing.
 constexpr double Line = Slope::HalfWidth + Margin;         // Nets and prints.
-constexpr double LiftOff = Slope::HalfWidth + 11.0;        // The middle of the lift.
+constexpr double LiftOff = 86.0;        // The middle of the lift.
 constexpr double LiftHigh = 11.4, LiftSide = 2.7;          // See lift_tower in Art/make_venue.py.
 constexpr double StationHigh = 4.2;
 constexpr double StartX = 12.0;                            // The start house is in front of the riders.
@@ -453,11 +453,11 @@ private:
 		for (int K = 0; K <= Count; ++K) Towers.push_back(MakeSupport(TowerX(First + 25 + (Last - First - 50) * K / Count, LiftWay), LiftWay, false));
 		Towers.push_back(MakeSupport(Last, LiftWay, true));
 		// Where a hill comes too near to the cable, add a tower in the middle.
-		for (int Pass = 0; Pass < 3; ++Pass)
+		for (int Pass = 0; Pass < 4; ++Pass)
 		{
 			for (size_t K = 0; K + 1 < Towers.size(); ++K)
 			{
-				if (Towers[K + 1].X - Towers[K].X > 24 && Space(Towers[K], Towers[K + 1]) < 5.0)
+				if (Towers[K + 1].X - Towers[K].X > 13 && Space(Towers[K], Towers[K + 1]) < 5.0)
 				{
 					Towers.insert(Towers.begin() + static_cast<std::ptrdiff_t>(K) + 1, MakeSupport(TowerX((Towers[K].X + Towers[K + 1].X) / 2, LiftWay), LiftWay, false, 2.0));
 					++K;

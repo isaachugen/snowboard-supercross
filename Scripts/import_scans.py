@@ -18,7 +18,7 @@ TAG = "ScanHash"
 VERSION = "1"  # Change it to import everything again.
 PARENT_TAG = "ScanParent"
 PARENT_VERSION = "2"  # Change it to make the two parent materials again. The meshes stay.
-FAR_SCREEN_SIZE = 0.12  # The far version starts when the object fills this part of the screen height.
+FAR_SCREEN_SIZE = 0.15  # The far version starts when the object fills this part of the screen height.
 
 Assets = unreal.EditorAssetLibrary
 Lib = unreal.MaterialEditingLibrary
