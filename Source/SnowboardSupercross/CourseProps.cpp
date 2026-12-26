@@ -302,14 +302,32 @@ void ACourseProps::BuildMountains()
 	// SnowField shows the mountains. Only the trees on the slopes outside the course are here.
 	const std::vector<CourseMesh::FarTree> Forest = CourseMesh::FarTrees();
 	if (Forest.empty()) return;
-	// Three crossed pictures of a complete tree: 6 triangles each, less than a cone.
+	// Crossed pictures of a complete tree: 6 or 8 triangles each, less than a cone.
+	// First the pictures of the firs that are near the course, so that the forest has one look. The scales are for 10 m.
 	TArray<UInstancedStaticMeshComponent*> FarModels;
+	TArray<double> FarScales;
+	const TPair<const TCHAR*, double> FarFirs[] = {{TEXT("fir_tall_far"), 0.80}, {TEXT("fir_mid_far"), 1.10}};
+	for (const TPair<const TCHAR*, double>& Fir : FarFirs)
+	{
+		if (UInstancedStaticMeshComponent* Set = NewModel(Fir.Key, true, true))
+		{
+			Set->SetCastShadow(false);
+			FarModels.Add(Set);
+			FarScales.Add(Fir.Value);
+		}
+	}
+	const bool bFirs = !FarModels.IsEmpty();
 	for (const TCHAR* Name : {TEXT("tree_a_lod2"), TEXT("tree_b_lod2"), TEXT("tree_c_lod2")})
 	{
+		if (bFirs)
+		{
+			break;
+		}
 		if (UInstancedStaticMeshComponent* Set = NewModel(Name, true))
 		{
 			Set->SetCastShadow(false);
 			FarModels.Add(Set);
+			FarScales.Add(1.0);
 		}
 	}
 	if (!FarModels.IsEmpty())
@@ -320,7 +338,7 @@ void ACourseProps::BuildMountains()
 			// Neighbours get different directions.
 			const double Turn = FMath::Fmod(Count * 137.5, 360.0);
 			Place(FarModels[Count % FarModels.Num()], FVector(Tree.Foot.X, Tree.Foot.Y, Tree.Foot.Z) - FVector(0.0, 0.0, 0.2),
-				FVector(Tree.Size), FRotator(0.0, Turn, 0.0));
+				FVector(Tree.Size * FarScales[Count % FarScales.Num()]), FRotator(0.0, Turn, 0.0));
 			++Count;
 		}
 		return;

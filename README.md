@@ -70,9 +70,10 @@ and the game loads that file at the next start.
 ## Models
 
 `Scripts/mac.sh` runs `Scripts/in_unreal.py` in the editor. That runs `make_materials.py`, and then each `make_*_materials.py` and `import_*.py`.
-It imports the models in `Art/models` and the textures in `Art/textures` into `/Game/Generated`.
-It does this again when one of these files changes. If a model is missing, the game uses simple shapes.
-To see problems, search the log for `SNOW ART`.
+Each script is one group: `make_materials` uses `Art/models` and `Art/textures`, and `import_<name>` uses `Art/<name>`.
+Only a group with a changed file runs again. If a group fails, `mac.sh` prints its name, and the next start tries again.
+If a model is missing, the game uses simple shapes. To see problems, search the log for `SNOW ART` and `ART IMPORT`.
+To import a group again, delete `Content/Generated/Stamps/<group>.txt`.
 The models come from code (needs `pip install bpy`): `python Art/make_foliage.py branches surfaces`, then `python Art/make_models.py`, then `python Art/make_foliage.py far`. `python Art/render_sheets.py FOLDER` makes check pictures.
 
 ## Effects and race display

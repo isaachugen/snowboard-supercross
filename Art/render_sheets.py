@@ -499,12 +499,11 @@ def crash_base(pose, base):
     return base @ middle @ Matrix.Rotation(math.radians(-90), 4, "X") @ middle.inverted()
 
 
-def pose_sheet(path, names, columns, wide):
-    """Two rows for each group of poses: first from the front (chest side), then from behind, as in the game."""
+def pose_sheet(path, names, columns, wide, down=2.75, middle_up=0.75):
+    """down is the height of one row in metres. Two rows for each group of poses: first from the front (chest side), then from behind, as in the game."""
     scene()
     everything = {p["name"]: p for p in poses()}
     tilt = 20.0  # Camera angle, degrees down.
-    down = 2.75  # Height of one row in the picture, metres.
     deep = down / math.sin(math.radians(tilt))
     row = 0
     for first in range(0, len(names), columns):
@@ -518,7 +517,7 @@ def pose_sheet(path, names, columns, wide):
             row += 1
     high = down * row
     eye = Vector((-math.cos(math.radians(tilt)), 0, math.sin(math.radians(tilt)))) * (60 + deep * row)
-    middle = Vector((-(row - 1) * deep / 2, 0, 0.75))
+    middle = Vector((-(row - 1) * deep / 2, 0, middle_up))
     width = columns * wide + 0.3
     pixels = 2000
     bpy.context.scene.cycles.samples = 24
@@ -566,6 +565,15 @@ def contact(path):
 WARM = (1.0, 0.93, 0.84)
 
 
+def scan(name, matrix):
+    """One model from Art/scans, with its own pictures."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "scans", name + ".glb"))
+    for made in set(bpy.data.objects) - before:
+        if made.parent is None:
+            made.matrix_world = matrix @ made.matrix_world
+
+
 def look(kind, path):
     """The materials in a low sun, from the height of the game camera."""
     samples = 16
@@ -574,8 +582,9 @@ def look(kind, path):
         everything = {p["name"]: p for p in poses()}
         for name, base in (("ride", at(0, 0, 0, 0)), ("carve right", at(1.5, 2.6, 0, -20)), ("Indy", at(2, -2.8, 0.8, -40))):
             rider(everything[name], base)
-        for name, x, y, yaw in (("tree_a", 14, -8, 30), ("tree_d", 18, 8, 80), ("tree_c", 26, 14, 0), ("tree_b", 34, -14, 0),
-                                ("rock_a", 9, 5.5, 40), ("rock_c", 12, -5, 0), ("ice_a", 24, 2.5, 10), ("ice_c", 22, -3, 50)):
+        for name, x, y, size in (("fir_tall", 15, -9, 0.8), ("fir_mid", 18, 8.5, 1.1), ("fir_mid", 27, 15, 0.9), ("fir_tall", 34, -15, 0.9)):
+            scan(name, at(x, y, 0, 0) @ Matrix.Scale(size, 4))
+        for name, x, y, yaw in (("rock_a", 9, 5.5, 40), ("rock_c", 12, -5, 0), ("ice_a", 24, 2.5, 10), ("ice_c", 22, -3, 50)):
             place(name, at(x, y, 0, yaw))
         view = (-5.0, 0, 2.3), (3, 0, 1.0), 24
     elif kind == "mountain":
@@ -590,6 +599,8 @@ def look(kind, path):
         for k, name in enumerate(("tree_a", "tree_b", "tree_c")):
             for part, far, shift in (("", 16, -8.5), ("_lod1", 32, 0), ("_lod2", 75, 24)):
                 place(name + part, at(far, shift + (k - 1) * 5.2 * (far / 16) ** 0.35, 0, 30 + 50 * k))
+        for k, (name, size) in enumerate((("fir_tall_far", 0.8), ("fir_mid_far", 1.1))):
+            scan(name, at(75, 42 + k * 8, 0, 0) @ Matrix.Scale(size, 4))
         view = (0, 0, 2.6), (30, 0, 7.0), 24
     else:
         scene(0.6, 20, 4.4, WARM, 20 if kind == "ice-front" else 165)
@@ -618,7 +629,7 @@ def main():
         pose_sheet(os.path.join(out, "poses-grabs.png"), ["Mute", "Indy", "Melon", "Stalefish", "Nose Grab", "Tail Grab", "Method", "rail",
                    "boardslide right", "boardslide left", "nose press", "tail press"], 6, 2.2)
     if "signature" in what:
-        pose_sheet(os.path.join(out, "poses-signature.png"), ["CORNICE BREAKER", "WHITEOUT", "POLAR TWIST"], 3, 4.4)
+        pose_sheet(os.path.join(out, "poses-signature.png"), ["CORNICE BREAKER", "WHITEOUT", "POLAR TWIST"], 3, 4.4, 4.4, 1.5)
 
 
 if __name__ == "__main__":

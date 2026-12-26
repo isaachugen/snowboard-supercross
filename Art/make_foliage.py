@@ -388,14 +388,16 @@ def far(names=("tree_a", "tree_b", "tree_c", "tree_d")):
         top = max(v.co.z for v in obj.data.vertices)
         if index == 0:
             sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
-            sun.data.energy = 0.8
+            sun.data.energy = 2.3
             sun.data.angle = 1.0
             sun.rotation_euler = (0.3, 0.2, 0)
             s.collection.objects.link(sun)
         # 256 x 512 pixels cover half the height by the full height.
         picture = shoot((0, -index * 40, top / 2), top / 2, top, (256, 512), (1, 0, 0), "Y", 30)
         alpha = picture[..., 3]
-        color.append(spread(picture[..., :3], alpha))
+        # As bright as the branch picture (0.51). The render also has the shadow between the branches, and the game adds its own.
+        bright = picture[..., :3][alpha > 0.5].mean()
+        color.append(spread(np.clip(picture[..., :3] * 0.51 / bright, 0, 1), alpha))
         mask.append(np.clip(alpha * 1.15, 0, 1))
     save("far_color.jpg", np.hstack(color), 88)
     save("far_mask.jpg", np.hstack(mask), 88)
