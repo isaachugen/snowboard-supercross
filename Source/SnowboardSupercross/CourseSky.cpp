@@ -38,7 +38,7 @@ namespace
 
 	const FSkyLook SkyLooks[] = {
 		// Test Slope: clear day.
-		{32.0, 45.0, 2.2f, FLinearColor(0.84f, 0.91f, 1.0f), 1.70f, 0.0060f, FLinearColor(0.19f, 0.27f, 0.38f), FLinearColor(0.42f, 0.47f, 0.54f)},
+		{22.0, 52.0, 2.7f, FLinearColor(0.80f, 0.87f, 1.0f), 1.25f, 0.0060f, FLinearColor(0.19f, 0.27f, 0.38f), FLinearColor(0.42f, 0.47f, 0.54f)},
 		// Larch Run: morning haze.
 		{17.0, 46.0, 3.8f, FLinearColor(0.76f, 0.83f, 1.0f), 1.10f, 0.0075f, FLinearColor(0.23f, 0.29f, 0.37f), FLinearColor(0.48f, 0.47f, 0.48f)},
 		// Blue Hollow: cold air.
