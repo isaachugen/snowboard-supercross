@@ -137,29 +137,49 @@ def append(material, a, b, x, y):
 class Walls:
     """Pictures on steep surfaces, from the X and the Y direction, without stretching. Up in the picture is up in the world.
     Surfaces that look up have snow or frost, so they need no third direction. Inside: moves the picture behind the
-    surface by this distance in centimetres, along the view (parallax)."""
+    surface by this distance in centimetres, along the view (parallax). Bent: for rock layers that wave, tilt and break."""
 
-    def __init__(self, material, x, y, inside=0.0):
+    def __init__(self, material, x, y, inside=0.0, bent=False):
         self.material, self.x, self.y = material, x, y
         self.world = node(material, unreal.MaterialExpressionWorldPosition, x, y)
         if inside:
             view = node(material, unreal.MaterialExpressionCameraVectorWS, x, y + 150)
             self.world = add(material, self.world, scaled(material, view, -inside, x + 150, y + 150), x + 300, y)
+        self.height = self.bent_height(x, y - 900) if bent else pick(material, self.world, "z", x + 300, y + 300)
         side = node(material, unreal.MaterialExpressionAbs, x + 300, y + 500)
         link(pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, x, y + 500), "x", x + 150, y + 500), side, "")
         self.face = limited(material, side, 5.0, -2.9, x + 450, y + 500)  # 1 = the surface looks along X.
 
-    def both(self, texture, size, kind, y):
-        """The picture for the X side and for the Y side."""
+    def bent_height(self, x, y):
+        """Height + two long waves (32 m and 21 m, up to 25 degrees) + a jump of up to 14 m at each fault, about 90 m apart."""
+        m = self.material
+
+        def wave(value, dx, dy):
+            made = node(m, unreal.MaterialExpressionSine, x + dx, y + dy, period=1.0)
+            link(value, made, "")
+            return made
+        east, side, up = (pick(m, self.world, axis, x, y + 150 * k) for k, axis in enumerate("xyz"))
+        first = wave(add(m, scaled(m, east, 1 / 52000, x + 150, y), scaled(m, wave(scaled(m, side, 1 / 37000, x + 150, y + 150), 300, 150), 0.3, x + 450, y + 150), x + 600, y), 750, 0)
+        second = wave(scaled(m, side, 1 / 29000, x + 150, y + 300), 750, 300)
+        block = add(m, scaled(m, east, 1 / 9000, x + 150, y + 450), scaled(m, side, 1 / 14000, x + 150, y + 550), x + 300, y + 450)
+        block = add(m, block, scaled(m, wave(scaled(m, up, 1 / 20000, x + 300, y + 650), 450, 650), 0.2, x + 600, y + 650), x + 750, y + 450)
+        whole = node(m, unreal.MaterialExpressionFloor, x + 900, y + 450)
+        link(block, whole, "")
+        jump = wave(scaled(m, whole, 0.37, x + 1000, y + 450), 1100, 450)
+        return add(m, add(m, up, scaled(m, first, 3200.0, x + 900, y), x + 1050, y),
+                   add(m, scaled(m, second, 2100.0, x + 900, y + 300), scaled(m, jump, 1400.0, x + 1250, y + 450), x + 1400, y + 300), x + 1500, y)
+
+    def both(self, texture, size, kind, y, tall=None):
+        """The picture for the X side and for the Y side. Tall: another size for the height."""
         m, made = self.material, []
         for axis, down in (("y", 0), ("x", 250)):
             u = scaled(m, pick(m, self.world, axis, self.x + 450, y + down), 1.0 / size, self.x + 600, y + down)
-            v = scaled(m, pick(m, self.world, "z", self.x + 450, y + down + 100), -1.0 / size, self.x + 600, y + down + 100)
+            v = scaled(m, self.height, -1.0 / (tall or size), self.x + 600, y + down + 100)
             made.append(sample(m, texture, append(m, u, v, self.x + 750, y + down), self.x + 900, y + down, kind))
         return made
 
-    def color(self, texture, size, kind, y):
-        a, b = self.both(texture, size, kind, y)
+    def color(self, texture, size, kind, y, tall=None):
+        a, b = self.both(texture, size, kind, y, tall)
         return mix(self.material, b, a, self.face, self.x + 1150, y, "RGB", "RGB")
 
     def slope(self, texture, size, y):
@@ -234,13 +254,17 @@ def make(name, *builds):
 
 def stone_color(material, bright, gain, x, y):
     """Dark grey-brown. Bright: a number with the middle 1 / gain."""
-    return multiply(material, scaled(material, bright, gain, x, y), tint(material, 0.130, 0.119, 0.118, x, y + 100), x + 150, y)
+    return multiply(material, scaled(material, bright, gain, x, y), tint(material, 0.104, 0.098, 0.101, x, y + 100), x + 150, y)
+
+
+# How much snow stays on rock (vertex alpha 1). More COVER_SHIFT = more snow. render_sheets.py has the same numbers.
+COVER_UP, COVER_GULLY, COVER_SHIFT = 5.0, 2.8, -3.15
 
 
 def snow_with_textures(material):
     """White snow with grain, wind ripples and sparkle. The vertex colour gives the course tint and the pressed tracks.
     The vertex ALPHA is the amount of rock: 0 = snow, 1 = rock (CourseMesh.h writes it)."""
-    need("snow_pack", "snow_ripple", "snow_normal", "cliff", "cliff_normal")
+    need("snow_pack", "snow_ripple", "snow_normal", "cliff", "cliff_normal", "ice_mask")
     material.set_editor_property("tangent_space_normal", False)  # The snow meshes have no tangents.
     # The snow meshes have no UVs, so the position in the world is the UV.
     world = node(material, unreal.MaterialExpressionWorldPosition, -2600, 0)
@@ -259,17 +283,21 @@ def snow_with_textures(material):
     snow = multiply(material, course, white, -800, 0)
 
     # Rock layers at two sizes: 8 m for near rocks and 140 m for mountains.
-    walls = Walls(material, -3200, 1300)
+    walls = Walls(material, -3200, 1300, bent=True)
     linear_near = walls.color(Textures["cliff"], 800.0, linear, 1300)
     linear_far = walls.color(Textures["cliff"], 14000.0, linear, 1900)
+    gully = walls.color(Textures["ice_mask"], 5200.0, linear, 3200, 14000.0)  # Its soft clouds, taller than wide.
     dark = stone_color(material, multiply(material, pick(material, linear_near, "x", -1900, 1300), pick(material, linear_far, "x", -1900, 1900), -1700, 1400), 4.0, -1500, 1400)
-    # Snow lies on the ledges and where the surface looks up.
-    cover = add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.9, -1700, 1550), pick(material, linear_far, "y", -1900, 2050), -1500, 1600)
-    cover = add(material, cover, looks_up(material, 1.5, -0.75, -2100, 1750), -1350, 1650)
+    # Snow everywhere, but not on steep faces: COVER_UP. The gullies and the ledges move the edge. About 65 % snow on a steep side.
+    cover = scaled(material, pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, -2100, 1750), "z", -1950, 1750), COVER_UP, -1800, 1750)
+    cover = add(material, cover, scaled(material, pick(material, gully, "y", -1900, 3200), COVER_GULLY, -1700, 3200), -1600, 1750)
+    cover = add(material, cover, add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.5, -1700, 1550),
+                                     scaled(material, pick(material, linear_far, "y", -1900, 2050), 0.9, -1700, 2050), -1500, 1600), -1400, 1700)
+    cover = limited(material, cover, 1.0, COVER_SHIFT, -1300, 1700)
     # A missing link of the vertex alpha gives 0, which is snow.
     amount = node(material, unreal.MaterialExpressionMultiply, -1300, 1000, const_a=0.0, const_b=1.1)
     link(course, amount, "A", "A")
-    rocky = limited(material, add(material, amount, scaled(material, cover, -1.0, -1200, 1200), -1050, 1000), 5.0, 0.0, -900, 1000)
+    rocky = limited(material, add(material, amount, scaled(material, cover, -1.2, -1200, 1200), -1050, 1000), 5.0, 0.0, -900, 1000)
     out(mix(material, snow, dark, rocky, -300, 0), Prop.MP_BASE_COLOR)
 
     # Small slopes from the pictures, added to the normal of the mesh.
@@ -298,6 +326,47 @@ def snow_plain(material):
     constant(material, 0.35, Prop.MP_SPECULAR, 400)
 
 
+def sun(material, x, y):
+    """Direction to the sun, and its light at this place after the air (the units of the light component).
+    The nodes read the sun of ACourseSky. Without them: a low sun in front, as on most courses."""
+    try:
+        return (node(material, unreal.MaterialExpressionSkyAtmosphereLightDirection, x, y),
+                node(material, unreal.MaterialExpressionSkyAtmosphereLightIlluminance, x, y + 150))
+    except Exception as error:
+        warn(f"The ice uses a fixed sun: {error}")
+        return tint(material, 0.80, 0.48, 0.36, x, y), tint(material, 2.6, 2.2, 1.7, x, y + 150)
+
+
+def through_ice(material, thin, cracks, bubbles, frost):
+    """Light of the sun that comes through the ice to the eye. The cheap Subsurface model alone gives too little.
+    It has no shadow, so it stays below the brightness of snow in the sun, and dusk makes it weak."""
+    to_sun, light = sun(material, -2600, 3000)
+    view = node(material, unreal.MaterialExpressionCameraVectorWS, -2600, 3300)
+
+    def facing(a, y):
+        made = node(material, unreal.MaterialExpressionDotProduct, -2400, y)
+        link(a, made, "A")
+        link(to_sun, made, "B")
+        return made
+    # Looking into the sun, and a surface with the sun behind it.
+    halo = limited(material, facing(view, 3000), -1.0, 0.0, -2250, 3000)
+    halo = multiply(material, halo, halo, -1800, 3000)
+    far_side = limited(material, facing(node(material, unreal.MaterialExpressionVertexNormalWS, -2600, 3450), 3300), -0.55, 0.40, -2250, 3300)
+    passing = add(material, scaled(material, halo, 0.60, -1650, 3000), scaled(material, far_side, 0.55, -1650, 3300), -1500, 3100)
+    # Deep blue, then green-blue, then pale: the ice takes red away first.
+    color = mix(material, tint(material, 0.020, 0.120, 0.180, -1700, 3500), tint(material, 0.130, 0.480, 0.560, -1700, 3650),
+                limited(material, thin, 2.0, 0.0, -1700, 3800), -1300, 3500)
+    color = mix(material, color, tint(material, 0.640, 0.960, 0.930, -1300, 3650), limited(material, thin, 2.0, -1.0, -1700, 3950), -1100, 3500)
+    # Cracks and bubbles catch the light.
+    detail = add(material, scaled(material, cracks, 1.2, -1300, 3800), scaled(material, bubbles, 0.6, -1300, 3950), -1150, 3800)
+    ground = node(material, unreal.MaterialExpressionAdd, -1000, 3800, const_b=0.75)
+    link(detail, ground, "A")
+    bright = node(material, unreal.MaterialExpressionMin, -2000, 3150, const_b=1.4)
+    link(scaled(material, light, 0.318, -2200, 3150), bright, "A")
+    made = multiply(material, multiply(material, color, ground, -900, 3500), multiply(material, bright, passing, -1300, 3100), -700, 3400)
+    return multiply(material, made, between(material, 1.0, 0.25, frost, -700, 3600), -500, 3400)
+
+
 def ice_with_textures(material):
     """Light goes into the ice: thin parts glow pale cyan with the sun behind them, thick parts stay deep blue.
     Vertex alpha is the thickness: 1 = thick, 0 = thin. A mesh without vertex colours gives 1; then the size of the
@@ -315,31 +384,35 @@ def ice_with_textures(material):
     rim = node(material, unreal.MaterialExpressionFresnel, -1700, 2100, exponent=2.5, base_reflect_fraction=0.03)
     thin = node(material, unreal.MaterialExpressionOneMinus, -1150, 1800)
     link(thick, thin, "")
-    thin = limited(material, add(material, thin, scaled(material, rim, 0.45, -1300, 2100), -1000, 1900), 1.0, 0.0, -850, 1900)
+    # Ice is never the same everywhere: the clouds make lighter and darker places in a thick wall.
+    uneven = add(material, scaled(material, rim, 0.60, -1300, 2100), scaled(material, pick(material, deep, "y", -1450, 2250), 0.55, -1300, 2250), -1100, 2150)
+    thin = limited(material, add(material, thin, uneven, -1000, 1900), 1.0, -0.20, -850, 1900)
 
     # Surface: white cracks and a pale rim. Inside: darker clouds, soft cracks and bubbles.
     pale = add(material, scaled(material, rim, 0.55, -1300, 400), scaled(material, pick(material, top, "x", -1450, 0), 0.34, -1300, 0), -1100, 200)
     pale = add(material, pale, scaled(material, pick(material, deep, "x", -1450, 900), 0.16, -1300, 900), -1000, 300)
     pale = add(material, pale, scaled(material, pick(material, deep, "z", -1450, 1000), 0.12, -1300, 1000), -900, 400)
-    pale = limited(material, add(material, pale, scaled(material, thin, 0.30, -900, 550), -800, 400), 1.0, 0.0, -700, 400)
-    inner = mix(material, tint(material, 0.015, 0.075, 0.150, -800, -350), tint(material, 0.070, 0.230, 0.350, -800, -200),
+    pale = limited(material, add(material, pale, scaled(material, thin, 0.22, -900, 550), -800, 400), 1.0, 0.0, -700, 400)
+    inner = mix(material, tint(material, 0.055, 0.125, 0.165, -800, -350), tint(material, 0.190, 0.320, 0.370, -800, -200),
                 pick(material, deep, "y", -1450, 1100), -600, -250)
-    color = multiply(material, mix(material, inner, tint(material, 0.62, 0.82, 0.90, -600, -100), pale, -400, 0), shade, -250, 0)
+    color = multiply(material, mix(material, inner, tint(material, 0.70, 0.84, 0.88, -600, -100), pale, -400, 0), shade, -250, 0)
 
     # Frost and snow lie on the parts that look up. The clouds make the edge irregular.
-    frost = add(material, looks_up(material, 2.2, -1.1, -1500, 2400), scaled(material, pick(material, top, "y", -1300, 2500), 0.6, -1150, 2500), -1000, 2400)
-    frost = limited(material, frost, 4.0, -2.8, -850, 2400)
+    frost = add(material, looks_up(material, 2.6, -0.95, -1500, 2400), scaled(material, pick(material, top, "y", -1300, 2500), 0.7, -1150, 2500), -1000, 2400)
+    frost = limited(material, frost, 2.6, -1.35, -850, 2400)
     out(mix(material, color, tint(material, 0.82, 0.88, 0.95, -400, 200), frost, -100, 0), Prop.MP_BASE_COLOR)
     # The smooth surface under a thin film of water: low roughness and strong specular, without a clear coat layer.
     smooth = between(material, 0.04, 0.24, pick(material, top, "y", -1300, 2650), -600, 2600)
     out(mix(material, smooth, node(material, unreal.MaterialExpressionConstant, -600, 2750, r=0.75), frost, -100, 500), Prop.MP_ROUGHNESS)
     constant(material, 0.7, Prop.MP_SPECULAR, 650)
 
-    glow = mix(material, tint(material, 0.010, 0.100, 0.260, -800, 1500), tint(material, 0.42, 0.86, 0.96, -800, 1650), thin, -400, 1500)
+    glow = mix(material, tint(material, 0.020, 0.090, 0.140, -800, 1500), tint(material, 0.40, 0.66, 0.66, -800, 1650), thin, -400, 1500)
     veil = between(material, 1.0, 0.45, pick(material, deep, "y", -1450, 1250), -600, 1350)  # Dark clouds inside.
     out(multiply(material, glow, veil, -200, 1500), Prop.MP_SUBSURFACE_COLOR)
     # Low opacity lets more light through.
     out(limited(material, add(material, between(material, 0.90, 0.12, thin, -600, 1800), frost, -400, 1800), 1.0, 0.0, -250, 1800), Prop.MP_OPACITY)
+    cracks = add(material, pick(material, deep, "x", -1450, 3900), scaled(material, pick(material, top, "x", -1450, 4000), 0.5, -1350, 4000), -1200, 4000)
+    out(through_ice(material, thin, cracks, pick(material, deep, "z", -1450, 4100), frost), Prop.MP_EMISSIVE_COLOR)
 
 
 def ice_plain(material):
