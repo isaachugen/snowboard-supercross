@@ -218,6 +218,15 @@ namespace Slope
 		return Out;
 	}
 
+	/** The middle of the timber gate at the start of a railway. It stands a little away from the middle of the lane. */
+	inline Vec GateAt(const Course& C, const GrindLine& L)
+	{
+		const Vec P = L.P[0];
+		if (!C.Lanes) return P;
+		const double Off = P.Y - Center(P.X), Out = Off >= NearStrand(*C.Lanes, P.X, Off) ? 0.7 : -0.7;
+		return {P.X, P.Y + Out, P.Z};
+	}
+
 	/** Half of the width of a trestle at the snow. The legs stand wider below. */
 	inline double BentHalf(double High) { return 0.75 + 0.17 * High; }
 
@@ -343,9 +352,10 @@ namespace Slope
 			}
 			if (L.Kind == Grind::Mine)
 			{
+				const Vec Gate = GateAt(C, L);
 				for (const double Side : {-1.0, 1.0})
 				{
-					const Vec Post{L.P[0].X - L.Way[0].Y * Side * PortalHalf, L.P[0].Y + L.Way[0].X * Side * PortalHalf, L.P[0].Z + 4.5};
+					const Vec Post{Gate.X - L.Way[0].Y * Side * PortalHalf, Gate.Y + L.Way[0].X * Side * PortalHalf, L.P[0].Z + 4.5};
 					Out.Solids.push_back({Post, Post, 0.25 + Board, 100, false});
 				}
 			}
@@ -438,7 +448,7 @@ namespace Slope
 	{
 		const double Way = To > From ? 1 : -1, Long = X1 - X0, A = X0 + Long * 0.16, B = X0 + Long * 0.58;
 		return {Grind::Mine, {{X0, SideOf(P, X0, From) + 3.9 * Way, 0.35}, {A, SideOf(P, A, From) + 4.6 * Way, 0.8},
-			{B, SideOf(P, B, (From + To) / 2.0), Top}, {X1, SideOf(P, X1, To) - 4.5 * Way, End}}, Kick};
+			{B, SideOf(P, B, (From + To) / 2.0), Top}, {X1, SideOf(P, X1, To) - 5.5 * Way, End}}, Kick};
 	}
 
 	/** A trunk or wreck at one side of a lane. Turn = how far the second end is more to the right. */
@@ -471,7 +481,7 @@ namespace Slope
 		case 2: // Blue Hollow: railways over the ribs of ice.
 			Bridge(1050, 1270, 1, 0, 1.2, 4.0, 2.4);
 			Bridge(1560, 1720, 1, 2, 1.2, 4.0, 2.4);
-			Lay(Grind::Plane, 2030, 13, 1, -4, -0.8, 2.7);
+			Lay(Grind::Plane, 770, 13, 2, -5, -0.8, 2.7);
 			Put("mine_siding", 1030, 1, -14, -4);
 			Put("wreck_groomer", 1990, 0.5, 0, 40);
 			Put("wreck_cabin", 440, 1.5, 0, 25);

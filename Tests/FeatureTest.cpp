@@ -258,6 +258,20 @@ static void CheckCrash()
 		if (R.Crashes > 3 || R.Pos.X < M.X + 2) std::printf("   solid at %.0f %.0f: %d crashes, moved %.0f m, rail %d\n", M.X, M.Y - Slope::Center(M.X), R.Crashes, R.Pos.X - M.X, R.Rail);
 	}
 	Check(Crashed >= Hard * 0.7, "a crash at solid things: " + std::to_string(Crashed) + " of " + std::to_string(Hard));
+	// A rider who stopped near a line, or between its supports, moves on without input.
+	for (const Slope::GrindLine& L : Slope::Features().Lines)
+	{
+		for (double X = L.X0() - 6; X < L.X1() + 6; X += 5)
+			for (double Side = -6; Side <= 6; Side += 1.5)
+			{
+				Rider R;
+				const double Y = L.At(std::clamp(X, L.X0(), L.X1())).Y + Side;
+				R.Pos = {X, Y, Slope::Height(X, Y)};
+				R.Vel = {0.1, 0, 0};
+				while (R.Time < 25 && R.Pos.X < X + 60) R.Step({}, 1 / 120.0);
+				Check(R.Pos.X >= X + 60, std::string("no place to stick: ") + Slope::Active().Name + " " + Text(X) + " beside the line " + Text(Side) + " stopped at " + Text(R.Pos.X));
+			}
+	}
 	for (const Slope::GrindLine& L : Slope::Features().Lines)
 	{
 		if (L.Kind == Slope::Grind::Mine) continue;

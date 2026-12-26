@@ -133,11 +133,12 @@ inline void AddLine(std::vector<Item>& Items, const Slope::GrindLine& L)
 		I.ScaleY = Slope::BentHalf(S.High) / Slope::BentHalf(bTall ? BentHighTall : BentTall);
 		Items.push_back(I);
 	}
-	const Vec Start = L.P.front();
+	const Vec Start = Slope::GateAt(Slope::Active(), L);
 	Item Gate;
 	Gate.Model = "mine_portal";
 	Gate.X = Start.X; Gate.Y = Start.Y; Gate.Z = Slope::Height(Start.X, Start.Y);
 	Gate.Yaw = std::atan2(L.Way.front().Y, L.Way.front().X) / RiderSim::Rad;
+	Gate.ScaleY = Slope::PortalHalf / 2.8; // The model is wider.
 	Items.push_back(Gate);
 }
 
