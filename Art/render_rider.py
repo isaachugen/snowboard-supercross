@@ -199,7 +199,7 @@ def scene(samples=28, sun=(26, 62), warm=(1.0, 0.90, 0.78)):
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     s.render.threads_mode = "FIXED"
-    s.render.threads = 3
+    s.render.threads = 2
     s.cycles.samples = samples
     s.cycles.use_denoising = True
     s.cycles.max_bounces = 5

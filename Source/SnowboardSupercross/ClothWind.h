@@ -164,7 +164,7 @@ inline std::array<Round, RoundCount> BodyRounds(const Body& B)
 	using namespace RiderPose;
 	const auto Make = [&B](int Part, const Vec& A, const Vec& C, double R, bool bHem, bool bHair) { return Round{B[Part].Pos + B[Part].Rot * A, B[Part].Pos + B[Part].Rot * C, R, bHem, bHair}; };
 	return {Make(Pelvis, {-0.01, -0.065, 0.0}, {-0.01, 0.065, 0.0}, 0.128, true, false),
-		Make(Pelvis, {-0.045, -0.075, -0.055}, {-0.045, 0.075, -0.055}, 0.130, true, false), // Seat of the trousers.
+		Make(Pelvis, {-0.030, -0.075, -0.055}, {-0.030, 0.075, -0.055}, 0.122, true, false), // Seat of the trousers.
 		Make(Torso, {0.0, -0.075, 0.0}, {0.0, -0.085, 0.30}, 0.122, true, true),
 		Make(Torso, {0.0, 0.075, 0.0}, {0.0, 0.085, 0.30}, 0.122, true, true),
 		Make(Torso, {0.0, -0.150, 0.365}, {0.0, 0.150, 0.365}, 0.085, false, true),

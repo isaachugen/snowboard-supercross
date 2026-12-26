@@ -1,0 +1,44 @@
+{
+ "triangles": 28952,
+ "lod1_triangles": 7148,
+ "bones": 114,
+ "parts": {
+  "trousers": 8320,
+  "jacket": 9728,
+  "hood": 1120,
+  "head": 624,
+  "hat": 960,
+  "goggles": 536,
+  "boots": 1344,
+  "gloves": 1160,
+  "scarf": 1920,
+  "hair": 3240
+ },
+ "lod1_parts": {
+  "trousers": 2080,
+  "jacket": 2432,
+  "hood": 280,
+  "head": 144,
+  "hat": 224,
+  "goggles": 268,
+  "boots": 336,
+  "gloves": 368,
+  "scarf": 536,
+  "hair": 480
+ },
+ "min": [
+  -60.39,
+  -56.57,
+  5.0
+ ],
+ "max": [
+  60.39,
+  25.99,
+  168.82
+ ],
+ "slots": [
+  "Rider",
+  "RiderHair",
+  "RiderLens"
+ ]
+}

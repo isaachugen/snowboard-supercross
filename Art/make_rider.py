@@ -439,7 +439,7 @@ def trousers_pattern():
     crotch = []
     for k in range(1, 4):
         crotch.append(len(c.p))
-        c.p.append(a + (b - a) * k / 4 - turn(Part["Pelvis"][1], (0, 0, 0.035 * math.sin(math.pi * k / 4))))
+        c.p.append(a + (b - a) * k / 4 - turn(Part["Pelvis"][1], (0, 0, 0.010 * math.sin(math.pi * k / 4))))
         info.append((0, 0.13, 0, 0, 1))
     legs = {"l": [at[rows, i] for i in range(0, cols // 2 + 1)] + crotch[::-1], "r": [at[rows, i % cols] for i in range(cols // 2, cols + 1)] + crotch}
     ends = []
@@ -603,7 +603,11 @@ def trouser_weights(c, base):
         # The middle seam stays on the hips.
         k = float(smooth(abs(side) / 0.075)) if t < 0.14 else float(smooth(abs(side) / 0.075)) * (1 - smooth((t - 0.14) / 0.12)) + float(smooth((t - 0.14) / 0.12))
         mix = {b: w * k for b, w in leg.items()}
-        mix["Pelvis"] = mix.get("Pelvis", 0) + 1 - k
+        # Its low part goes with both legs, so that it does not hang down when the rider squats.
+        low = 0.95 * float(smooth(t / 0.10)) * (1 - k)
+        mix["Pelvis"] = mix.get("Pelvis", 0) + 1 - k - low
+        for name in ("ThighTopL", "ThighTopR"):
+            mix[name] = mix.get(name, 0) + low / 2
         rows.append(mix)
     return pack(rows)
 
@@ -708,7 +712,7 @@ def add_head(m, d):
     a = 2 * math.pi * np.arange(cols) / cols
     # Face with a warm tube over the nose.
     shape = [(-0.03, 0.062, 0.062, 0.060, 0.0, 2), (0.04, 0.057, 0.062, 0.062, 0.002, 2), (0.075, 0.058, 0.086, 0.070, 0.002, 2), (0.105, 0.067, 0.097, 0.084, 0.004, 2.1), (0.15, 0.075, 0.101, 0.096, 0.006, 2.1),
-             (0.20, 0.079, 0.099, 0.102, 0.006, 2.1), (0.26, 0.070, 0.084, 0.092, 0.004, 2), (0.29, 0.030, 0.035, 0.040, 0.0, 2)]
+             (0.20, 0.077, 0.097, 0.094, 0.006, 2.1), (0.25, 0.056, 0.066, 0.064, 0.004, 2), (0.29, 0.030, 0.035, 0.040, 0.0, 2)]
     rings, rows_w = [], []
     for z in np.linspace(0.27, -0.03, rows):
         side, front, back, cx, power = curve(shape, z)[0]
