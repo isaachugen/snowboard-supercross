@@ -157,13 +157,14 @@ inline double HemAngle(double Chain01) { return 2 * 3.14159265358979 * Chain01 /
 
 /** The body as capsules, rider space. The clothes and the hair do not go into them. */
 struct Round { Vec A, B; double R = 0; bool bHem = false, bHair = false; };
-constexpr size_t RoundCount = 11;
+constexpr size_t RoundCount = 12;
 
 inline std::array<Round, RoundCount> BodyRounds(const Body& B)
 {
 	using namespace RiderPose;
 	const auto Make = [&B](int Part, const Vec& A, const Vec& C, double R, bool bHem, bool bHair) { return Round{B[Part].Pos + B[Part].Rot * A, B[Part].Pos + B[Part].Rot * C, R, bHem, bHair}; };
 	return {Make(Pelvis, {-0.01, -0.065, 0.0}, {-0.01, 0.065, 0.0}, 0.128, true, false),
+		Make(Pelvis, {-0.045, -0.075, -0.055}, {-0.045, 0.075, -0.055}, 0.130, true, false), // Seat of the trousers.
 		Make(Torso, {0.0, -0.075, 0.0}, {0.0, -0.085, 0.30}, 0.122, true, true),
 		Make(Torso, {0.0, 0.075, 0.0}, {0.0, 0.085, 0.30}, 0.122, true, true),
 		Make(Torso, {0.0, -0.150, 0.365}, {0.0, 0.150, 0.365}, 0.085, false, true),
