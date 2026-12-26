@@ -171,7 +171,7 @@ inline Tone OnWhite(const Tone& L)
 /** What the snow on the floor shows. Pressed: 0 to 1, in the groove of a board. */
 inline Color SnowLight(int Index, const Vec& At, const Vec& N, double Pressed)
 {
-	const Tone White{1.12 - 0.42 * Pressed, 1.18 - 0.34 * Pressed, 1.24 - 0.22 * Pressed}; // As the snow in IceLight().
+	const Tone White{1.10 - 0.28 * Pressed, 1.16 - 0.24 * Pressed, 1.22 - 0.16 * Pressed}; // As the snow in IceLight().
 	return Shown(OnWhite(Arrives(PlanOf(Index), At, N)) * White, 1);
 }
 
@@ -642,23 +642,26 @@ inline void AddFace(Parts& Out, const Plan& P, double Way)
 	const auto Bulge = [&](double A, double Z, double Edge) { return Way * Edge * (0.75 * Slope::Patches(A / 1.9 + P.Seed * 5 + 40, (Z - Floor) / 1.3 + 40) + 0.25 * Slope::Patches(A / 0.7, (Z - Floor) / 0.6 + 80)); };
 	const Color Thick{1, 1, 1, 0.75f};
 	const auto Front = [Way](int, int) { return Vec{Way, 0, 0}; };
-	// Above the opening, and beside it down to the snow.
-	Sheet(Out.Ice, Right - Left, Rows, [&](int I, int J) {
-		const double A = (Left + I) * Step, Top = Hill(A) + 0.02, Part = static_cast<double>(J) / Rows;
-		const bool bOver = std::abs(Left + I) <= 12;
-		const double Low = bOver ? Floor + Slope::TunnelRoof(T, A) : std::min(Top, Lower(A) - (bExit ? 0.3 : 0.0));
-		const double Z = Top + (Low - Top) * Part;
-		// At the exit the lower side of the face stands a little in front, where the snow begins.
-		const double Deep = bExit && !bOver ? Part * Slope::DropLength : 0;
-		return Vec{X + Deep + Bulge(A, Z, J == 0 || J == Rows ? 0 : bExit ? 0.7 : 0.5), Middle + A, Z};
-	}, Front, Thick);
+	// Beside the opening the face goes down to the snow, and it comes forward below the height of the walls. No waves at the edges.
+	const auto Forward = [&](double A, double Z) { return bExit ? Slope::DropLength * std::clamp((Floor + Slope::TunnelRound(T) - Z) / std::max(0.5, Floor + Slope::TunnelRound(T) - Land(A) + 0.3), 0.0, 1.0) : 0.0; };
+	const auto FacePart = [&](int From, int To, bool bOver) {
+		Sheet(Out.Ice, To - From, Rows, [&](int I, int J) {
+			const int Column = From + I;
+			const double A = Column * Step, Top = Hill(A) + 0.02;
+			const double Low = bOver ? Floor + Slope::TunnelRoof(T, A) : std::min(Top, Lower(A) - (bExit ? 0.3 : 0.0)), Z = Top + (Low - Top) * J / Rows;
+			return Vec{X + Forward(A, Z) + Bulge(A, Z, J == 0 || J == Rows || std::abs(Column) == 12 ? 0 : bExit ? 0.7 : 0.5), Middle + A, Z};
+		}, Front, Thick);
+	};
+	FacePart(Left, -12, false);
+	FacePart(-12, 12, true);
+	FacePart(12, Right, false);
 	if (bExit)
 	{
 		// Below the lip of the floor.
 		Sheet(Out.Ice, 24, 5, [&](int I, int J) {
 			const double A = (I - 12) * Step, Part = J / 5.0, Rise = Slope::TunnelRise(T, X, A) - FloorDown * Slope::Smooth((2.5 - Slope::TunnelRise(T, X, A)) / 1.5);
 			const double Top = Floor + Rise, Z = Top + (Land(A) - 0.3 - Top) * Part;
-			return Vec{X + Part * Slope::DropLength * 0.9 + Bulge(A, Z, J == 0 || J == 5 ? 0 : 0.35), Middle + A, Z};
+			return Vec{X + Part * Slope::DropLength + Bulge(A, Z, J == 0 || J == 5 || I == 0 || I == 24 ? 0 : 0.35), Middle + A, Z};
 		}, Front, Thick);
 		// Snow over the lip.
 		Sheet(Out.Snow, 24, 4, [&](int I, int J) {

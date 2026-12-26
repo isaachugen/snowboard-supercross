@@ -67,6 +67,29 @@ int main()
 			Check(Outside == 0, "ice and snow leave the way free: " + Name + ", points " + std::to_string(Outside));
 			Check(Line == 0, "the ice wall leaves the way free: " + Name + ", points " + std::to_string(Line));
 
+			// The ice face at the exit has no gap: seen from the front, a triangle covers each place around the opening.
+			int Open = 0;
+			const double Half = T.Width / 2, Floor = Slope::TunnelFloor(T, T.Exit), Center = Slope::TunnelMiddle(T, T.Exit);
+			for (double A = -Half - 1.5; A <= Half + 1.5; A += 0.137)
+				for (double Up = -3; Up < T.High + 1; Up += 0.21)
+				{
+					const double Y = Center + A, Z = Floor + Up;
+					const bool bOpening = std::abs(A) < Half + 0.05 && Up < Slope::TunnelRoof(T, std::min(std::abs(A), Half)) + 0.1 && Up > Slope::TunnelRise(T, T.Exit, A) - 0.3;
+					if (bOpening || Z < Slope::Height(T.Exit + 1.2, Y) + 0.1 || Z > Slope::Height(T.Exit - 0.1, Y) - 0.3) continue;
+					bool bCovered = false;
+					for (const auto* M : {&P.Ice, &P.Snow})
+						for (size_t K = 0; K < M->Triangles.size() && !bCovered; K += 3)
+						{
+							const Vec &V0 = M->Points[static_cast<size_t>(M->Triangles[K])], &V1 = M->Points[static_cast<size_t>(M->Triangles[K + 1])], &V2 = M->Points[static_cast<size_t>(M->Triangles[K + 2])];
+							if (std::abs(V0.X - T.Exit) > 3) continue;
+							const auto Edge = [&](const Vec& U, const Vec& V) { return (V.Y - U.Y) * (Z - U.Z) - (V.Z - U.Z) * (Y - U.Y); };
+							const double E0 = Edge(V0, V1), E1 = Edge(V1, V2), E2 = Edge(V2, V0);
+							bCovered = (E0 >= 0 && E1 >= 0 && E2 >= 0) || (E0 <= 0 && E1 <= 0 && E2 <= 0);
+						}
+					Open += !bCovered;
+				}
+			Check(Open == 0, "no gap in the face at the exit: " + Name + ", places " + std::to_string(Open));
+
 			for (double Part = 0.1; Part < 0.95; Part += 0.1)
 			{
 				const double X = T.Mouth + Part * (T.Exit - T.Mouth);
