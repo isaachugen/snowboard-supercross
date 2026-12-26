@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "MusicPlayer.h"
 #include "ReferenceSkeleton.h"
 #include "SlopeGameMode.h"
 #include "SlopeHUD.h"
@@ -189,6 +190,16 @@ void ASnowRiderPawn::BuildMenu()
 		[this](int32 Direction) { CameraShake = FMath::Clamp(CameraShake + 0.1f * Direction, 0.0f, 3.0f); });
 	Menu.Add(TEXT("Camera movement (C)"), [this, OnOff] { return CameraMotion > 0.0f ? FString::Printf(TEXT("%.1f"), CameraMotion) : OnOff(false); },
 		[this](int32 Direction) { ChangeCameraMotion(Direction); });
+	// All players share one music.
+	const auto FindMusic = [this]() -> AMusicPlayer*
+	{
+		TActorIterator<AMusicPlayer> It(GetWorld());
+		return It ? *It : nullptr;
+	};
+	Menu.Add(TEXT("Music"), [FindMusic, OnOff] { const AMusicPlayer* Found = FindMusic(); return OnOff(Found && Found->IsOn()); },
+		[FindMusic](int32) { if (AMusicPlayer* Found = FindMusic()) { Found->Toggle(); } });
+	Menu.Add(TEXT("Music volume"), [FindMusic] { const AMusicPlayer* Found = FindMusic(); return FString::Printf(TEXT("%.1f"), Found ? Found->GetVolume() : 0.0f); },
+		[FindMusic](int32 Direction) { if (AMusicPlayer* Found = FindMusic()) { Found->ChangeVolume(Direction); } });
 	Menu.AddTuning(Rider.T);
 	Menu.Add(TEXT("Save feel values"), nullptr, [this](int32)
 	{

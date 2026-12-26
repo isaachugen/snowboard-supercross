@@ -11,6 +11,7 @@
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
+#include "MusicPlayer.h"
 #include "RiderSim.h"
 #include "SlopeHUD.h"
 #include "SnowField.h"
@@ -29,6 +30,7 @@ void ASlopeGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	Sky = GetWorld()->SpawnActor<ACourseSky>();
+	Music = GetWorld()->SpawnActor<AMusicPlayer>();
 	SetCourse(StartCourse);
 
 	const int32 Wanted = FMath::Clamp(LocalPlayers, 1, 4);
@@ -143,6 +145,10 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	if (Sky)
 	{
 		Sky->Apply();
+	}
+	if (Music)
+	{
+		Music->SetCourse(Slope::Selected());
 	}
 	for (TActorIterator<ASnowRiderPawn> It(GetWorld()); It; ++It)
 	{
