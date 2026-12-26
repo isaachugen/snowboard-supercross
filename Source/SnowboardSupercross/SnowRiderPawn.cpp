@@ -279,18 +279,18 @@ void ASnowRiderPawn::UpdateBody(const FRiderInput& Input, float DeltaSeconds, bo
 		Now.Near = FMath::Clamp(1.4 - 4.0 * Above / FMath::Max(Closing, 1.0), 0.0, 1.0);
 	}
 
-	const RiderPose::Pose Wanted = RiderPose::Target(Now);
+	Now.Speed = Rider.Vel.Size();
+	Now.Rise = Rider.Vel.Z;
+	Now.Charge = Rider.Charge;
+	Now.AirTime = Rider.AirTime;
+	Now.bRest = Rider.bFinished;
 	if (bSnap)
 	{
-		Pose.Snap(Wanted);
+		Pose.Snap(Now);
 	}
 	else
 	{
-		// Time for most of the way: fast for a grab, a landing or a crash, slower for the rest.
-		const bool bGrabs = Rider.GrabNow != RiderSim::Grab::None;
-		const double Seconds = bCrashed || Rider.Impact > 0.2 ? 0.10 : RiderSim::Info(Rider.GrabNow).bSignature || Pose.Now.Loose > 0.02 ? 0.25 : bGrabs ? 0.12 : Rider.bAir ? 0.20 : 0.25;
-		Pose.Step(Wanted, Seconds, FMath::Min(DeltaSeconds, 0.1f));
-		Pose.StepSpin(Rider.GrabNow == RiderSim::Grab::PolarTwist, FMath::Min(DeltaSeconds, 0.1f));
+		Pose.Step(Now, DeltaSeconds);
 	}
 	const RiderPose::Body Placed = RiderPose::Solve(Pose.Now, Pose.Spin);
 	for (int32 Index = 0; Index < Parts.Num(); ++Index)
