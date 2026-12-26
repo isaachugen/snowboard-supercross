@@ -1,0 +1,409 @@
+"""Makes our own textures with Blender and numpy: spruce branches, far trees, ice, cloth.
+
+    python Art/make_foliage.py branches    -> textures/tree_color.jpg, tree_mask.jpg
+    python Art/make_foliage.py surfaces    -> textures/ice_mask.jpg, cloth_normal.jpg, snow_pack.jpg, snow_ripple.jpg, cliff.jpg, cliff_normal.jpg
+    python Art/make_foliage.py far         -> textures/far_color.jpg, far_mask.jpg  (run make_models.py first)
+
+Needs bpy, numpy and pillow. The mask is a second JPG, because JPG has no alpha.
+"""
+import math
+import os
+import random
+import sys
+import tempfile
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "textures")
+COLUMNS, ROWS = 3, 2          # Branches in the picture. make_models.py uses the same numbers.
+CELL_WIDE, CELL_HIGH = 2 / 3, 1.0
+
+
+def fresh(samples):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    s = bpy.context.scene
+    s.render.engine = "CYCLES"
+    s.cycles.samples = samples
+    s.cycles.use_denoising = False
+    s.render.threads_mode = "FIXED"
+    s.render.threads = 2
+    s.render.film_transparent = True
+    s.view_settings.view_transform = "Standard"
+    s.render.image_settings.file_format = "PNG"
+    s.render.image_settings.color_mode = "RGBA"
+    world = bpy.data.worlds.new("White")
+    s.world = world
+    world.use_nodes = True
+    next(n for n in world.node_tree.nodes if n.type == "BACKGROUND").inputs[0].default_value = (0.8, 0.8, 0.8, 1)
+    return s
+
+
+def plain(name, color):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    shader = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    shader.inputs["Base Color"].default_value = (*color, 1)
+    shader.inputs["Roughness"].default_value = 1.0
+    shader.inputs["Specular IOR Level"].default_value = 0.0
+    return m
+
+
+def shoot(center, wide, high, pixels, direction=(0, 0, -1), up="Y", far=50):
+    s = bpy.context.scene
+    cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+    s.collection.objects.link(cam)
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = max(wide, high)
+    cam.data.clip_end = far * 3
+    cam.location = Vector(center) - Vector(direction) * far
+    cam.rotation_euler = Vector(direction).to_track_quat("-Z", up).to_euler()
+    s.camera = cam
+    s.render.resolution_x, s.render.resolution_y = pixels
+    with tempfile.TemporaryDirectory() as folder:
+        s.render.filepath = os.path.join(folder, "a.png")
+        bpy.ops.render.render(write_still=True)
+        return np.asarray(Image.open(s.render.filepath).convert("RGBA"), np.float32) / 255
+
+
+def spread(color, alpha, steps=40):
+    """Fills the empty part with the nearest colours, so that no dark or white line shows at the edges."""
+    color, known = color * (alpha > 0.35)[..., None], (alpha > 0.35).astype(np.float32)
+    mean = color.sum((0, 1)) / max(1, known.sum())
+    for _ in range(steps):
+        total, weight = np.zeros_like(color), np.zeros_like(known)
+        for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            total += np.roll(color * known[..., None], (dx, dy), (0, 1))
+            weight += np.roll(known, (dx, dy), (0, 1))
+        new = (known == 0) & (weight > 0)
+        color[new] = total[new] / weight[new][:, None]
+        known[new] = 1
+    color[known == 0] = mean
+    return color
+
+
+def save(name, data, quality=88, full=False):
+    data = (np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8)
+    if data.ndim == 2:
+        data = np.repeat(data[..., None], 3, axis=2)
+    path = os.path.join(OUT, name)
+    Image.fromarray(data, "RGB").save(path, quality=quality, optimize=True, subsampling=0 if full else 2)
+    print(name, os.path.getsize(path) // 1024, "KB")
+
+
+# ---------------------------------------------------------------- Branches
+
+def twig(rng, start, angle, length, curl, steps=10):
+    """Points of one twig in the plane. Angle 0 = along +Y."""
+    points, p, a = [Vector(start)], Vector(start), angle
+    for i in range(steps):
+        a += curl / steps + rng.gauss(0, 0.035)
+        p = p + Vector((math.sin(a), math.cos(a), 0)) * (length / steps)
+        points.append(p.copy())
+    return points
+
+
+def along(points, t):
+    x = min(max(t, 0), 0.9999) * (len(points) - 1)
+    i = int(x)
+    d = (points[i + 1] - points[i]).normalized()
+    return points[i].lerp(points[i + 1], x - i), d
+
+
+def spray(rng, snow, full=1.0):
+    """One flat spruce branch: 1 long, about 0.6 wide. Returns twig lines."""
+    lines = []
+    main = twig(rng, (0, 0.0, 0), rng.uniform(-0.05, 0.05), 0.90, rng.uniform(-0.12, 0.12), 16)
+    lines.append((main, 0.0055, 1.0))
+    count = 17
+    for i in range(count):
+        t = 0.06 + 0.90 * i / count
+        for side in (-1, 1):
+            if rng.random() > 0.94 * full:
+                continue
+            where, d = along(main, t + rng.uniform(-0.02, 0.02))
+            shape = math.sin(math.pi * min(1, (t * 0.84 + 0.20))) ** 0.8
+            size = 0.27 * shape * rng.uniform(0.72, 1.12) + 0.03
+            base = math.atan2(d.x, d.y)
+            line = twig(rng, where, base + side * rng.uniform(0.80, 1.05), size, -side * rng.uniform(0.25, 0.6), 9)
+            lines.append((line, 0.003, 0.95))
+            for k in range(int(size / 0.042)):
+                u = 0.22 + 0.7 * rng.random()
+                p, q = along(line, u)
+                other = rng.choice((-1, 1))
+                lines.append((twig(rng, p, math.atan2(q.x, q.y) + other * rng.uniform(0.6, 0.95), size * rng.uniform(0.18, 0.38), -other * 0.3, 5), 0.002, 0.9))
+    return lines
+
+
+def needles(rng, lines, origin, greens):
+    """Two rows of thin needles on each twig. One mesh."""
+    points, faces, mats = [], [], []
+    for line, thick, _ in lines:
+        length = sum((b - a).length for a, b in zip(line, line[1:]))
+        for i in range(int(length / 0.0030)):
+            p, d = along(line, i * 0.0030 / length)
+            side = 1 if i % 2 else -1
+            a = math.atan2(d.x, d.y) + side * rng.uniform(0.45, 1.05)
+            size = rng.uniform(0.015, 0.024)
+            tip = p + Vector((math.sin(a), math.cos(a), rng.uniform(-0.25, 0.5))) * size
+            across = Vector((math.cos(a), -math.sin(a), 0)) * 0.0014
+            first = len(points)
+            z = Vector((0, 0, rng.uniform(0, 0.012)))
+            points += [origin + p - across + z, origin + p + across + z, origin + tip + across * 0.5 + z, origin + tip - across * 0.5 + z]
+            faces.append((first, first + 1, first + 2, first + 3))
+            mats.append(min(len(greens) - 1, int(rng.random() ** 1.3 * len(greens))))
+        # The wood.
+        for a, b in zip(line, line[1:]):
+            d = (b - a).normalized()
+            across = Vector((d.y, -d.x, 0)) * thick
+            first = len(points)
+            points += [origin + a - across, origin + a + across, origin + b + across, origin + b - across]
+            faces.append((first, first + 1, first + 2, first + 3))
+            mats.append(len(greens))
+    mesh = bpy.data.meshes.new("Needles")
+    mesh.from_pydata(points, [], faces)
+    for g in greens:
+        mesh.materials.append(g)
+    mesh.materials.append(bpy.data.materials["Wood"])
+    mesh.polygons.foreach_set("material_index", mats)
+    obj = bpy.data.objects.new("Needles", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+
+
+def snow_blobs(rng, lines, origin, amount):
+    """Snow on the twigs: many balls, joined into one soft surface."""
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1)
+    ball = bpy.context.object
+    form = np.array([v.co for v in ball.data.vertices])
+    sides = np.array([p.vertices for p in ball.data.polygons])
+    bpy.data.objects.remove(ball)
+    points, faces = [], []
+    for index, (line, _, _) in enumerate(lines):
+        length = sum((b - a).length for a, b in zip(line, line[1:]))
+        t = rng.uniform(0, 0.05)
+        # Snow lies in patches, not everywhere.
+        phase, gate = rng.uniform(0, 6.28), amount * (1.0 if index == 0 else rng.uniform(0.55, 1.35))
+        while t < 1:
+            if 0.5 + 0.5 * math.sin(phase + t * length * 26) < gate:
+                p, _ = along(line, t)
+                r = rng.uniform(0.0045, 0.0130) * (0.75 + 0.7 * amount) * (1.35 if index == 0 else 1.0) * (1.05 - 0.5 * t)
+                middle = np.array(origin + p) + (rng.gauss(0, 0.004), rng.gauss(0, 0.004), 0.016)
+                faces.append(sides + len(points) * len(form))
+                points.append(form * r * (1.15, 1.15, 0.7) + middle)
+            t += 0.0085 / length
+    mesh = bpy.data.meshes.new("Snow")
+    mesh.from_pydata(np.concatenate(points).tolist(), [], np.concatenate(faces).tolist())
+    obj = bpy.data.objects.new("Snow", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    join = obj.modifiers.new("Join", "REMESH")
+    join.mode = "VOXEL"
+    join.voxel_size = 0.0028
+    join.use_smooth_shade = True
+    soft = obj.modifiers.new("Soft", "SMOOTH")
+    soft.iterations = 3
+    mesh.materials.append(bpy.data.materials["White"])
+
+
+def branches():
+    fresh(48)
+    greens = [plain(f"Green{i}", c) for i, c in enumerate(((0.012, 0.030, 0.016), (0.018, 0.045, 0.022), (0.028, 0.062, 0.028), (0.045, 0.085, 0.036), (0.070, 0.105, 0.045)))]
+    plain("Wood", (0.060, 0.036, 0.024))
+    plain("White", (0.66, 0.71, 0.79))
+    amounts = [0.05, 0.14, 0.30, 0.42, 0.55, 0.72]
+    for cell in range(COLUMNS * ROWS):
+        rng = random.Random(40 + cell)
+        origin = Vector(((cell % COLUMNS + 0.5) * CELL_WIDE, (cell // COLUMNS) * CELL_HIGH + 0.02, 0))
+        lines = spray(rng, amounts[cell])
+        needles(rng, lines, origin, greens)
+        snow_blobs(rng, lines, origin, amounts[cell])
+    sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+    sun.data.energy = 1.3
+    sun.data.angle = 0.5
+    sun.rotation_euler = (0.9, 0.5, 0)
+    bpy.context.scene.collection.objects.link(sun)
+    # The picture is square: the cells are stretched a little in the file, and the UVs undo it.
+    picture = shoot((1.0, 1.0, 0), 2, 2, (1024, 1024))
+    alpha = picture[..., 3]
+    save("tree_color.jpg", spread(picture[..., :3], alpha), 86)
+    save("tree_mask.jpg", np.clip(alpha * 1.25, 0, 1), 86)
+
+
+# ---------------------------------------------------------------- Tiling surfaces
+
+def tile_noise(size, freq, seed, octaves=5, stretch=(1, 1), power=1.7):
+    """Smooth noise that repeats without a seam, about -1 to 1."""
+    rng = np.random.default_rng(seed)
+    fy = np.fft.fftfreq(size)[:, None] * size * stretch[1]
+    fx = np.fft.fftfreq(size)[None, :] * size * stretch[0]
+    r = np.hypot(fx, fy)
+    band = np.where((r >= freq * 0.5) & (r < freq * 2 ** octaves), 1 / np.maximum(r, 1) ** power, 0)
+    wave = np.fft.ifft2(np.fft.fft2(rng.normal(size=(size, size))) * band).real
+    return (wave / (2.5 * wave.std())).astype(np.float32)
+
+
+def cells(size, count, seed, warp):
+    """Distance between the two nearest points: 0 on the line between two cells. Repeats without a seam."""
+    rng = np.random.default_rng(seed)
+    points = rng.random((count, 2)) * size
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    x, y = x + warp[0], y + warp[1]
+    near = np.full((size, size), 1e9, np.float32)
+    second = near.copy()
+    for px, py in points:
+        dx = np.abs((x - px + size / 2) % size - size / 2)
+        dy = np.abs((y - py + size / 2) % size - size / 2)
+        d = np.hypot(dx, dy)
+        second = np.where(d < near, near, np.minimum(second, d))
+        near = np.minimum(near, d)
+    return second - near
+
+
+def to_normal(height, strength):
+    dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * strength
+    dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * strength
+    n = np.dstack([-dx, -dy, np.ones_like(dx)])  # DirectX direction: Y goes down in the picture.
+    return n / np.linalg.norm(n, axis=2, keepdims=True) * 0.5 + 0.5
+
+
+def blur(a, wide):
+    f = np.fft.fftfreq(a.shape[0])
+    keep = np.exp(-2 * (np.pi * wide) ** 2 * (f[:, None] ** 2 + f[None, :] ** 2))
+    return np.fft.ifft2(np.fft.fft2(a) * keep).real.astype(np.float32)
+
+
+def cliff(size):
+    """Dark rock with horizontal layers, blocks and cracks. The picture repeats, up is up, and it covers 8 m or more.
+    cliff.jpg: red = brightness (middle 0.5), green = ledges where snow lies, blue = cracks."""
+    rng = np.random.default_rng(51)
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    down = y + 62 * tile_noise(size, 2, 52, 3) + 7 * tile_noise(size, 9, 53, 3)
+    along = x + 9 * tile_noise(size, 6, 54, 3)
+    height, tone, crack = (np.zeros((size, size), np.float32) for _ in range(3))
+    for layers, deep, blocks in ((17, 1.0, True), (74, 0.28, False)):
+        thick = rng.uniform(0.35, 1.8, layers) ** 1.3
+        edges = np.concatenate([[0], np.cumsum(thick) / thick.sum() * size])
+        inside = down % size
+        index = np.clip(np.searchsorted(edges, inside, side="right") - 1, 0, layers - 1)
+        height += deep * rng.uniform(-1, 1, layers)[index]
+        tone += (deep if blocks else 0.10) * rng.uniform(-1, 1, layers)[index]
+        near = np.minimum(inside - edges[index], edges[index + 1] - inside)
+        crack = np.maximum(crack, (0.75 if blocks else 0.18) * np.exp(-near / 2.0))
+        if not blocks:
+            continue
+        for layer in range(layers):
+            mask = index == layer
+            cuts = np.sort(rng.uniform(0, size, rng.integers(4, 11)))
+            place = (along + (inside - edges[layer]) * rng.uniform(-0.5, 0.5)) % size
+            k = np.searchsorted(cuts, place) % len(cuts)
+            gap = np.min(np.abs((place[..., None] - cuts + size / 2) % size - size / 2), axis=2)
+            height += mask * 0.55 * rng.uniform(-1, 1, len(cuts))[k]
+            tone += mask * 0.35 * rng.uniform(-1, 1, len(cuts))[k]
+            crack = np.maximum(crack, mask * 0.8 * np.exp(-gap / 1.8))
+    height += 0.45 * tile_noise(size, 7, 55, 4) - 0.9 * crack
+    height = blur(height, 0.9)
+    # The fine detail is from the CC0 cliff photo.
+    photo = np.asarray(Image.open(os.path.join(OUT, "rock_color.jpg")).convert("L"), np.float32) / 255
+    detail = photo - blur(photo, 40)
+    bright = 0.52 + 0.11 * tone + 0.10 * tile_noise(size, 3, 57, 4) + 1.05 * detail - 0.30 * crack + 0.12 * (height - blur(height, 14))
+    slope = blur(np.roll(height, -3, 0) - np.roll(height, 3, 0), 3.2)  # More height further down: the surface looks up.
+    ledge = np.clip((slope - 0.13) * 6.0, 0, 1) * np.clip(0.60 + 1.5 * tile_noise(size, 4, 56, 4), 0, 1)
+    save("cliff.jpg", np.dstack([bright, blur(ledge, 0.8), crack]), 84, True)
+    normal = to_normal(height * 7, 0.5) * 2 - 1
+    small = np.asarray(Image.open(os.path.join(OUT, "rock_normal.jpg")).convert("RGB"), np.float32) / 127.5 - 1
+    normal[..., :2] = normal[..., :2] * 0.75 + small[..., :2] * 0.6
+    save("cliff_normal.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 86, True)
+
+
+def surfaces():
+    size = 1024
+    # Ice. Red: cracks. Green: clouds inside. Blue: bubbles.
+    warp = (tile_noise(size, 3, 1) * 30, tile_noise(size, 3, 2) * 30)
+    broad = np.clip(1 - cells(size, 16, 5, warp) / 5.0, 0, 1) ** 1.5
+    fine = np.clip(1 - cells(size, 70, 6, warp) / 2.6, 0, 1) * np.clip(tile_noise(size, 2, 9) * 1.4 + 0.1, 0, 1)
+    cracks = np.clip(broad * np.clip(0.55 + tile_noise(size, 3, 8), 0, 1) + 0.7 * fine, 0, 1)
+    clouds = np.clip(0.5 + 0.5 * tile_noise(size, 2, 3), 0, 1)
+    # Trapped air: round bubbles, many small ones and a few large ones, in groups.
+    rng = np.random.default_rng(14)
+    bubbles = np.zeros((size, size), np.float32)
+    group = tile_noise(size, 3, 15)
+    for x, y in rng.integers(0, size, (2600, 2)):
+        if group[y, x] < 0.15:
+            continue
+        r = 1.5 + 6 * rng.random() ** 4
+        k = int(r) + 2
+        oy, ox = np.mgrid[-k:k + 1, -k:k + 1]
+        ring = np.clip(1.4 - np.abs(np.hypot(ox, oy) - r * 0.7) / 1.3, 0.25, 1) * (np.hypot(ox, oy) < r + 0.7)
+        rows, cols = (y + oy) % size, (x + ox) % size
+        bubbles[rows, cols] = np.maximum(bubbles[rows, cols], ring)
+    save("ice_mask.jpg", np.dstack([cracks, clouds, bubbles]), 82, True)
+    cliff(size)
+
+    # Cloth: soft folds of a thick jacket, mostly across the limb, and a very fine weave.
+    n = 512
+    bend = tile_noise(n, 2, 11) * 0.7
+    ridges = 1 - np.abs(tile_noise(n, 3, 12, 2, (1.0, 0.45), 2.6) + 0.3 * bend)
+    height = np.clip(ridges, 0, 1) ** 2 * 7 + tile_noise(n, 5, 14, 2, power=2.2) * 1.0
+    y, x = np.mgrid[0:n, 0:n]
+    weave = 0.10 * (np.sin(x * 2 * np.pi / 8) * np.sin(y * 2 * np.pi / 8))
+    save("cloth_normal.jpg", to_normal(height + weave, 0.55), 88, True)
+
+    # Snow in one file. Red: brightness. Green: roughness. Blue: single bright grains.
+    color = np.asarray(Image.open(os.path.join(OUT, "snow_color.jpg")).convert("L"), np.float32) / 255
+    rough = np.asarray(Image.open(os.path.join(OUT, "snow_rough.jpg")).convert("L"), np.float32) / 255
+    rng = np.random.default_rng(21)
+    grains = np.zeros((size, size), np.float32)
+    spots = rng.integers(0, size, (5200, 2))
+    grains[spots[:, 0], spots[:, 1]] = rng.uniform(0.6, 1.0, len(spots))
+    grains = np.maximum(grains, 0.65 * np.roll(grains, 1, 0))
+    color = color + 0.045 * tile_noise(size, 90, 22, 3, power=0.6)  # Grain that shows from 3 to 8 m.
+    save("snow_pack.jpg", np.dstack([0.5 + (color - color.mean()) * 1.6, 0.5 + (rough - rough.mean()) * 1.6, grains]), 86, True)
+
+
+    # Wind ripples and small bumps. The picture covers 5 m, so 1 pixel is about 1 cm. Heights in cm.
+    bend = tile_noise(n, 2, 31, 3) * 10
+    row = (np.arange(n)[:, None] + bend) / n
+    height = np.zeros((n, n), np.float32)
+    for count, size_cm, seed in ((13, 0.75, 32), (21, 0.40, 33)):
+        # Integer counts repeat without a seam. The windward side is long and the lee side is short.
+        wave = row * count + 0.45 * tile_noise(n, 3, seed, 3)
+        height += size_cm * (np.sin(2 * np.pi * wave) + 0.35 * np.sin(4 * np.pi * wave + 0.9)) * np.clip(0.45 + 0.6 * tile_noise(n, 2, seed + 5, 3), 0.05, 1)
+    height += tile_noise(n, 5, 34, 4) * 1.6 + tile_noise(n, 60, 35, 2, power=0.8) * 0.18
+    save("snow_ripple.jpg", to_normal(height, 0.5), 88, True)
+
+
+# ---------------------------------------------------------------- Far trees
+
+def far(names=("tree_a", "tree_b", "tree_c", "tree_d")):
+    """Pictures of the complete trees from the side. Each tree has a quarter of the picture."""
+    sys.path.insert(0, HERE)
+    import render_sheets
+    s = fresh(48)
+    render_sheets.Meshes.clear()
+    color, mask = [], []
+    for index, name in enumerate(names):
+        obj = render_sheets.place(name, Matrix.Translation((0, index * 40, 0)))
+        top = max(v.co.z for v in obj.data.vertices)
+        if index == 0:
+            sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
+            sun.data.energy = 2.3
+            sun.data.angle = 1.0
+            sun.rotation_euler = (0.3, 0.2, 0)
+            s.collection.objects.link(sun)
+        # 256 x 512 pixels cover half the height by the full height.
+        picture = shoot((0, -index * 40, top / 2), top / 2, top, (256, 512), (1, 0, 0), "Y", 30)
+        alpha = picture[..., 3]
+        # As bright as the branch picture (0.51). The render also has the shadow between the branches, and the game adds its own.
+        bright = picture[..., :3][alpha > 0.5].mean()
+        color.append(spread(np.clip(picture[..., :3] * 0.51 / bright, 0, 1), alpha))
+        mask.append(np.clip(alpha * 1.15, 0, 1))
+    save("far_color.jpg", np.hstack(color), 88)
+    save("far_mask.jpg", np.hstack(mask), 88)
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    for job in sys.argv[1:] or ["branches", "surfaces"]:
+        {"branches": branches, "surfaces": surfaces, "far": far}[job]()

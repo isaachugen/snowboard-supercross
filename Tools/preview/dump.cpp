@@ -17,6 +17,12 @@
 #else
 #define HAS_POSE 0
 #endif
+#if __has_include("VenueLayout.h")
+#include "VenueLayout.h"
+#define HAS_VENUE 1
+#else
+#define HAS_VENUE 0
+#endif
 #if __has_include("NatureLayout.h")
 #include "NatureLayout.h"
 #define HAS_NATURE 1
@@ -166,6 +172,7 @@ static void WritePoles()
 		Pole(Lip, bLip, R.Lip() - 1, Slope::RampY(R) - R.HalfWidth, -1);
 		Pole(Lip, bLip, R.Lip() - 1, Slope::RampY(R) + R.HalfWidth, 1);
 	}
+	if (HasModel("venue_finish_arch")) return; // The venue has its own start house and finish arch.
 	if (HasModel("start_gate"))
 	{
 		Set Gate = Model("start_gate");
@@ -185,6 +192,7 @@ static void WritePoles()
 
 static void WriteRails()
 {
+	if (HasModel("venue_rail_metal")) return; // The venue has rails with the same hit line.
 	const bool bBar = HasModel("rail_bar"), bPost = HasModel("rail_post");
 	Set Bars = bBar ? Model("rail_bar") : Shape("Cube", {0.9, 0.45, 0.02});
 	Set Posts = bPost ? Model("rail_post") : Shape("Cube", {0.08, 0.08, 0.10});
@@ -219,50 +227,34 @@ static void EachProp(Function Use)
 	}
 }
 
-/** The venue and the natural scenery, as in CourseVenue.cpp and CourseNature.cpp. */
-static void WriteLayouts(bool bCourseRocks)
-{
-#if HAS_NATURE
-	std::map<std::string, Set> Sets;
-	const auto Get = [&Sets](const char* Name) -> Set& { return Sets.try_emplace(Name, Model(Name)).first->second; };
-	for (const VenueLayout::Item& I : VenueLayout::Make())
-	{
-		if (HasModel(I.Model)) Get(I.Model).Add({I.X, I.Y, I.Z}, {I.ScaleX, I.ScaleY, I.ScaleZ}, {I.Pitch, I.Yaw, I.Roll});
-	}
-	std::vector<NatureLayout::Item> Nature = NatureLayout::Make();
-	if (bCourseRocks)
-	{
-		const std::vector<NatureLayout::Item> Rocks = NatureLayout::CourseRocks();
-		Nature.insert(Nature.end(), Rocks.begin(), Rocks.end());
-	}
-	for (const NatureLayout::Item& I : Nature)
-	{
-		if (HasModel(I.Model->Model)) Get(I.Model->Model).Add({I.X, I.Y, I.Z}, {I.Scale, I.Scale, I.Scale}, {I.Pitch, I.Yaw, I.Roll});
-	}
-#endif
-}
-
-/** Returns true if the scans of WriteLayouts() must stand in the place of the simple rocks. */
-static bool WriteScenery()
+static void WriteScenery()
 {
 	const Slope::Scenery Kind = Slope::Active().Props;
-	if (Kind == Slope::Scenery::None) return false;
+	if (Kind == Slope::Scenery::None) return;
 	const bool bTrees = Kind == Slope::Scenery::Trees, bIce = Kind == Slope::Scenery::IceSpires;
 	std::vector<Set> Sets;
 	Sets.reserve(6); // Set writes itself when it ends, so it must not move.
+	// The scanned firs look best near the course. The scales make them about 10 m high at size 1.
+	const bool bFirs = bTrees && HasModel("scan_fir_tall") && HasModel("scan_fir_mid");
+	if (bFirs)
+	{
+		Sets.push_back(Model("scan_fir_tall"));
+		Sets.push_back(Model("scan_fir_mid"));
+	}
 	const std::string Stem = bTrees ? "tree_" : bIce ? "ice_" : "rock_";
 	for (const char* End : {"a", "b", "c", "d", "e", "f"})
 	{
-		if (HasModel((Stem + End).c_str())) Sets.push_back(Model((Stem + End).c_str()));
+		if (!bFirs && HasModel((Stem + End).c_str())) Sets.push_back(Model((Stem + End).c_str()));
 	}
 	if (!Sets.empty())
 	{
 		EachProp([&](const Slope::Prop& P) {
-			Sets[static_cast<size_t>(std::floor(P.Turn * 10)) % Sets.size()].Add(Ground(P.X, P.Y), {P.Size, P.Size, P.Size}, {0, P.Turn, 0});
+			const size_t Pick = static_cast<size_t>(std::floor(P.Turn * 10)) % Sets.size();
+			const double S = P.Size * (!bFirs ? 1.0 : Pick == 0 ? 0.80 : 1.10);
+			Sets[Pick].Add(Ground(P.X, P.Y), {S, S, S}, {0, P.Turn, 0});
 		});
-		return false;
+		return;
 	}
-	if (HAS_NATURE && Kind == Slope::Scenery::Rocks && HasModel("rock_dome") && HasModel("rock_block") && HasModel("rock_mossy_b")) return true;
 	Set Trunks = Shape("Cylinder", {0.10, 0.05, 0.03});
 	Set Snowy = Shape(bTrees || bIce ? "Cone" : "Sphere", {0.80, 0.84, 0.90});
 	Set Main = bTrees ? Shape("Cone", {0.02, 0.09, 0.05}) : bIce ? Shape("Cone", {0.16, 0.45, 0.70}, "ice") : Shape("Sphere", {0.13, 0.12, 0.12});
@@ -288,14 +280,95 @@ static bool WriteScenery()
 			Snowy.Add(Up(1.5), Vec{2.8, 2.1, 2.2} * S, T);
 		}
 	});
-	return false;
 }
 
 static void WriteForest()
 {
+	if (HasModel("scan_fir_tall_far") && HasModel("scan_fir_mid_far"))
+	{
+		Set Tall = Model("scan_fir_tall_far"), Mid = Model("scan_fir_mid_far");
+		Tall.bCast = Mid.bCast = false;
+		int Index = 0;
+		for (const Snow::FarTree& T : Snow::FarTrees())
+		{
+			(Index % 2 ? Mid : Tall).Add(T.Foot - Vec{0, 0, 0.2}, Vec{1, 1, 1} * (T.Size * (Index % 2 ? 1.10 : 0.80)), {0, std::fmod(Index * 137.5, 360.0), 0});
+			++Index;
+		}
+		return;
+	}
+	const char* const Names[] = {"tree_a_lod2", "tree_b_lod2", "tree_c_lod2"};
+	if (HasModel(Names[0]) && HasModel(Names[1]) && HasModel(Names[2]))
+	{
+		std::vector<Set> Sets;
+		Sets.reserve(3);
+		for (const char* Name : Names)
+		{
+			Sets.push_back(Model(Name));
+			Sets.back().bCast = false;
+		}
+		size_t Index = 0;
+		for (const Snow::FarTree& T : Snow::FarTrees())
+		{
+			Sets[Index % 3].Add(T.Foot - Vec{0, 0, 0.2}, Vec{1, 1, 1} * T.Size, {0, std::fmod(Index * 137.5, 360.0), 0});
+			++Index;
+		}
+		return;
+	}
 	Set Trees = Shape("Cone", {0.03, 0.09, 0.06});
 	Trees.bCast = false;
 	for (const Snow::FarTree& T : Snow::FarTrees()) Trees.Add(T.Foot + Vec{0, 0, 5 * T.Size}, Vec{4.8, 4.8, 10} * T.Size);
+}
+
+/** The race venue, as in CourseVenue.cpp. Cull distances are the same as there. */
+static void WriteVenue(const Vec& Eye)
+{
+#if HAS_VENUE
+	struct Rule { const char* Name; double Cull; bool bShadow; };
+	static const Rule Rules[] = {
+		{"start_house", 900, true}, {"finish_arch", 0, true}, {"inflatable_arch", 600, true}, {"banner_fence", 380, true},
+		{"flag_a", 350, true}, {"flag_b", 350, true}, {"flag_c", 350, true}, {"marker_pole", 280, false}, {"marker_disc", 220, false},
+		{"net_10m", 320, true}, {"crash_pad", 320, true}, {"jump_frame_wood", 260, false}, {"jump_frame_steel", 260, false},
+		{"rail_metal", 420, true}, {"box_wood", 420, true}, {"log_rail", 420, true},
+		{"lift_tower", 1400, true}, {"lift_station", 1000, true}, {"lift_chair", 500, true}, {"lift_cable", 700, false},
+		{"groomer", 700, true}, {"chalet_a", 1600, true}, {"chalet_b", 1600, true}, {"grandstand", 900, true},
+		{"crowd_a", 240, false}, {"crowd_b", 240, false}, {"crowd_c", 240, false},
+		{"light_tower", 1200, true}, {"scoreboard", 1400, true}, {"trail_sign", 350, true}, {"helicopter", 800, true}};
+	const std::vector<VenueLayout::Item> Items = VenueLayout::Make();
+	for (const Rule& One : Rules)
+	{
+		const std::string Name = std::string("venue_") + One.Name;
+		if (!HasModel(Name.c_str())) continue;
+		Set S = Model(Name.c_str());
+		S.bCast = One.bShadow;
+		for (const VenueLayout::Item& I : Items)
+		{
+			if (std::strcmp(I.Model, One.Name) != 0 || (One.Cull > 0 && (Vec{I.X, I.Y, I.Z} - Eye).Size() > One.Cull)) continue;
+			S.Add({I.X, I.Y, I.Z}, {I.ScaleX, I.ScaleY, I.ScaleZ}, {I.Pitch, I.Yaw, I.Roll});
+		}
+	}
+#else
+	(void)Eye;
+#endif
+}
+
+/** Cliffs, rocks and dead wood from scans, as in CourseNature.cpp. */
+static void WriteNature(const Vec& Eye)
+{
+#if HAS_NATURE
+	struct Rule { double Cull; bool bShadow; };
+	static const Rule Rules[] = {{1800, true}, {900, true}, {500, true}, {220, false}, {260, true}, {320, true}}; // In the order of NatureLayout::Class.
+	std::map<std::pair<std::string, int>, Set> Sets;
+	for (const NatureLayout::Item& I : NatureLayout::Make())
+	{
+		const int Kind = static_cast<int>(I.Kind);
+		const std::string Name = std::string("scan_") + I.Model->Model;
+		if (!HasModel(Name.c_str()) || (Vec{I.X, I.Y, I.Z} - Eye).Size() > Rules[Kind].Cull) continue;
+		const auto Found = Sets.try_emplace({Name, Kind}, Set{Name, {1, 1, 1}, "model", Rules[Kind].bShadow, {}}).first;
+		Found->second.Add({I.X, I.Y, I.Z}, {I.Scale, I.Scale, I.Scale}, {I.Pitch, I.Yaw, I.Roll});
+	}
+#else
+	(void)Eye;
+#endif
 }
 
 // ------------------------------------------------------------------ Snow and ice, as in SnowField.cpp
@@ -541,9 +614,12 @@ int main(int Count, char** Args)
 	V.Steer = In.Steer;
 
 	const RiderSim::Rider& R = V.Rider;
-	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, 3};
+	// PREVIEW_CAMERA="eye,target": other heights than 3 m and 1 m above the rider, to try another view angle.
+	double EyeUp = 3, TargetUp = 1;
+	if (const char* Try = std::getenv("PREVIEW_CAMERA")) std::sscanf(Try, "%lf,%lf", &EyeUp, &TargetUp);
+	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, EyeUp};
 	Eye.Z = std::max(Eye.Z, Slope::Height(Eye.X, Eye.Y) + 0.9);
-	const Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, 1};
+	const Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, TargetUp};
 	while (!V.Track.empty() && V.Track.begin()->second.X0 < Eye.X - 40) V.Track.erase(V.Track.begin());
 
 	Json = Open("scene.json");
@@ -556,8 +632,10 @@ int main(int Count, char** Args)
 	WriteIce();
 	WritePoles();
 	WriteRails();
-	WriteLayouts(WriteScenery());
+	WriteScenery();
 	WriteForest();
+	WriteVenue(Eye);
+	WriteNature(Eye);
 
 	// The rider. Without models it is a box on a box.
 	const Vec Forward = R.bAir ? Vec{std::cos(R.Heading * RiderSim::Rad), std::sin(R.Heading * RiderSim::Rad), 0} : R.Forward();

@@ -31,12 +31,14 @@ def options():
     p.add_argument("--pose", help="folder with RiderPose.h, if it is not in --source")
     p.add_argument("--sky", help="CourseSky.cpp to use, standard: the one of this repository")
     p.add_argument("--assets", nargs="*", default=[os.path.join(ROOT, "Art")], help="folders with .glb files and textures")
-    p.add_argument("--course", default="0,1,2,3", help="numbers, with commas")
+    p.add_argument("--course", default="0,1,2,3,4", help="numbers, with commas")
     p.add_argument("--view", default="start,jump,bend,finish", help="these names or metres from the start, with commas")
     p.add_argument("--snow", default="auto", choices=["auto", "plain", "textured", "proposed"])
     p.add_argument("--swap", default="", help="use another model: tree_a=fir_01,rock_a=cliff_02")
     p.add_argument("--place", action="append", default=[], help="one more model: name,metres,side,turn,scale")
     p.add_argument("--exposure", type=float, help="stops, instead of the value from CourseSky.cpp")
+    p.add_argument("--camera", help="eye,target: other heights above the rider than 3,1 metres")
+    p.add_argument("--no-clouds", action="store_true", help="the sky when M_ThinCloud does not exist")
     p.add_argument("--samples", type=int, default=8)
     p.add_argument("--size", default="960x540")
     p.add_argument("--threads", type=int, default=2)
@@ -54,6 +56,10 @@ def find_assets(folders):
             for name in sorted(files):
                 stem, end = os.path.splitext(name)
                 if end.lower() == ".glb":
+                    if os.path.basename(base) == "venue":  # Both folders have a finish_arch.
+                        stem = "venue_" + stem
+                    elif os.path.basename(base) == "scans":
+                        stem = "scan_" + stem
                     models[stem] = os.path.join(base, name)
                 elif end.lower() in (".jpg", ".png") and os.path.basename(base) == "textures":
                     textures[stem] = os.path.join(base, name)
@@ -213,10 +219,10 @@ class World:
 
         clear = s.math("MAXIMUM", s.math("POWER", 2.0, s.math("MULTIPLY", integral(k["Start"]), -1.0)), 1 - k["MaxOpacity"])
         light = s.vec("SCALE", tuple(k["FogColor"]), s.math("SUBTRACT", 1.0, clear))
-        if k["GlowScale"] > 0:
+        if k["Glow"].max() > 0:
             facing = s.math("MAXIMUM", s.vec("DOT_PRODUCT", toward, (self.sun[0], -self.sun[1], self.sun[2])), 0.0)
             amount = s.math("SUBTRACT", 1.0, s.math("POWER", 2.0, s.math("MULTIPLY", integral(k["GlowStart"]), -1.0)))
-            light = s.vec("ADD", light, s.vec("SCALE", tuple(k["SunColor"] * k["GlowScale"]), s.math("MULTIPLY", s.math("POWER", facing, k["GlowPower"]), amount)))
+            light = s.vec("ADD", light, s.vec("SCALE", tuple(k["Glow"]), s.math("MULTIPLY", s.math("POWER", facing, k["GlowPower"]), amount)))
         through = s.vec("SCALE", air, clear)
         light = s.vec("ADD", light, s.vec("SCALE", haze, clear))
         # Sky light without shadows, as in Unreal without Lumen. Only the small ambient occlusion makes it darker.
@@ -277,24 +283,71 @@ def snow_plain(textures):
     return build
 
 
-def snow_textured(textures):
-    """snow_with_textures() of Scripts/make_materials.py on the art branch."""
+def far_mean(s, value, mean, size):
+    """Unreal uses small copies of a texture far away, so the detail goes to its mean value. Cycles has no small copies.
+    size: metres for one repeat of the picture. One pixel is about 1/500 of the distance."""
+    return s.mix(value, mean, s.step(s.node("CameraData").outputs["View Distance"], size * 25, size * 160))
+
+
+def two_walls(s, image, size):
+    """A picture on steep surfaces, from the X or the Y direction. size: metres."""
+    place = s.node("NewGeometry")
+    x, y, z = s.split(s.vec("SCALE", place.outputs["Position"], 1.0 / size))
+    y = s.math("MULTIPLY", y, -1.0)  # Unreal has Y on the other side.
+    side = s.math("ABSOLUTE", s.split(place.outputs["Normal"])[0])
+    return s.mix(s.picture(image, s.join(x, s.math("MULTIPLY", z, -1.0), 0.0)), s.picture(image, s.join(y, s.math("MULTIPLY", z, -1.0), 0.0)),
+                 limited(s, side, 5.0, -2.9))
+
+
+def limited(s, value, gain, shift):
+    return s.math("MINIMUM", s.math("MAXIMUM", s.math("ADD", s.math("MULTIPLY", value, gain), shift), 0.0), 1.0)
+
+
+def rock_picture(s, textures):
+    """The rock colour of M_Snow: one size of picture, and ROCK_TINT."""
+    stone = far_mean(s, two_walls(s, load(textures["rock_color"], False), 9.0), (0.17, 0.155, 0.155), 9.0)
+    return stone, s.vec("MULTIPLY", stone, (0.76, 0.74, 0.76))
+
+
+def snow_textured(textures, rock_colors=rock_picture):
+    """snow_with_textures() of Scripts/make_materials.py, with the same constants. Without the sparkle: it needs many frames."""
     def build(s):
         at = s.node("NewGeometry").outputs["Position"]
-        near, far = s.vec("SCALE", at, 1 / 3.0), s.vec("SCALE", at, 1 / 19.3)
-        red = lambda uv: s.split(s.picture(load(textures["snow_color"], False), uv))[0]
-        bright = s.lerp(0.80, 1.12, s.math("MULTIPLY", red(near), red(far)))
-        n = s.split(s.picture(load(textures["snow_normal"], True), near))
-        slope = [s.math("MULTIPLY", s.math("SUBTRACT", n[k], 0.5), 2 * 0.65) for k in (0, 1)]
-        rough = s.lerp(0.52, 0.86, s.split(s.picture(load(textures["snow_rough"], True), near))[0])
-        color = s.node("VertexColor", layer_name="Color").outputs[0]
-        return dict(color=s.vec("SCALE", color, bright), rough=rough, specular=0.35, normal=bent(s, slope[0], slope[1]))
+        x, y, _ = s.split(at)
+        flat = lambda size: s.vec("SCALE", s.join(x, y, 0.0), 1.0 / size)
+        pack = load(textures["snow_pack"], True)
+        near = s.split(far_mean(s, s.picture(pack, flat(2.5)), (0.5, 0.5, 0.0), 2.5))
+        far = s.split(far_mean(s, s.picture(pack, flat(17.3)), (0.5, 0.5, 0.0), 17.3))[0]
+        grain = limited(s, s.math("MULTIPLY", near[0], far), 4.0, -0.5)
+        vertex = s.node("VertexColor", layer_name="Color")
+        white = s.vec("MULTIPLY", vertex.outputs[0], s.mix((0.80, 0.87, 0.97), (1.08, 1.08, 1.08), grain))
+        stone, dark = rock_colors(s, textures)
+        push = s.math("ADD", s.math("MULTIPLY", s.split(stone)[0], 4.0), 2.0)
+        rock = limited(s, s.math("MULTIPLY", vertex.outputs["Alpha"], push), 1.4, -0.7)
+        slope = [0.0, 0.0]
+        for name, size, strength in (("snow_ripple", 5.0, 1.0), ("snow_normal", 1.7, 0.45)):
+            n = s.split(far_mean(s, s.picture(load(textures[name], True), flat(size)), (0.5, 0.5, 1.0), size))
+            slope = [s.math("ADD", slope[k], s.math("MULTIPLY", s.math("SUBTRACT", n[k], 0.5), 2 * strength)) for k in (0, 1)]
+        rough = s.lerp(s.lerp(0.50, 0.85, near[1]), 0.88, rock)
+        return dict(color=s.mix(white, dark, rock), rough=rough, specular=0.35, normal=bent(s, *slope))
     return build
 
 
-def ice(s):
+def ice_plain(s):
     grain = s.noise(s.node("NewGeometry").outputs["Position"], 1 / 1.5, 2.0)
-    return dict(color=s.vec("SCALE", (0.14, 0.42, 0.66), s.lerp(0.55, 1.5, s.step(grain, 0.2, 0.8))), rough=0.12, specular=0.9)
+    return dict(color=s.vec("SCALE", (0.12, 0.34, 0.50), s.lerp(0.55, 1.5, s.step(grain, 0.2, 0.8))), rough=0.12, specular=0.9)
+
+
+def ice_textured(textures):
+    """ice_with_textures() without the light that goes into the ice."""
+    def build(s):
+        mask = s.split(two_walls(s, load(textures["ice_mask"], True), 2.6))
+        place = s.node("NewGeometry")
+        edge = s.math("SUBTRACT", 1.0, s.math("ABSOLUTE", s.vec("DOT_PRODUCT", place.outputs["Normal"], place.outputs["Incoming"])))
+        rim = s.math("ADD", s.math("MULTIPLY", s.math("POWER", edge, 2.5), 0.97), 0.03)
+        pale = s.math("ADD", s.math("MULTIPLY", rim, 0.8), s.math("ADD", s.math("MULTIPLY", mask[0], 0.55), s.math("MULTIPLY", mask[1], 0.22)))
+        return dict(color=s.mix((0.05, 0.17, 0.27), (0.66, 0.82, 0.90), limited(s, pale, 1.0, 0.0)), rough=s.lerp(0.05, 0.27, mask[1]), specular=0.6)
+    return build
 
 
 # ---------------------------------------------------------------- Objects
@@ -326,9 +379,9 @@ class Stage:
     def snow_material(self):
         style = self.o.snow
         if style == "auto":
-            style = "textured" if "snow_color" in self.textures else "plain"
-        if style == "textured" and "snow_color" not in self.textures:
-            raise SystemExit("--snow textured needs textures/snow_color.jpg in an asset folder")
+            style = "textured" if "snow_pack" in self.textures else "plain"
+        if style == "textured" and "snow_pack" not in self.textures:
+            raise SystemExit("--snow textured needs textures/snow_pack.jpg in an asset folder")
         if style == "proposed":
             import proposed
             return proposed.snow(self.textures)
@@ -337,7 +390,7 @@ class Stage:
     def material(self, kind, color=None):
         key = (kind, tuple(color or ()))
         if key not in self.cache:
-            build = {"snow": self.snow_material, "ice": lambda: ice, "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
+            build = {"snow": self.snow_material, "ice": lambda: ice_textured(self.textures) if "ice_mask" in self.textures else ice_plain, "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
             self.cache[key] = self.world.material(kind, build)
         return self.cache[key]
 
@@ -388,9 +441,14 @@ class Stage:
             bpy.context.view_layer.update()
             for part in made:
                 if part.type == "MESH":
-                    for slot in part.data.materials:
+                    for k, slot in enumerate(part.data.materials):
                         if slot:
-                            self.convert(slot)
+                            # Models of one folder share their materials.
+                            same = (os.path.dirname(self.models[name]), slot.name.split(".")[0], bool(part.data.color_attributes))
+                            if same not in self.cache:
+                                self.convert(slot)
+                                self.cache[same] = slot
+                            part.data.materials[k] = self.cache[same]
                     parts.append((part.data, part.matrix_world.copy()))
             for part in made:
                 bpy.data.objects.remove(part)
@@ -413,17 +471,33 @@ class Stage:
         if material.name.split(".")[0] == "Rock" and "rock_color" in self.textures:
             uv = s.vec("SCALE", s.node("TexCoord").outputs["UV"], 0.30)
             paint = s.node("VertexColor").outputs[0]
-            color = s.vec("MULTIPLY", s.picture(load(self.textures["rock_color"], False), uv), paint)
+            stone = s.picture(load(self.textures["rock_color"], False), uv)
+            up = s.split(s.node("NewGeometry").outputs["Normal"])[2]
+            lies = limited(s, s.math("ADD", up, s.math("MULTIPLY", s.split(stone)[0], -1.1)), 7.0, -2.52)
+            color = s.mix(s.vec("MULTIPLY", stone, paint), (0.80, 0.85, 0.92), lies)
+        elif material.name.split(".")[0] == "Ice" and "ice_mask" in self.textures:
+            built = ice_textured(self.textures)(s)
+            color, rough = built["color"], built["rough"]
         elif not old.inputs["Base Color"].is_linked:
             # M_Model multiplies with the vertex colour. Blender gives black when a mesh has none.
-            if any(m.color_attributes for m in bpy.data.meshes if material.name in m.materials):
+            if any(m.color_attributes for m in bpy.data.meshes if m.materials.get(material.name)):
                 color = s.vec("MULTIPLY", color, s.node("VertexColor").outputs[0])
         normal = read(old.inputs["Normal"]) if old.inputs["Normal"].is_linked else None
         result = self.world.surface(s, color, rough, 0.5, normal)
+        power = read(old.inputs["Emission Strength"])
+        if old.inputs["Emission Color"].is_linked or max(read(old.inputs["Emission Color"])) * power > 0:
+            glow, sum_ = s.node("Emission"), s.node("AddShader")
+            s.put(read(old.inputs["Emission Color"]), glow.inputs["Color"])
+            s.put(power, glow.inputs["Strength"])
+            s.put(result, sum_.inputs[0])
+            s.put(glow.outputs[0], sum_.inputs[1])
+            result = sum_.outputs[0]
         alpha = old.inputs["Alpha"]
-        if alpha.is_linked:
+        mask = {"Branch": "tree_mask", "FarTree": "far_mask"}.get(material.name.split(".")[0])
+        if mask in self.textures or alpha.is_linked:
             hide, both = s.node("BsdfTransparent"), s.node("MixShader")
-            s.put(s.math("GREATER_THAN", read(alpha), 0.33), both.inputs[0])
+            seen = s.split(s.picture(load(self.textures[mask], True), s.node("TexCoord").outputs["UV"]))[0] if mask in self.textures else read(alpha)
+            s.put(s.math("GREATER_THAN", seen, 0.33), both.inputs[0])
             s.put(hide.outputs[0], both.inputs[1])
             s.put(result, both.inputs[2])
             result = both.outputs[0]
@@ -441,11 +515,20 @@ class Stage:
     def instances(self, folder, item):
         rows = np.fromfile(os.path.join(folder, item["name"] + ".bin"), np.float64).reshape(-1, 4, 3)
         parts = self.model(item["shape"]) if item["material"] == "model" else self.shape(item["shape"], self.material(item["material"], item["color"]))
+        # Detail levels, as SCREEN_SIZES and FAR_SCREEN_SIZE of the import scripts. (distance, parts), the last one that fits.
+        levels = [(0.0, parts)]
+        if item["material"] == "model":
+            name = item["shape"]
+            tall = max(np.linalg.norm(np.ptp(np.array([matrix @ v.co for v in mesh.vertices]), axis=0)) for mesh, matrix in parts)
+            for end, part in (("_lod1", 0.20), ("_lod2", 0.055), ("_far", 0.14)):
+                if name + end in self.models:
+                    levels.append((tall / (2 * part * math.tan(math.radians(self.view["fov"] / 2))) * 16 / 9, self.model(name + end)))
         for row in rows:
             size = np.abs(row[:3]).sum()
-            if row[3][0] + size < self.eye[0] - 60:
+            if row[3][0] + size * 20 < self.eye[0] - 60:
                 continue  # Far behind the camera.
-            self.place(parts, row, item["cast"])
+            away = np.linalg.norm(row[3] * [1, -1, 1] - self.eye) / np.linalg.norm(row[0])
+            self.place([level for start, level in levels if away >= start][-1], row, item["cast"])
 
     def lights(self):
         w = self.world
@@ -489,6 +572,11 @@ def render(view, folder, o, models, textures):
     world.images()
     scene = bpy.context.scene
     stage = Stage(view, world, models, textures, o)
+    for item in view["items"]:  # First, because Blender is slow at this when many objects exist.
+        if item["type"] == "set" and item["material"] == "model":
+            for end in ("", "_lod1", "_lod2", "_far"):
+                if item["shape"] + end in models:
+                    stage.model(item["shape"] + end)
     for item in view["items"]:
         (stage.terrain if item["type"] == "mesh" else stage.instances)(folder, item)
     for text, spot in zip(o.place, view["spots"]):
@@ -505,7 +593,7 @@ def render(view, folder, o, models, textures):
     c = scene.cycles
     c.samples, c.use_denoising, c.use_adaptive_sampling = o.samples, True, False
     c.max_bounces = 0
-    c.transparent_max_bounces = 8
+    c.transparent_max_bounces = 48  # Many tree cards stand behind each other.
     scene.render.threads_mode, scene.render.threads = "FIXED", o.threads
     scene.render.film_transparent = True
     scene.render.resolution_x, scene.render.resolution_y = width, height
@@ -529,7 +617,7 @@ def render(view, folder, o, models, textures):
     back = back + disk[..., None] * 400
     added, clear = world.fog(dirs, np.full(dirs.shape[:2], 3e5))
     back = back * clear + added
-    if "CloudColor" in sky:
+    if "CloudColor" in sky and not o.no_clouds:
         color, cover = Look.clouds(sky, world.eye, dirs, world.sun)
         back = back + (color - back) * cover
     light = pixels[..., :3] + (1 - pixels[..., 3:]) * back
@@ -539,6 +627,8 @@ def render(view, folder, o, models, textures):
 def main():
     o = options()
     os.makedirs(o.out, exist_ok=True)
+    if o.camera:
+        os.environ["PREVIEW_CAMERA"] = o.camera
     models, textures = find_assets(o.assets)
     names = set(models)
     for pair in filter(None, o.swap.split(",")):

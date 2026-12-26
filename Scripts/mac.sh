@@ -18,19 +18,61 @@ build() {
   "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" SnowboardSupercrossEditor Mac Development -project="$PROJECT" -waitmutex
 }
 
-# Makes the materials when Scripts/make_materials.py changes. The game uses plain colours if this fails.
+# One group for each script. The first group makes the materials that others can use.
+art_groups() {
+  (cd "$ROOT/Scripts" && echo make_materials && ls make_*_materials.py import_*.py 2>/dev/null | sed 's/\.py$//' || true)
+}
+
+# The script of one group and its sources: Art/<name> for import_<name>, Art/models and Art/textures for make_materials.
+art_stamp() {
+  local sources=("Scripts/$1.py") folder
+  case "$1" in
+    make_materials) folder="models textures" ;;
+    import_*) folder="${1#import_}" ;;
+    *) folder="" ;;
+  esac
+  (cd "$ROOT" && {
+    printf '%s\n' "${sources[@]}"
+    for folder in $folder; do
+      [[ -d "Art/$folder" ]] && find "Art/$folder" -type f \( -iname '*.glb' -o -iname '*.jpg' -o -iname '*.png' -o -iname '*.json' \)
+    done
+    true
+  } | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum)
+}
+
+# Runs only the groups with a changed file. The game uses plain colours and simple shapes for a missing asset.
 materials() {
-  local out="$ROOT/Content/Generated"
-  cmp -s "$ROOT/Scripts/make_materials.py" "$out/made_by.txt" && return 0
+  local stamps="$ROOT/Content/Generated/Stamps" results="$ROOT/Saved/ArtImport" group asset todo=""
+  # Without this list, the origin of the generated files is not known (an older version, or the editor stopped).
+  [[ -f "$stamps/make_materials.assets" ]] || rm -rf "$ROOT/Content/Generated"
+  mkdir -p "$stamps" "$results"
+  for group in $(art_groups); do
+    if [[ -f "$stamps/$group.txt" && "$(art_stamp "$group")" == "$(cat "$stamps/$group.txt")" ]]; then continue; fi
+    todo="$todo $group"
+    rm -f "$stamps/$group.txt" "$results/$group".*
+    # Removes what this group made before, because the make scripts keep an asset that exists.
+    if [[ -f "$stamps/$group.assets" ]]; then
+      while read -r asset; do
+        [[ "$asset" == /Game/Generated/* ]] && rm -f "$ROOT/Content/${asset#/Game/}.uasset"
+      done < "$stamps/$group.assets"
+    fi
+  done
+  [[ -z "$todo" ]] && return 0
+  echo "Art to import:$todo"
   local editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor-Cmd"
   [[ -x "$editor" ]] || editor="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
-  rm -rf "$out" # Only generated files are here.
-  if "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/make_materials.py" -unattended -nosplash \
-      -AllowCommandletRendering && [[ -f "$out/M_Snow.uasset" && -f "$out/M_Ice.uasset" && -f "$out/M_Block.uasset" ]]; then
-    cp "$ROOT/Scripts/make_materials.py" "$out/made_by.txt"
-  else
-    echo "WARNING: the materials were not made. The game will use plain colours." >&2
-  fi
+  SNOW_GROUPS="$todo" "$editor" "$PROJECT" -run=pythonscript -script="$ROOT/Scripts/in_unreal.py" -unattended -nosplash \
+      -AllowCommandletRendering || true # The result files below are more exact than the exit code.
+  for group in $todo; do
+    if [[ -f "$results/$group.assets" ]]; then cp "$results/$group.assets" "$stamps/"; fi
+    if [[ -f "$results/$group.ok" ]]; then
+      art_stamp "$group" > "$stamps/$group.txt"
+      echo "Art group $group: ready"
+    else
+      echo "WARNING: art group $group FAILED: $(head -c 400 "$results/$group.failed" 2>/dev/null || echo 'the editor stopped')" >&2
+      echo "  The game works without it. The next start tries again. Search the log for SNOW ART." >&2
+    fi
+  done
 }
 
 case "${1:-}" in

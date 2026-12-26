@@ -32,15 +32,15 @@ namespace
 
 	const FSkyLook SkyLooks[] = {
 		// Test Slope: clear day.
-		{32.0, 45.0, 4.1f, FLinearColor(0.84f, 0.90f, 1.0f), 1.2f, 0.0060f, FLinearColor(0.19f, 0.27f, 0.38f), FLinearColor(0.42f, 0.47f, 0.54f)},
+		{32.0, 45.0, 2.7f, FLinearColor(0.89f, 0.94f, 1.0f), 1.6f, 0.0060f, FLinearColor(0.19f, 0.27f, 0.38f), FLinearColor(0.42f, 0.47f, 0.54f)},
 		// Larch Run: morning haze.
-		{17.0, 32.0, 5.6f, FLinearColor(0.86f, 0.88f, 1.0f), 1.3f, 0.0100f, FLinearColor(0.23f, 0.29f, 0.37f), FLinearColor(0.48f, 0.47f, 0.48f)},
+		{17.0, 32.0, 4.2f, FLinearColor(0.84f, 0.90f, 1.0f), 1.15f, 0.0075f, FLinearColor(0.23f, 0.29f, 0.37f), FLinearColor(0.48f, 0.47f, 0.48f)},
 		// Blue Hollow: cold air.
-		{30.0, -35.0, 4.3f, FLinearColor(0.82f, 0.90f, 1.0f), 1.3f, 0.0090f, FLinearColor(0.16f, 0.26f, 0.39f), FLinearColor(0.40f, 0.46f, 0.55f)},
+		{30.0, -35.0, 2.9f, FLinearColor(0.88f, 0.91f, 1.0f), 1.4f, 0.0060f, FLinearColor(0.16f, 0.26f, 0.39f), FLinearColor(0.40f, 0.46f, 0.55f)},
 		// Hammer Ridge: late sun.
-		{13.0, 36.0, 7.0f, FLinearColor(0.92f, 0.88f, 1.0f), 1.2f, 0.0060f, FLinearColor(0.27f, 0.28f, 0.33f), FLinearColor(0.55f, 0.46f, 0.43f)},
+		{13.0, 36.0, 6.6f, FLinearColor(0.65f, 0.77f, 1.0f), 0.9f, 0.0060f, FLinearColor(0.27f, 0.28f, 0.33f), FLinearColor(0.55f, 0.46f, 0.43f)},
 		// Lantern Cirque: cold dusk, high in the mountains.
-		{10.0, 28.0, 8.0f, FLinearColor(0.80f, 0.80f, 1.0f), 1.5f, 0.0065f, FLinearColor(0.21f, 0.23f, 0.35f), FLinearColor(0.50f, 0.38f, 0.44f)},
+		{10.0, 28.0, 8.7f, FLinearColor(0.61f, 0.77f, 1.0f), 0.85f, 0.0065f, FLinearColor(0.21f, 0.23f, 0.35f), FLinearColor(0.50f, 0.38f, 0.44f)},
 	};
 }
 
@@ -100,7 +100,7 @@ ACourseSky::ACourseSky()
 	Look.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 	Look.AutoExposureApplyPhysicalCameraExposure = false;
 	Look.bOverride_AutoExposureBias = true;
-	Look.AutoExposureBias = 1.0f;
+	Look.AutoExposureBias = 0.8f;
 	Look.bOverride_ColorContrast = true;
 	Look.ColorContrast = FVector4(1.08, 1.08, 1.08, 1.0);
 	Look.bOverride_ColorSaturation = true;
@@ -125,7 +125,7 @@ void ACourseSky::Apply()
 	Sun->SetIntensity(Look.SunPower);
 	Sun->SetLightColor(Look.SunColor);
 	SkyGlow->SetIntensity(Look.SkyPower);
-	SkyGlow->SetLightColor(FLinearColor(1.0f, 0.86f, 0.70f)); // Blue-grey shadows. Without this, they are too blue.
+	SkyGlow->SetLightColor(FLinearColor(1.0f, 0.95f, 0.86f)); // Blue-grey shadows. Without this, they are too blue.
 
 	// The fog is thicker in the valley. It gives the far trees less contrast and hides the far edge of the terrain.
 	const RiderSim::Slope::Course& C = RiderSim::Slope::Active();
@@ -137,10 +137,10 @@ void ACourseSky::Apply()
 	Fog->SetFogMaxOpacity(0.96f);
 	// A second, low layer: a sea of cloud in the valleys below the finish. It hides the last edge of the land.
 	// It is part of the same fog pass, so it has almost no cost.
-	Fog->SecondFogData.FogDensity = 0.1f;
+	Fog->SecondFogData.FogDensity = 0.06f;
 	Fog->SecondFogData.FogHeightFalloff = 0.5f;
 	Fog->SecondFogData.FogHeightOffset = -6000.0f;
-	Fog->SetDirectionalInscatteringColor(Look.SunColor * 0.35f);
+	Fog->SetDirectionalInscatteringColor(FLinearColor(0.32f, 0.25f, 0.18f)); // Warm, like the sun after the air.
 	Fog->SetDirectionalInscatteringExponent(8.0f);
 	Fog->SetDirectionalInscatteringStartDistance(30000.0f);
 	Fog->MarkRenderStateDirty();
