@@ -217,7 +217,7 @@ def drape(tool, work, cloth, field, steps, bend, room, hold, gravity=9.8, thick=
 
 BODY = [  # part, from, to, radius at both ends
     ("Torso", (0.0, -0.075, 0.0), (0.0, -0.085, 0.28), 0.105, 0.112), ("Torso", (0.0, 0.075, 0.0), (0.0, 0.085, 0.28), 0.105, 0.112),
-    ("Torso", (-0.01, -0.165, 0.372), (-0.01, 0.165, 0.372), 0.060, 0.060), ("Torso", (-0.005, -0.06, 0.40), (-0.005, 0.06, 0.40), 0.066, 0.066),
+    ("Torso", (-0.01, -0.150, 0.352), (-0.01, 0.150, 0.352), 0.056, 0.056), ("Torso", (-0.005, -0.06, 0.40), (-0.005, 0.06, 0.40), 0.066, 0.066),
     ("Torso", (0, 0, 0.40), (0.005, 0, 0.56), 0.062, 0.062),
     ("Pelvis", (-0.01, -0.075, 0.0), (-0.01, 0.075, 0.0), 0.112, 0.112), ("Pelvis", (0, -0.06, 0.09), (0, 0.06, 0.09), 0.102, 0.102)]
 for _s in "LR":
@@ -293,7 +293,7 @@ def middle_rot(z):
 
 JACKET = [  # Height from the waist, side, front, back, x of the middle, power.
     (-0.250, 0.228, 0.180, 0.192, -0.010, 2.2), (-0.160, 0.221, 0.164, 0.176, -0.010, 2.2), (-0.060, 0.208, 0.146, 0.156, -0.010, 2.2), (0.050, 0.196, 0.136, 0.142, -0.008, 2.2),
-    (0.200, 0.202, 0.138, 0.144, 0.0, 2.3), (0.300, 0.208, 0.134, 0.140, 0.0, 2.3), (0.370, 0.198, 0.112, 0.120, -0.006, 2.3), (0.418, 0.150, 0.096, 0.106, -0.010, 2.1),
+    (0.200, 0.202, 0.138, 0.144, 0.0, 2.3), (0.300, 0.204, 0.132, 0.140, 0.0, 2.3), (0.360, 0.190, 0.112, 0.120, -0.006, 2.2), (0.412, 0.140, 0.094, 0.104, -0.010, 2.1),
     (0.450, 0.110, 0.088, 0.096, -0.008, 2.0), (0.475, 0.088, 0.084, 0.088, 0.0, 2.0), (0.545, 0.086, 0.088, 0.084, 0.008, 2.0)]
 
 
@@ -376,7 +376,7 @@ def jacket_pattern():
         way, offset = around(out @ u0, out @ v0)
         before, wide = loop, [np.linalg.norm(points - np.roll(points, -1, 0), axis=1).sum()]
         for k, t in enumerate(starts):
-            r = curve([(0, 0.094), (0.10, 0.086), (0.28, 0.075), (0.42, 0.068), (0.49, 0.060), (0.53, 0.048)], t)[0, 0]
+            r = curve([(0, 0.086), (0.10, 0.080), (0.28, 0.072), (0.42, 0.068), (0.49, 0.060), (0.53, 0.048)], t)[0, 0]
             bend = smooth((t - 0.22) / 0.12)
             axis = unit(axis0 * (1 - bend) + unit(wrist - elbow) * bend)
             centre = shoulder + axis0 * t if t < 0.28 else elbow + unit(wrist - elbow) * (t - 0.28)
@@ -580,17 +580,23 @@ def jacket_weights(c, base):
             mix = hem_weights(z, around)
             for n in "lr":
                 near = np.linalg.norm(seam[n] - p, axis=1).min()
-                if near < 0.10:
-                    k = float(1 - smooth(near / 0.10))
+                if near < 0.16:
+                    k = 0.85 * float(1 - smooth(near / 0.16))
                     mix = {b: w * (1 - k) for b, w in mix.items()}
                     mix["Shoulder" + n.upper()] = mix.get("Shoulder" + n.upper(), 0) + k
         else:
             S = "L" if kind == 1 else "R"
             up, low = {"UpperArm" + S: 0.35, "SleeveUp" + S: 0.65}, {"LowerArm" + S: 0.35, "SleeveLow" + S: 0.65}
             t = along / 0.64 * 0.53
-            mix = levels(t, [(0.0, {"Shoulder" + S: 1}), (0.09, {"ArmTop" + S: 1}), (0.17, up), (0.225, up), (0.28, {"Elbow" + S: 1}), (0.335, low), (0.44, low), (0.51, {"LowerArm" + S: 1})])
+            mix = levels(t, [(0.0, {"Torso": 0.15, "Shoulder" + S: 0.85}), (0.13, {"ArmTop" + S: 1}), (0.22, up), (0.235, up), (0.28, {"Elbow" + S: 1}), (0.335, low), (0.44, low), (0.51, {"LowerArm" + S: 1})])
         rows.append(mix)
-    return pack(rows)
+    # Around the arm holes, each point takes the mean of its neighbours, so that no fold is sharp when the arm goes up.
+    full = np.array([[mix.get(name, 0.0) for name in INDEX] for mix in rows])
+    soft = average(full, c.q, 5)
+    near = np.minimum(*(np.linalg.norm(base[:, None] - seam[n][None], axis=2).min(1) for n in "lr"))
+    k = (1 - smooth(near / 0.18))[:, None]
+    full = full * (1 - k) + soft * k
+    return pack([{name: row[i] for name, i in INDEX.items() if row[i] > 0} for row in full])
 
 
 def trouser_weights(c, base):
@@ -802,6 +808,18 @@ def tube(path, radii, cols, flat=1.0, up=(0, 0, 1)):
     return rings
 
 
+def finger(part, path, r, d):
+    """A smooth curve through the joints, with a round end."""
+    knots = [(k, *p, size) for k, (p, size) in enumerate(zip(path, r))]
+    last = len(path) - 1
+    line = curve(knots, np.linspace(0, last, 9 if d == 1 else 3))
+    p, size = line[:, :3], line[:, 3]
+    way = unit(p[-1] - p[-2])
+    turns = np.radians([35, 65, 88] if d == 1 else [80])
+    p = np.concatenate([p, p[-1] + way * (np.sin(turns) * size[-1])[:, None]])
+    return place(part, p), np.concatenate([size, np.cos(turns) * size[-1]])
+
+
 def add_gloves(m, d):
     """Half closed around the board edge: the edge is 0.105 m from the wrist, between the fingers and the thumb."""
     for S in "LR":
@@ -820,12 +838,11 @@ def add_gloves(m, d):
             long = (0.92, 1.0, 0.96, 0.80)[k]
             path = [(x, -palm * 0.004, -0.080), (x, -palm * 0.006, -0.108), (x * 0.96, palm * 0.004, -0.108 - 0.028 * long), (x * 0.94, palm * 0.026, -0.108 - 0.034 * long),
                     (x * 0.93, palm * 0.044, -0.108 - 0.020 * long), (x * 0.93, palm * 0.048, -0.108 - 0.008 * long)]
-            r = [0.0155, 0.0172, 0.0172, 0.0165, 0.0150, 0.006]
-            pick = slice(None) if d == 1 else [0, 2, 3, 5]
-            p, q, uv = grid(tube(place(part, np.array(path)[pick]), np.array(r)[pick], n if d == 1 else 4, up=turn(Part[part][1], (1, 0, 0.01))), "finger")
+            r = [0.0155, 0.0172, 0.0172, 0.0165, 0.0150, 0.0135]
+            p, q, uv = grid(tube(*finger(part, path, r, d), n + 1 if d == 1 else 4, up=turn(Part[part][1], (1, 0, 0.01))), "finger")
             m.add("gloves", p, q, uv, one_bone(part, len(p)))
         path = [(0.026, palm * 0.004, -0.022), (0.046, palm * 0.016, -0.045), (0.054, palm * 0.032, -0.070), (0.050, palm * 0.042, -0.092), (0.047, palm * 0.044, -0.099)]
-        p, q, uv = grid(tube(place(part, path), [0.022, 0.0215, 0.0190, 0.0165, 0.006], n if d == 1 else 4, up=turn(Part[part][1], (1, 0, 0.3))), "finger")
+        p, q, uv = grid(tube(*finger(part, path, [0.022, 0.0215, 0.0190, 0.0165, 0.013], d), n + 1 if d == 1 else 4, up=turn(Part[part][1], (1, 0, 0.3))), "finger")
         m.add("gloves", p, q, uv, one_bone(part, len(p)))
 
 
@@ -868,16 +885,16 @@ def add_scarf(m, d):
     for end in (0, 1):
         nodes = chain(f"Scarf_{end}")
         long = np.linalg.norm(nodes[-1] - nodes[0])
-        rows = 18 // d
+        rows = 26 if d == 1 else 9
         side = unit(np.cross(unit(nodes[-1] - nodes[0]), turn(Part["Torso"][1], (1, 0, 0.6))))
         up = unit(np.cross(side, unit(nodes[-1] - nodes[0])))
-        across = np.array([-1, -0.5, 0, 0.5, 1, 1, 0.5, 0, -0.5, -1]) if d == 1 else np.array([-1, 0, 1, 1, 0, -1])
+        across = np.array([-1, -0.7, -0.35, 0, 0.35, 0.7, 1, 1, 0.7, 0.35, 0, -0.35, -0.7, -1]) if d == 1 else np.array([-1, 0, 1, 1, 0, -1])
         face = np.array([1] * (len(across) // 2) + [-1] * (len(across) // 2))
         rings, weights, marks = [], [], []
         for r in range(rows + 1):
             t = r / rows
             centre = np.array([np.interp(t, np.linspace(0, 1, len(nodes)), nodes[:, k]) for k in range(3)])
-            half = 0.022 + 0.040 * smooth(t / 0.28) + 0.004 * math.sin(9 * t)
+            half = (0.022 + 0.040 * smooth(t / 0.28) + 0.004 * math.sin(9 * t)) * (1 - 0.22 * smooth((t - 0.90) / 0.10))
             pleat = 0.013 * (1 - 0.6 * t) * np.cos(across * 4.2 + end) + 0.004 * math.sin(14 * t)
             thick = 0.0055 if r < rows else 0.001
             rings.append(centre + side * (across * half)[:, None] + up * (pleat + face * thick)[:, None])
@@ -894,6 +911,7 @@ def add_scarf(m, d):
 
 # Hair texture: 4 kinds of cards side by side. Kind 3 is closed, for the core.
 CARDS = 4
+CORE = 0.66    # The closed locks end here, inside of the cards. Only single strands go to the end.
 
 
 def add_hair(m, d):
@@ -942,15 +960,15 @@ def add_hair(m, d):
     for k in range(7):
         rings, weights, ns = [], [], []
         for r in range(rows):
-            t = r / (rows - 1) * 0.86
+            t = r / (rows - 1) * CORE
             c, out = at(k, t), outward(k, t)
             way = unit(at(k, t + 0.05) - at(k, max(0, t - 0.05)))
             side = unit(np.cross(way, out))
             out = np.cross(side, way)
-            wide, thick = 0.031 * (1 - 0.72 * (t / 0.86) ** 1.8), 0.015 * (1 - 0.55 * t) * (0.7 + 0.6 * math.sin(math.pi * min(1, t * 1.4)))
+            wide, thick = 0.031 * (1 - 0.80 * (t / CORE) ** 1.8), 0.015 * (1 - 0.55 * t) * (0.7 + 0.6 * math.sin(math.pi * min(1, t * 1.4)))
             c = c - out * 0.004 + side * 0.004 * math.sin(5 * t + 2 * k)
             if r == rows - 1:
-                wide, thick = 0.004, 0.003
+                wide, thick = 0.0015, 0.001
             rings.append(c + side * (np.cos(a) * wide)[:, None] + out * (np.sin(a) * thick)[:, None])
             ns.append(unit(side * (np.cos(a) * 0.8)[:, None] + out * (np.sin(a) * 1.0 + 0.45)[:, None]))
             weights += [weight(k, t, 0)] * n
@@ -1325,10 +1343,10 @@ def paint_hair(size=1024):
         for strand in range(330 if closed else 215):
             c0, end, phase, wave = clumps[strand % len(clumps)]
             root = dice.uniform(0.02, 0.98) if closed else np.clip(dice.normal(0.5, 0.24), 0.05, 0.95)
-            pull = 0.0 if closed else dice.uniform(0.25, 0.85)
+            pull = 0.0 if closed else dice.uniform(0.05, 0.60)
             x = root + (c0 - root) * pull * t ** 1.3 + wave * np.sin(5.5 * t + phase) * t + dice.uniform(-0.05, 0.05) * t ** 2
-            stop = 1.2 if closed else end * dice.uniform(0.72, 1.0)
-            wide = dice.uniform(0.9, 1.9) * (1 if closed else 1) * np.clip((stop - t) * 7, 0.25, 1)
+            stop = 1.2 if closed else end * dice.uniform(0.60, 1.0) if strand % 3 else dice.uniform(0.80, 1.0)
+            wide = dice.uniform(0.9, 1.9) * (1 if closed else 1) * np.clip((stop - t) * 2.6, 0.06, 1)
             tone = np.clip(dice.normal(0.55, 0.17), 0.12, 1.0)
             for dx in range(-3, 4):
                 xi = np.round(x * lane).astype(int) + dx

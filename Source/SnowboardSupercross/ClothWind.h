@@ -453,7 +453,7 @@ private:
 				for (int N = 1; N <= K.Count; ++N)
 				{
 					const Vec Rest = Turned * (BindNode(C, N) - BindNode(C, N - 1));
-					const double Stiff = bScarf ? (N == 1 ? 0.03 : 0.004) : bHair ? (N == 1 ? 0.045 : 0.012) : bHood ? 0.25 : N == 1 ? 0.16 : 0.045;
+					const double Stiff = bScarf ? (N == 1 ? 0.03 : 0.004) : bHair ? (N == 1 ? 0.045 : 0.012) : bHood ? 0.25 : N == 1 ? 0.100 : 0.024; // The hem is soft: it hangs, lies on the thighs and goes up in the wind.
 					Vec& P = Nodes[C][N].Pos;
 					const Vec& Top = Nodes[C][N - 1].Pos;
 					P = P + (Top + Rest - P) * Stiff;
