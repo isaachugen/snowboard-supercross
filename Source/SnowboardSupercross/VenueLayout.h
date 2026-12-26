@@ -275,18 +275,19 @@ private:
 		return true;
 	}
 
-	/** Spectators behind a fence, alone or near to each other. Each one stands on the snow. */
-	void People(double X, double Side, int Key)
+	/** Spectators behind a fence of 16 m with its middle at X. Most of them stand at the open places of the fence. */
+	void People(double X, double Side, double Full, int Key)
 	{
 		static const char* const Names[] = {"person_a", "person_b", "person_c", "person_d", "person_e", "person_f", "person_g", "person_h"};
 		int Last = static_cast<int>(Chance(Key, 9) * 7.999);
-		for (int K = 0; K < 6; ++K)
+		for (int K = 0; K < 14; ++K)
 		{
-			// Three places for pairs, with free space between them.
-			const double PX = X + 2.3 * (K / 2) - 2.3 + (K % 2 ? 0.36 : -0.36) + 0.5 * (Chance(Key, 10 + K) - 0.5);
+			const int Pair = K / 2 - 3; // From -3 to 3, with 2 m between the pairs.
+			const bool bOpen = Pair % 2 == 0;
+			const double PX = X + 2.0 * Pair + (K % 2 ? 0.33 : -0.33) + 0.2 * (Chance(Key, 10 + K) - 0.5);
 			Last = (Last + 1 + static_cast<int>(Chance(Key, 30 + K) * 6.999)) % 8; // Never two of the same person together.
-			if (Chance(Key, 50 + K) > 0.72) continue;
-			const double Y = Slope::Center(PX) + Side * (Line + 0.9 + 0.8 * Chance(Key, 20 + K) + (K % 2) * 0.5);
+			if (Chance(Key, 50 + K) > (bOpen ? 1.15 : 0.55) * Full) continue;
+			const double Y = Slope::Center(PX) + Side * (Line + (bOpen ? 0.6 : 1.0) + 0.5 * Chance(Key, 20 + K) + (K % 2) * 0.4);
 			if (Steep(PX, Y) > 1.1 || !Free(PX, Y, 0.5) || HasScenery(PX, Y, 0.0)) continue;
 			Add(Names[Last], PX, Y, Slope::Height(PX, Y) - 0.03, FaceCourse(PX, Side) + 60 * (Chance(Key, 40 + K) - 0.5), 0.94 + 0.12 * Chance(Key, 60 + K));
 		}
@@ -299,10 +300,7 @@ private:
 		{
 			const double X = From + 14.8 * K;
 			if (!Beside("banner_fence", X, Side, Line, 16.0, 1.3)) continue;
-			for (int G = 0; G < 3; ++G)
-			{
-				if (Chance(Key * 31 + K, G + (Side > 0 ? 5 : 0)) < Full) People(X - 5 + 5 * G, Side, Key * 97 + K * 7 + G + (Side > 0 ? 1000 : 0));
-			}
+			People(X, Side, Full, Key * 97 + K * 7 + (Side > 0 ? 1000 : 0));
 		}
 	}
 

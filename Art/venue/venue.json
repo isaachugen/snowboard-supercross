@@ -217,16 +217,16 @@
   ]
  },
  "banner_fence": {
-  "triangles": 1203,
+  "triangles": 1048,
   "min": [
-   -58.1,
-   -875.7,
+   -58.3,
+   -823.4,
    -150.0
   ],
   "max": [
-   76.5,
-   870.6,
-   158.0
+   67.4,
+   823.3,
+   118.0
   ],
   "slots": [
    "VenueSteel",
@@ -1058,15 +1058,15 @@
   ]
  },
  "helicopter": {
-  "triangles": 1572,
+  "triangles": 1752,
   "min": [
-   -295.0,
-   -116.0,
-   -0.2
+   -527.5,
+   -385.5,
+   -190.0
   ],
   "max": [
    725.0,
-   116.0,
+   384.6,
    335.0
   ],
   "slots": [
@@ -1076,21 +1076,22 @@
    "VenueNavy",
    "VenueRed",
    "VenueRubber",
+   "VenueSnow",
    "VenuePrint",
    "VenueLamp",
    "VenueBeacon",
    "VenueGlass"
   ],
   "far": {
-   "triangles": 202,
+   "triangles": 270,
    "min": [
-    -295.0,
-    -112.0,
-    0.0
+    -527.5,
+    -361.6,
+    -190.0
    ],
    "max": [
     700.0,
-    112.0,
+    341.5,
     330.0
    ],
    "slots": [
@@ -1098,6 +1099,7 @@
     "VenueSteelDark",
     "VenueWhite",
     "VenueRed",
+    "VenueSnow",
     "VenueGlass"
    ]
   }

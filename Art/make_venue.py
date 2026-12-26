@@ -1419,21 +1419,22 @@ FENCE = ("fence_a", "fence_b", "fence_c", "fence_d")
 
 @model
 def banner_fence(m):
-    """Four prints in a row. 16 m along Y, 1.1 m high. Its posts go 1.5 m into the snow."""
+    """Four low prints in a row, with a rail and open places between them, so that the riders see the spectators.
+
+    16 m along Y, 1.2 m high. The open places are at -4, 0 and 4 m and at the ends. Its posts go 1.5 m into the snow.
+    """
     for k, part in enumerate(FENCE):
         y = -6.0 + 4.0 * k
-        with m.move(at(0, y, 0.95)):
-            m.cloth(part, 3.86, 1.0, lambda u, v: 0.05 * math.sin(u * 9 + k * 2) * math.sin(v * 3.1), 12, 3, loose=lambda u, v: 0.35 * math.sin(u * math.pi) * math.sin(v * math.pi))
-        for z in (0.44, 1.46):
-            m.tube([(0.03, y - 2, z), (0.03, y + 2, z)], 0.022, "VenueSteel", 5, False)
-        m.snow_line((0.03, y - 1.9, 1.475), (0.03, y + 1.9, 1.475), 0.07, 0.05, 0.6)
-        for e in (-1.6, 1.6):
-            m.tube([(0.03, y + e, 0.45), (0.75, y + e, -0.45)], 0.02, "VenueSteel", 5, False)
-    for k in range(5):
-        y = -8.0 + 4.0 * k
-        m.tube([(0.05, y, -1.5), (0.05, y, 1.58)], 0.035, "VenueSteel", 7)
-        with m.move(at(0.05, y, 0)):
+        with m.move(at(0, y, 0.67)):
+            m.cloth(part, 3.0, 0.78, lambda u, v: 0.04 * math.sin(u * 9 + k * 2) * math.sin(v * 3.1), 12, 3, loose=lambda u, v: 0.35 * math.sin(u * math.pi) * math.sin(v * math.pi))
+        m.tube([(0.03, y - 1.5, 0.26), (0.03, y + 1.5, 0.26)], 0.02, "VenueSteel", 5, False)
+        m.snow_line((0.03, y - 1.45, 1.125), (0.03, y + 1.45, 1.125), 0.06, 0.045, 0.6)
+        for e in (-1.5, 1.5):
+            m.tube([(0.05, y + e, -1.5), (0.05, y + e, 1.18)], 0.03, "VenueSteel", 6)
+            m.tube([(0.03, y + e, 0.75), (0.65, y + e, -0.45)], 0.018, "VenueSteel", 4, False)
+        with m.move(at(0.05, y - 1.5 + 3.0 * (k % 2), 0)):
             m.drift(0.55, 0.65, 0.16, 9)
+    m.tube([(0.03, -8, 1.11), (0.03, 8, 1.11)], 0.024, "VenueSteel", 6)
 
 
 def feather(m, part):
@@ -2140,9 +2141,18 @@ def trail_sign(m):
             m.drift(r, r, 0.25, 11)
 
 
+def landing_place(m, sides):
+    """Flat snow below the skids. On a slope its edge goes far down, so that the helicopter never hangs in the air."""
+    rings = []
+    for wide, z in ((1.75, -1.9), (1.30, -0.55), (1.10, -0.05), (0.98, 0.03)):
+        rings.append([(-0.2 + 2.9 * wide * math.cos(2 * math.pi * k / sides), 2.1 * wide * math.sin(2 * math.pi * k / sides) * (1 + 0.06 * math.sin(k * 2.3)), z) for k in range(sides)])
+    m.rings(rings, "VenueSnow", (False, True))
+
+
 @model
 def helicopter(m):
     """Rescue helicopter on its skids. It looks uphill, to -X. The rotors are own models, so that they can turn."""
+    landing_place(m, 26)
     # Sections of the body: x, half width, low, high.
     parts = [(-2.95, 0.10, 0.92, 1.10), (-2.75, 0.42, 0.72, 1.35), (-2.30, 0.70, 0.60, 1.70), (-1.60, 0.88, 0.54, 2.12), (-0.80, 0.93, 0.52, 2.30), (0.30, 0.93, 0.55, 2.32), (1.20, 0.80, 0.74, 2.24), (2.00, 0.48, 1.12, 2.08), (2.60, 0.28, 1.42, 1.95)]
     n, rings = 16, []
@@ -2215,6 +2225,7 @@ def helicopter(m):
 
 @far
 def far_helicopter(m):
+    landing_place(m, 10)
     m.rings([[(x, w * math.cos(2 * math.pi * i / 8), (a + b) / 2 + (b - a) / 2 * math.sin(2 * math.pi * i / 8)) for i in range(8)]
              for x, w, a, b in ((-2.95, 0.15, 0.85, 1.15), (-1.9, 0.85, 0.55, 1.95))], "VenueGlass", (True, False))
     m.rings([[(x, w * math.cos(2 * math.pi * i / 8), (a + b) / 2 + (b - a) / 2 * math.sin(2 * math.pi * i / 8)) for i in range(8)]

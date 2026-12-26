@@ -132,7 +132,8 @@ void ACourseVenue::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (ChairSet)
 	{
-		LiftMetres += DeltaSeconds * CourseVenueParts::ChairSpeed;
+		// A chair goes round the full loop, so it never jumps and the motion blur stays correct.
+		LiftMetres = FMath::Fmod(LiftMetres + DeltaSeconds * CourseVenueParts::ChairSpeed, FMath::Max(Chairs.Length(), 1.0));
 		MoveChairs();
 	}
 	RotorTurn = FMath::Fmod(RotorTurn + DeltaSeconds * CourseVenueParts::RotorSpeed, 360.0);
@@ -147,15 +148,11 @@ void ACourseVenue::MoveChairs()
 	// All chairs have the same distance, so one number moves the full lift.
 	const int32 Number = ChairPlaces.Num();
 	const double Space = Chairs.Length() / FMath::Max(Number, 1);
-	if (LiftMetres > Space)
-	{
-		LiftMetres -= Space; // A chair now takes the place of the next one. All look the same.
-	}
 	size_t Hint = 0;
 	for (int32 Index = 0; Index < Number; ++Index)
 	{
 		const VenueLayout::Item Seat = Chairs.Chair(Space * Index + LiftMetres, Hint);
 		ChairPlaces[Index] = FTransform(FRotator(0.0, Seat.Yaw, 0.0), FVector(Seat.X, Seat.Y, Seat.Z) * 100.0);
 	}
-	ChairSet->BatchUpdateInstancesTransforms(0, ChairPlaces, false, true, true);
+	ChairSet->BatchUpdateInstancesTransforms(0, ChairPlaces, false, true, false);
 }
