@@ -17,7 +17,7 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 | `--pose DIR` | Folder with `RiderPose.h`, when it is in a different place |
 | `--sky FILE` | Another `CourseSky.cpp`, for before and after |
 | `--assets DIR ...` | Folders with `.glb` files and a `textures` folder. Also looks in subfolders. A later folder has priority. Models in a folder `venue` get the name `venue_...`, in `scans` the name `scan_...` |
-| `--view` | `start`, `jump`, `bend`, `drift` (a hard turn), `finish`, or metres from the start |
+| `--view` | `start`, `jump`, `bend`, `drift` (a hard turn), `finish`, `tunnel` (before the mouth), `inside`, `exit`, or metres from the start |
 | `--snow` | `plain`, `textured` (the material with textures), or `auto` |
 | `--rider DIR` | Folder with `render_rider.py` and `rider/rider.glb`: the skinned rider. Without it, separate parts or a box |
 | `--swap tree_a=fir_01` | Uses one model in the place of another |
@@ -26,11 +26,14 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 | `--no-clouds` | The sky when `M_ThinCloud` was not made |
 | `--exposure`, `--size`, `--samples`, `--threads`, `--tag` | Picture settings |
 
+The tunnel views show the first ice tunnel of the course. `PREVIEW_TUNNEL=1` before the command takes the second one, and
+`PREVIEW_AT=40` stops 40 m after the mouth. They need a course with a tunnel: 1 to 4.
+
 One picture of 960x540 takes 20 to 90 s with 2 threads. Never commit the pictures.
 
 ## Files
 
-- `dump.cpp` compiles with the real course and movement code. It repeats the layout of `SnowField.cpp`, `CourseProps.cpp`,
+- `dump.cpp` compiles with the real course and movement code. It repeats the layout of `SnowField.cpp`, `CourseProps.cpp`, `CourseTunnels.cpp`,
   the model rules of `CourseVenue.cpp` and `CourseNature.cpp` and the camera of `SnowRiderPawn.cpp`. **Change it when one of these files changes**: it does not read them.
 - `top.py` draws the cliffs, rocks, wood, firs and the venue of one course from above: `Tests/nature.sh dump 1 > n.json && python Tools/preview/top.py n.json map.png`.
 - `look.py` reads the values of `CourseSky.cpp`, and has the sky, the height fog, bloom and the filmic curve of Unreal.

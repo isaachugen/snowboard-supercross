@@ -49,6 +49,22 @@ The side of a rail is solid: a slow touch pushes you away, a fast one is a crash
 A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
 Trees, ice and rocks at the sides cause a crash.
 
+### Ice tunnels
+
+Lights and arrows show the mouth of a tunnel. You ride in, carve on the curved walls, and a small ramp at the exit throws you out further down.
+
+| Course | Tunnel | Metres | Way |
+|---|---|---|---|
+| Larch Run | Root cellar | 1890 to 2040, left | Optional |
+| Blue Hollow | The blue gate | 2060 to 2162 | On the main line, below a wall of ice. The high ledge on the right goes past it |
+| Hammer Ridge | Wind pipe | 2570 to 2702, left | Optional |
+| Lantern Cirque | The lantern hall | 1760 to 1852 | On the main line, below a wall of ice. A very long jump goes over it |
+| Lantern Cirque | The side vault | 2540 to 2640, right | Optional |
+
+The list is at the top of `Source/SnowboardSupercross/Tunnels.h`: path, width, height and depth, measured from the course line and the hill.
+That file cuts the way in, puts the snow on the roof and has the walls that a rider feels. `TunnelMesh.h` makes the look and the light of the caves,
+`CourseTunnels.cpp` shows it, and `M_IceCave` adds the pictures. `Tests/TunnelTest.cpp` rides through all of them, `Tests/TunnelLookTest.cpp` examines the meshes.
+
 ### Change the mountains
 
 The designs are in `Scripts/terrain/courses.py`. `build.py` puts them on real elevation data (see `assets/CREDITS.md`)
