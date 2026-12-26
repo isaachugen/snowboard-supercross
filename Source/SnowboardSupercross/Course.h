@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -34,6 +35,10 @@ namespace Slope
 
 	struct Ramp { double X, Y, Length = 35, Height = 17, HalfWidth = 11; double Lip() const { return X + Length; } };
 	struct Rail { double X0, Y0, X1, Y1, Lift = 0.7; };
+	enum class Grind : uint8_t { Mine, Trunk, Bus, Plane };
+	struct LinePoint { double X, Y, Lift; };
+	struct LinePlan { Grind Kind; std::vector<LinePoint> Points; double Kick; }; // A long rail with curves. See CourseFeatures.h.
+	struct Landmark { const char* Model; double X, Y, Turn, Scale; };            // A large solid thing. Turn 0 = along the course.
 	struct Grove { double X0, X1, Y, HalfWidth; };             // Scenery that stands between two routes.
 	struct Point { double X, Y; };
 	struct Route { const char* Name; std::vector<Point> Points; }; // A line that a rider can choose.
@@ -68,6 +73,8 @@ namespace Slope
 		std::vector<Ramp> Ramps;
 		std::vector<Rail> Rails;
 		std::vector<Grove> Groves;
+		std::vector<LinePlan> Lines;
+		std::vector<Landmark> Marks;
 		std::vector<Route> Routes; // The first one is the main line.
 		std::shared_ptr<const Terrain> Land; // Always set.
 		double CloudSea = 0;                 // Height of a sea of cloud below the course. 0 = none.
@@ -130,6 +137,8 @@ namespace Slope
 {
 	inline void AddSnowShapes(Course& C);
 	inline void OpenValley(Course& C);
+	inline void AddFeatures(Course& C, int Index);
+	inline bool OnFeature(const Course& C, double X, double Off, double Free);
 
 	inline const std::vector<Course>& All()
 	{
@@ -140,6 +149,7 @@ namespace Slope
 			{
 				OpenValley(C);
 				AddSnowShapes(C);
+				AddFeatures(C, static_cast<int>(&C - List.data()));
 			}
 			return List;
 		}();
@@ -481,9 +491,11 @@ namespace Slope
 		double Clear = std::max(C.Edge + 5.0, 38.0) + 8 * Patches(P.X / 60, Off > 0 ? 3.5 : 9.5);
 		if (P.X > C.Finish - 80) Clear = HalfWidth + 3; // Nothing to hit in the finish area.
 		if (std::abs(Off) > Clear) P.bExists = Chance < C.Density * (0.35 + 1.3 * Patches(P.X / 45 + 40, Off / 30 + 40));
-		if (P.bExists && OnRoute(P.X, Off)) P.bExists = false;
+		if (P.bExists && (OnRoute(P.X, Off) || OnFeature(C, P.X, Off, 8.0))) P.bExists = false;
 		if (P.bExists) P.Y = Center(P.X) + Off;
 		return P;
 	}
 }
 }
+
+#include "CourseFeatures.h" // Long grind lines and large solid things.

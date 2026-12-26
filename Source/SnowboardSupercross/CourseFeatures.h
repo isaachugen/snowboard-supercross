@@ -1,0 +1,375 @@
+#pragma once
+
+// Long grind lines (old mine railways, fallen trunks, wrecks) and large solid things (old trees, carts, wrecks).
+// Course.h includes this file at its end. Plain C++ with no Unreal types. Units: metres. Y counts from the centre line in a plan.
+// FeatureLayout.h chooses the models for the same places, and RiderSim.h moves the rider on the lines and against the solids.
+// To change a place, change AddFeatures(). Tests/features.sh examines the rules (distance to routes, ramps and other things).
+
+#include "Course.h"
+
+namespace RiderSim
+{
+namespace Slope
+{
+	/** A line that is ready to ride. The points have a distance of about 4 m, so a railway follows curves and heights. */
+	struct GrindLine
+	{
+		Grind Kind = Grind::Mine;
+		std::vector<Vec> P;     // X always grows.
+		std::vector<Vec> Way;   // Direction at each point.
+		double Gauge = 0;       // More than 0: two rails with this distance. The rider uses the nearer one.
+
+		double X0() const { return P.front().X; }
+		double X1() const { return P.back().X; }
+
+		size_t Piece(double X) const
+		{
+			size_t Low = 0, High = P.size() - 1;
+			while (High - Low > 1)
+			{
+				const size_t Half = (Low + High) / 2;
+				(P[Half].X <= X ? Low : High) = Half;
+			}
+			return Low;
+		}
+
+		/** The point of the line at X. Side: -1 or 1 = the left or right rail, 0 = the middle. */
+		Vec At(double X, double Side = 0) const
+		{
+			const size_t I = Piece(X);
+			Vec Out = P[I] + (P[I + 1] - P[I]) * ((X - P[I].X) / (P[I + 1].X - P[I].X));
+			if (Gauge > 0 && Side != 0)
+			{
+				const Vec W = Direction(X);
+				Out.Y += Side * Gauge / 2 * std::hypot(W.X, W.Y) / W.X; // Across the track, but at the same X.
+			}
+			return Out;
+		}
+
+		/** Changes softly from piece to piece, so that the speed has no corner. */
+		Vec Direction(double X) const
+		{
+			const size_t I = Piece(X);
+			const double T = std::clamp((X - P[I].X) / (P[I + 1].X - P[I].X), 0.0, 1.0);
+			return (Way[I] * (1 - T) + Way[I + 1] * T).Unit();
+		}
+	};
+
+	/** A solid wall between two points, with round ends. The Z values are its top. */
+	struct Solid
+	{
+		Vec A, B;
+		double R = 1;        // With the space for the board.
+		double Deep = 100;   // From the top down. A rider can pass below a high part.
+		bool bSoft = false;  // Slow contact pushes the rider away, like the side of a rail. False = each contact is a crash, like a tree.
+	};
+
+	struct FeatureSet
+	{
+		std::vector<GrindLine> Lines;
+		std::vector<Solid> Solids; // In the order of their first X.
+		double Reach = 0;          // The longest solid along X.
+	};
+
+	constexpr double MineGauge = 0.76;   // Middle to middle of the rail heads. Art/make_features.py has the same numbers.
+	constexpr double PieceLength = 4.0;
+	constexpr double BentFrom = 1.3;     // A trestle carries the track where it is this high above the snow.
+	constexpr double OpenFrom = 3.6;     // From this height a rider can go through below the track.
+	constexpr double PortalHalf = 2.9;   // From the middle of the track to a post of the timber gate at the start.
+
+	/** A smooth curve through the points of a plan. Get reads one value of a point. */
+	template <typename Reader>
+	double PlanCurve(const LinePlan& L, double X, Reader Get)
+	{
+		const std::vector<LinePoint>& Q = L.Points;
+		size_t I = 0;
+		while (I + 2 < Q.size() && X > Q[I + 1].X) ++I;
+		const auto Lean = [&Q, &Get](size_t K) {
+			const size_t A = K > 0 ? K - 1 : 0, B = std::min(K + 1, Q.size() - 1);
+			return (Get(Q[B]) - Get(Q[A])) / (Q[B].X - Q[A].X);
+		};
+		const double Long = Q[I + 1].X - Q[I].X, T = std::clamp((X - Q[I].X) / Long, 0.0, 1.0), U = 1 - T;
+		return U * U * (1 + 2 * T) * Get(Q[I]) + T * U * U * Long * Lean(I) + T * T * (3 - 2 * T) * Get(Q[I + 1]) - T * T * U * Long * Lean(I + 1);
+	}
+
+	inline double PlanOff(const LinePlan& L, double X) { return PlanCurve(L, X, [](const LinePoint& P) { return P.Y; }); }
+
+	/** True if a tree, rock or pole at this place would stand in a feature, or on the way to it or from it. */
+	inline bool OnFeature(const Course& C, double X, double Off, double Free = 8.0)
+	{
+		for (const LinePlan& L : C.Lines)
+		{
+			const double X0 = L.Points.front().X, X1 = L.Points.back().X;
+			if (X > X0 - 40 && X < X1 + 130 && std::abs(Off - PlanOff(L, X)) < Free) return true;
+		}
+		for (const Landmark& M : C.Marks)
+		{
+			if (std::hypot(X - M.X, Off - M.Y) < Free) return true;
+		}
+		return false;
+	}
+
+	inline GrindLine MakeLine(const LinePlan& L)
+	{
+		GrindLine Out;
+		Out.Kind = L.Kind;
+		Out.Gauge = L.Kind == Grind::Mine ? MineGauge : 0;
+		const double X0 = L.Points.front().X, X1 = L.Points.back().X;
+		if (L.Kind != Grind::Mine)
+		{
+			// A wreck or a trunk is one stiff thing. Its line goes from the first to the last point.
+			for (const LinePoint& Q : L.Points)
+			{
+				const double Y = Center(Q.X) + Q.Y;
+				Out.P.push_back({Q.X, Y, Height(Q.X, Y) + Q.Lift});
+			}
+			Out.P = {Out.P.front(), (Out.P.front() + Out.P.back()) * 0.5, Out.P.back()};
+		}
+		else
+		{
+			// Heights: the plan gives the space above the snow only at its points. Between them the track is smooth and the snow is not.
+			std::vector<LinePoint> Tops = L.Points;
+			for (LinePoint& Q : Tops) Q.Lift += Height(Q.X, Center(Q.X) + Q.Y);
+			const LinePlan High{L.Kind, Tops, L.Kick};
+			const int Pieces = static_cast<int>(std::lround((X1 - X0) / PieceLength));
+			std::vector<double> Kicks;
+			for (int I = 0; I <= Pieces; ++I)
+			{
+				const double X = X0 + (X1 - X0) * I / Pieces, Y = Center(X) + PlanOff(L, X);
+				// The end of the track is bent up and throws the rider into the air.
+				const double Bent = std::max(0.0, 1 - (X1 - X) / 20);
+				Out.P.push_back({X, Y, PlanCurve(High, X, [](const LinePoint& Q) { return Q.Lift; })});
+				Kicks.push_back(L.Kick * Bent * Bent);
+			}
+			// Soft changes of the height, as a train needs.
+			for (int Pass = 0; Pass < 14; ++Pass)
+			{
+				double Last = Out.P[0].Z;
+				for (size_t I = 1; I + 1 < Out.P.size(); ++I)
+				{
+					const double Z = Out.P[I].Z;
+					Out.P[I].Z = (Last + 2 * Z + Out.P[I + 1].Z) / 4;
+					Last = Z;
+				}
+			}
+			for (size_t I = 0; I < Out.P.size(); ++I) Out.P[I].Z += Kicks[I];
+			// No snow above the rails: lift the track there, and make the change soft.
+			constexpr double Least = 0.3;
+			for (int Pass = 0; Pass < 12; ++Pass)
+			{
+				std::vector<double> Up(Out.P.size(), 0.0);
+				bool bGood = true;
+				for (size_t I = 0; I < Out.P.size(); ++I)
+				{
+					double Need = Height(Out.P[I].X, Out.P[I].Y) + Least - Out.P[I].Z;
+					if (I + 1 < Out.P.size())
+					{
+						const Vec M = (Out.P[I] + Out.P[I + 1]) * 0.5;
+						Need = std::max(Need, Height(M.X, M.Y) + Least - M.Z);
+					}
+					if (Need <= 1e-3) continue;
+					bGood = false;
+					for (size_t K = 0; K < Up.size(); ++K)
+					{
+						const double Away = std::abs(static_cast<double>(K) - static_cast<double>(I) - 0.5) / 6;
+						if (Away < 1) Up[K] = std::max(Up[K], 1.15 * Need * (1 - Smooth(Away)));
+					}
+				}
+				if (bGood) break;
+				for (size_t K = 0; K < Up.size(); ++K) Out.P[K].Z += Up[K];
+			}
+		}
+		for (size_t I = 0; I < Out.P.size(); ++I)
+		{
+			Out.Way.push_back((Out.P[std::min(I + 1, Out.P.size() - 1)] - Out.P[I > 0 ? I - 1 : 0]).Unit());
+		}
+		return Out;
+	}
+
+	/** One support of a trestle: its place, the direction of the track, and the height of the rails above the snow. */
+	struct Bent { Vec Top; double Yaw, High; };
+
+	inline std::vector<Bent> Bents(const GrindLine& L)
+	{
+		std::vector<Bent> Out;
+		if (L.Kind != Grind::Mine) return Out;
+		for (size_t I = 0; I < L.P.size(); ++I)
+		{
+			const double High = L.P[I].Z - Height(L.P[I].X, L.P[I].Y);
+			if (High > BentFrom) Out.push_back({L.P[I], std::atan2(L.Way[I].Y, L.Way[I].X) / Rad, High});
+		}
+		return Out;
+	}
+
+	/** Half of the width of a trestle at the snow. The legs stand wider below. */
+	inline double BentHalf(double High) { return 0.75 + 0.17 * High; }
+
+	/** Widths of the grindable bodies, from the first to the last point, and how far they go down. */
+	struct BodyShape { double R0, R1, Deep; };
+	inline BodyShape BodyOf(Grind Kind)
+	{
+		return Kind == Grind::Trunk ? BodyShape{0.55, 1.35, 3.6} : Kind == Grind::Bus ? BodyShape{1.25, 1.25, 3.2} : BodyShape{0.75, 0.75, 1.9};
+	}
+
+	/** The solid parts of a thing that stands on the snow. Each part: two points in the axes of the model, radius, height. */
+	struct MarkPart { double AX, AY, BX, BY, R, High; bool bSoft; };
+	inline std::vector<MarkPart> PartsOf(std::string_view Model)
+	{
+		if (Model == "big_tree_a") return {{0, 0, 0, 0, 1.75, 36, false}};
+		if (Model == "big_tree_b") return {{0, 0, 0, 0, 1.45, 30, false}};
+		if (Model == "big_tree_c") return {{0, 0, 0, 0, 1.95, 28, false}};
+		if (Model == "hollow_log") return {{-6.4, -1.95, 6.4, -1.95, 0.45, 3.4, true}, {-6.4, 1.95, 6.4, 1.95, 0.45, 3.4, true}};
+		if (Model == "wreck_groomer") return {{-2.6, 0, 2.2, 0, 1.9, 2.2, false}};
+		if (Model == "wreck_cabin") return {{-1.0, 0, 1.0, 0, 1.4, 2.0, false}};
+		if (Model == "mine_cart") return {{-0.6, 0, 0.6, 0, 0.7, 1.4, false}};
+		if (Model == "mine_siding") return {{-3.0, 0, 3.0, 0, 0.7, 1.9, false}};
+		if (Model == "mine_hopper") return {{-2.2, -1.9, -2.2, 1.9, 0.6, 7, false}, {2.2, -1.9, 2.2, 1.9, 0.6, 7, false}};
+		return {{0, 0, 0, 0, 1.0, 2.0, false}};
+	}
+
+	inline FeatureSet MakeFeatures(const Course& C)
+	{
+		constexpr double Board = 0.35;
+		FeatureSet Out;
+		for (const LinePlan& Plan : C.Lines)
+		{
+			const GrindLine L = MakeLine(Plan);
+			for (size_t I = 0; I + 1 < L.P.size(); ++I)
+			{
+				const Vec &A = L.P[I], &B = L.P[I + 1];
+				if (L.Kind == Grind::Mine)
+				{
+					// A track that lies on the snow is no wall: the board goes over it.
+					const double High = std::max(A.Z - Height(A.X, A.Y), B.Z - Height(B.X, B.Y));
+					if (High < 0.6) continue;
+					// A low trestle is one wall. Below a high one is space for a rider between the supports.
+					const bool bWall = High < OpenFrom;
+					Out.Solids.push_back({A, B, (bWall && High > BentFrom ? BentHalf(High) : MineGauge / 2 + 0.15) + Board, bWall ? 100 : 1.0, true});
+					continue;
+				}
+				const BodyShape Body = BodyOf(L.Kind);
+				const double T = (static_cast<double>(I) + 0.5) / static_cast<double>(L.P.size() - 1), R = Body.R0 + (Body.R1 - Body.R0) * T + Board;
+				Vec From = A;
+				if (I == 0)
+				{
+					// The rider gets on at the low end, in the first 4 m (see CatchRail), so that this part is no wall.
+					From = A + (B - A) * std::min(0.95, (3.0 + R) / (B.X - A.X));
+				}
+				Out.Solids.push_back({From, B, R, Body.Deep, true});
+				if (L.Kind == Grind::Plane && I == 0)
+				{
+					// The body lies below the wing and across it. The tail points away from the riding lines.
+					const double Away = B.Y > Center(B.X) ? 1 : -1;
+					const Vec Out1{-L.Way[1].Y * Away, L.Way[1].X * Away, 0};
+					Vec Nose = B - Out1 * 1.8, Tail = B + Out1 * 5.0;
+					Nose.Z = Height(Nose.X, Nose.Y) + 1.3;
+					Tail.Z = Height(Tail.X, Tail.Y) + 1.3;
+					Out.Solids.push_back({Nose, Tail, 0.6 + Board, 100, false});
+				}
+			}
+			for (const Bent& S : Bents(L))
+			{
+				if (S.High < OpenFrom - 0.3) continue;
+				const double Half = BentHalf(S.High) - 0.2;
+				const Vec Across{-std::sin(S.Yaw * Rad) * Half, std::cos(S.Yaw * Rad) * Half, -0.4};
+				Out.Solids.push_back({S.Top + Across, S.Top + Vec{-Across.X, -Across.Y, -0.4}, 0.25 + Board, 100, false});
+			}
+			if (L.Kind == Grind::Mine)
+			{
+				for (const double Side : {-1.0, 1.0})
+				{
+					const Vec Post{L.P[0].X - L.Way[0].Y * Side * PortalHalf, L.P[0].Y + L.Way[0].X * Side * PortalHalf, L.P[0].Z + 4.5};
+					Out.Solids.push_back({Post, Post, 0.2 + Board, 100, false});
+				}
+			}
+		}
+		for (const Landmark& M : C.Marks)
+		{
+			const double Y = Center(M.X) + M.Y, Turn = (M.Turn + std::atan2(Center(M.X + 8) - Center(M.X - 8), 16.0) / Rad) * Rad;
+			const double Cos = std::cos(Turn), Sin = std::sin(Turn);
+			for (const MarkPart& S : PartsOf(M.Model))
+			{
+				Vec A{M.X + (S.AX * Cos - S.AY * Sin) * M.Scale, Y + (S.AX * Sin + S.AY * Cos) * M.Scale, 0};
+				Vec B{M.X + (S.BX * Cos - S.BY * Sin) * M.Scale, Y + (S.BX * Sin + S.BY * Cos) * M.Scale, 0};
+				A.Z = Height(A.X, A.Y) + S.High * M.Scale;
+				B.Z = Height(B.X, B.Y) + S.High * M.Scale;
+				Out.Solids.push_back({A, B, S.R * M.Scale + Board, 100, S.bSoft});
+			}
+		}
+		for (Solid& S : Out.Solids)
+		{
+			if (S.A.X > S.B.X) std::swap(S.A, S.B);
+			Out.Reach = std::max(Out.Reach, S.B.X - S.A.X + 2 * S.R);
+		}
+		std::stable_sort(Out.Solids.begin(), Out.Solids.end(), [](const Solid& A, const Solid& B) { return A.A.X - A.R < B.A.X - B.R; });
+		for (const LinePlan& Plan : C.Lines) Out.Lines.push_back(MakeLine(Plan));
+		return Out;
+	}
+
+	/** The lines and solids of the active course. The first call for a course makes them. Only for the game thread. */
+	inline const FeatureSet& Features()
+	{
+		static std::vector<std::unique_ptr<FeatureSet>> Sets(All().size());
+		std::unique_ptr<FeatureSet>& Now = Sets[static_cast<size_t>(Selected())];
+		if (!Now) Now = std::make_unique<FeatureSet>(MakeFeatures(Active()));
+		return *Now;
+	}
+
+	/** Calls Use(solid, nearest point on its middle line) for each solid whose circle the point touches. */
+	template <typename Function>
+	void TouchSolids(const Vec& P, Function Use)
+	{
+		const FeatureSet& F = Features();
+		const auto First = std::lower_bound(F.Solids.begin(), F.Solids.end(), P.X - F.Reach, [](const Solid& S, double X) { return S.A.X - S.R < X; });
+		for (auto S = First; S != F.Solids.end() && S->A.X - S->R <= P.X; ++S)
+		{
+			const double DX = S->B.X - S->A.X, DY = S->B.Y - S->A.Y, Long = DX * DX + DY * DY;
+			const double T = Long > 1e-9 ? std::clamp(((P.X - S->A.X) * DX + (P.Y - S->A.Y) * DY) / Long, 0.0, 1.0) : 0.0;
+			const Vec Near = S->A + (S->B - S->A) * T;
+			if (std::hypot(P.X - Near.X, P.Y - Near.Y) >= S->R || P.Z > Near.Z - 0.1 || P.Z < Near.Z - S->Deep) continue;
+			Use(*S, Near);
+		}
+	}
+
+	/** The places. Index counts as in the course list: 0 is the Test Slope. */
+	inline void AddFeatures(Course& C, int Index)
+	{
+		switch (Index)
+		{
+		case 1: // Larch Run: an ore railway through the old forest.
+			C.Lines = {
+				{Grind::Mine, {{1262, -32, 0.35}, {1290, -36, 1.0}, {1340, -44, 4.5}, {1390, -40, 5.5}, {1440, -30, 3.5}, {1454, -27, 3.2}}, 2.6},
+				{Grind::Trunk, {{512, 27, 0.35}, {542, 24, 2.3}}, 0},
+				{Grind::Trunk, {{2512, -27, 0.35}, {2542, -23, 2.3}}, 0},
+				{Grind::Bus, {{1612, -25, 0.35}, {1621.5, -24.4, 1.9}}, 0}};
+			C.Marks = {{"big_tree_a", 700, -18, 20, 1.0}, {"big_tree_b", 842, -19, 200, 1.0}, {"big_tree_c", 1905, 16, 70, 1.0}, {"big_tree_b", 2062, 17, 10, 1.1},
+				{"big_tree_a", 170, -47, 90, 1.0}, {"big_tree_b", 236, 52, 140, 1.0}, {"big_tree_c", 438, 51, 250, 1.0}, {"big_tree_a", 1128, 49, 310, 1.05},
+				{"big_tree_b", 1560, -52, 30, 1.05}, {"big_tree_a", 1735, -50, 180, 1.0}, {"big_tree_c", 2345, 51, 100, 1.0}, {"big_tree_b", 2395, -52, 260, 1.0},
+				{"big_tree_a", 2636, -50, 5, 1.0}, {"big_tree_b", 2850, 52, 75, 1.0},
+				{"hollow_log", 1098, 25, 0, 1.0}, {"mine_siding", 1288, -42.0, -6, 1.0}, {"mine_hopper", 1332, -53, 0, 1.0},
+				{"wreck_groomer", 2262, 47, 35, 1.0}};
+			break;
+		case 2: // Blue Hollow: the railway crosses the hollow on the right side of the canyon.
+			C.Lines = {
+				{Grind::Mine, {{962, 25, 0.35}, {990, 29, 0.9}, {1040, 36, 5.0}, {1090, 35, 4.0}, {1140, 28, 3.0}, {1154, 26, 3.0}}, 2.4},
+				{Grind::Plane, {{2500, -21, 0.3}, {2513, -19.5, 2.7}}, 0}};
+			C.Marks = {{"mine_siding", 988, 24.0, 6, 1.0}, {"mine_hopper", 1035, 43, 0, 1.0}, {"wreck_groomer", 1330, 34, -50, 1.0}, {"wreck_cabin", 1905, -33, 30, 1.0}, {"wreck_cabin", 420, 34, 70, 1.0}};
+			break;
+		case 3: // Hammer Ridge: the trestle leaves the crest and crosses the drop beside the large cornice.
+			C.Lines = {
+				{Grind::Mine, {{974, 45.5, 0.35}, {998, 48.5, 0.8}, {1050, 53, 1.6}, {1110, 53, 5.0}, {1150, 50, 7.5}, {1172, 47.5, 8.6}, {1186, 46, 9.0}}, 2.2},
+				{Grind::Plane, {{2330, -29, 0.3}, {2343, -27, 2.7}}, 0}};
+			C.Marks = {{"mine_siding", 1004, 44.6, 4, 1.0}, {"mine_hopper", 1046, 60, 0, 1.0}, {"wreck_groomer", 440, 38, 40, 1.0}, {"wreck_cabin", 1480, 42, 25, 1.0}, {"wreck_cabin", 2050, -46, 200, 1.0}};
+			break;
+		case 4: // Lantern Cirque: two railways beside the second and the fourth headwall.
+			C.Lines = {
+				{Grind::Mine, {{1122, 47, 0.35}, {1150, 50, 0.8}, {1220, 54, 2.0}, {1270, 54, 6.0}, {1305, 51, 8.0}, {1330, 47, 8.0}, {1342, 45, 8.0}}, 3.6},
+				{Grind::Mine, {{2612, 24, 0.35}, {2640, 28, 0.9}, {2700, 36, 2.5}, {2760, 38, 7.0}, {2805, 34, 5.0}, {2832, 30, 3.0}}, 2.8},
+				{Grind::Bus, {{2206, -28, 0.35}, {2215.5, -27.4, 1.9}}, 0}};
+			C.Marks = {{"mine_siding", 1150, 45.4, 4, 1.0}, {"mine_hopper", 1214, 61, 0, 1.0}, {"mine_siding", 2650, 36.5, 8, 1.0}, {"wreck_cabin", 760, 42, 60, 1.0}, {"wreck_groomer", 1700, -46, 30, 1.0}};
+			break;
+		default: break;
+		}
+	}
+}
+}

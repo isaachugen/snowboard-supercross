@@ -741,7 +741,7 @@ int main(int Count, char** Args)
 	const double Slip = R.bAir || R.Rail >= 0 ? 0 : SnowRibbon::SlipAngle(R.Heading, R.Vel);
 	const double Board = (R.Heading + SnowRibbon::ShownSlip(Slip) - Slip) * RiderSim::Rad;
 	const Vec Forward = R.bAir ? Vec{std::cos(R.Heading * RiderSim::Rad), std::sin(R.Heading * RiderSim::Rad), 0} : Vec{std::cos(Board), std::sin(Board), R.Forward().Z};
-	const Vec Up0 = R.bAir ? Vec{C.Grade * 0.6, 0, 1}.Unit() : Slope::Normal(R.Pos.X, R.Pos.Y);
+	const Vec Up0 = R.bAir ? Vec{C.Grade * 0.6, 0, 1}.Unit() : R.Up();
 	const Vec F = (Forward - Up0 * Forward.Dot(Up0)).Unit();
 	const Vec Side{Up0.Y * F.Z - Up0.Z * F.Y, Up0.Z * F.X - Up0.X * F.Z, Up0.X * F.Y - Up0.Y * F.X};
 	const Vec Origin = R.Pos - Vec{0, 0, R.bAir ? 0 : 0.12};
