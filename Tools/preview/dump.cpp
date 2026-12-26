@@ -1,7 +1,7 @@
 // Writes one view of a course for scene.py: the camera, the snow, the ice and all props.
 // It compiles against the real Course.h and RiderSim.h of a source folder:
 //   c++ -std=c++20 -O2 -I<folder with Course.h> dump.cpp -o dump
-//   ./dump <output folder> <course> <start|jump|bend|finish|metres> [models, with commas] [metres side]...
+//   ./dump <output folder> <course> <start|jump|bend|drift|finish|metres> [models, with commas] [metres side]...
 // Each pair at the end is a place for one more model: its position on the snow goes into scene.json.
 // A simple autopilot rides the course with the real movement code, so the speed, the view angle and the
 // track in the snow are the same as in the game. The layout of the props follows CourseProps.cpp, the snow
@@ -9,6 +9,7 @@
 // Output: Unreal axes (X forward, Y right, Z up) in metres.
 
 #include "RiderSim.h"
+#include "SnowRibbon.h"
 #include "SnowTrack.h"
 #include "CourseMesh.h"
 #if __has_include("RiderPose.h")
@@ -392,20 +393,77 @@ static void WriteNature(const Vec& Eye)
 
 using Tiles = std::map<std::pair<int, int>, SnowTrack::Tile>;
 
-static void Press(Tiles& All, const Vec& From, const Vec& To, double HalfWidth, double Depth)
+/** The strips of the groove, and the fine snow below them. As ASnowField::Ride(). */
+struct Groove
 {
-	const double Reach = SnowTrack::Tile::ReachOf(HalfWidth, Depth);
-	const auto Cell = [](double V, double Start) { return static_cast<int>(std::floor((V - Start) / SnowTrack::TileSize)); };
-	for (int X = Cell(std::min(From.X, To.X) - Reach, Snow::StartX); X <= Cell(std::max(From.X, To.X) + Reach, Snow::StartX); ++X)
+	Tiles Fine;
+	SnowRibbon::Path Path;
+	std::vector<std::vector<SnowRibbon::Row>> Strips;
+
+	void Show()
 	{
-		for (int Y = Cell(std::min(From.Y, To.Y) - Reach, Snow::StartY); Y <= Cell(std::max(From.Y, To.Y) + Reach, Snow::StartY); ++Y)
+		Strips.back() = Path.Rows();
+		const auto& Rows = Strips.back();
+		const auto Cell = [](double V, double Start) { return static_cast<int>(std::floor((V - Start) / SnowTrack::TileSize)); };
+		for (size_t K = Path.FirstNew() + 1; K < Rows.size(); ++K)
 		{
-			SnowTrack::Tile& T = All[{X, Y}];
-			T.X0 = Snow::StartX + X * SnowTrack::TileSize;
-			T.Y0 = Snow::StartY + Y * SnowTrack::TileSize;
-			T.Stamp(From.X, From.Y, To.X, To.Y, HalfWidth, Depth);
+			const SnowRibbon::Row &A = Rows[K - 1], &B = Rows[K];
+			if (!SnowRibbon::HasCut(A, B)) continue;
+			const double Half = std::max(SnowRibbon::CutHalf(A), SnowRibbon::CutHalf(B)), Depth = std::max(SnowRibbon::CutDepth(A), SnowRibbon::CutDepth(B)), Reach = Half + 0.2;
+			for (int X = Cell(std::min(A.X, B.X) - Reach, Snow::StartX); X <= Cell(std::max(A.X, B.X) + Reach, Snow::StartX); ++X)
+			{
+				for (int Y = Cell(std::min(A.Y, B.Y) - Reach, Snow::StartY); Y <= Cell(std::max(A.Y, B.Y) + Reach, Snow::StartY); ++Y)
+				{
+					SnowTrack::Tile& T = Fine[{X, Y}];
+					T.X0 = Snow::StartX + X * SnowTrack::TileSize;
+					T.Y0 = Snow::StartY + Y * SnowTrack::TileSize;
+					T.Lower(A.X, A.Y, B.X, B.Y, Half, Depth);
+				}
+			}
 		}
 	}
+
+	void Ride(const RiderSim::Rider& R, double Steer, bool bBegin)
+	{
+		const double Slip = SnowRibbon::SlipAngle(R.Heading, R.Vel), Angle = (R.Heading - Slip) * RiderSim::Rad;
+		const auto C = SnowRibbon::BoardContact(Steer, SnowRibbon::ShownSlip(Slip) * RiderSim::Rad, R.Impact);
+		if (bBegin)
+		{
+			Strips.emplace_back();
+			Path.Begin(R.Pos.X, R.Pos.Y, std::cos(Angle), std::sin(Angle), C);
+			Show();
+			return;
+		}
+		bool bFull = Path.Go(R.Pos.X, R.Pos.Y, std::cos(Angle), std::sin(Angle), C);
+		Show();
+		while (bFull)
+		{
+			Path.Next();
+			Strips.emplace_back();
+			bFull = Path.Go(R.Pos.X, R.Pos.Y, std::cos(Angle), std::sin(Angle), C);
+			Show();
+		}
+	}
+};
+
+static void WriteGroove(const Groove& G, double EyeX)
+{
+	Snow::Mesh M;
+	const std::vector<int> Order = SnowRibbon::Triangles();
+	for (const auto& Rows : G.Strips)
+	{
+		if (Rows.back().X < EyeX - 40) continue;
+		const int Base = static_cast<int>(M.Points.size());
+		for (const SnowRibbon::Row& R : Rows)
+		{
+			const SnowRibbon::Points P = SnowRibbon::MakePoints(R);
+			M.Points.insert(M.Points.end(), P.At.begin(), P.At.end());
+			M.Normals.insert(M.Normals.end(), P.Normal.begin(), P.Normal.end());
+			M.Colors.insert(M.Colors.end(), P.Tint.begin(), P.Tint.end());
+		}
+		for (const int K : Order) M.Triangles.push_back(Base + K);
+	}
+	WriteMesh("groove", "snow", M, true);
 }
 
 static void WriteSnow(const Tiles& Fine, double EyeX)
@@ -441,16 +499,11 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 		{
 			for (int J = 0; J < SnowTrack::Points; ++J)
 			{
-				const double X = T.X0 + I * CellSize, Y = T.Y0 + J * CellSize, Offset = T.Offset(I, J);
-				const int I0 = std::max(I - 1, 0), I1 = std::min(I + 1, Cells), J0 = std::max(J - 1, 0), J1 = std::min(J + 1, Cells);
+				const double X = T.X0 + I * CellSize, Y = T.Y0 + J * CellSize;
 				const size_t K = static_cast<size_t>(I * SnowTrack::Points + J);
-				M.Points.push_back({X, Y, Ground.Heights[K] + Offset});
-				M.Normals.push_back(Vec{Ground.SlopesX[K] - (T.Offset(I1, J) - T.Offset(I0, J)) / ((I1 - I0) * CellSize),
-					Ground.SlopesY[K] - (T.Offset(I, J1) - T.Offset(I, J0)) / ((J1 - J0) * CellSize), 1}.Unit());
-				Snow::Color C = Ground.Colors[K];
-				const float P = static_cast<float>(0.6 * std::clamp(-Offset / 0.16, 0.0, 1.0));
-				C = {C.R + (0.42f - C.R) * P, C.G + (0.53f - C.G) * P, C.B + (0.68f - C.B) * P, C.A * (1 - P)};
-				M.Colors.push_back(C);
+				M.Points.push_back({X, Y, Ground.Heights[K] - T.Cut[K]});
+				M.Normals.push_back(Vec{Ground.SlopesX[K], Ground.SlopesY[K], 1}.Unit());
+				M.Colors.push_back(Ground.Colors[K]);
 				if (I == Cells || J == Cells || Slope::IsDrop(X + CellSize * 0.5, Y + CellSize * 0.5)) continue;
 				const int A = Base + I * SnowTrack::Points + J, Down = A + SnowTrack::Points;
 				M.Triangles.insert(M.Triangles.end(), {A, A + 1, Down, A + 1, Down + 1, Down});
@@ -528,7 +581,7 @@ struct View
 	RiderSim::Rider Rider;
 	Vec Look{1, 0, 0};
 	double Tuck = 0, Fov = 85;
-	Tiles Track;
+	Groove Track;
 	double Steer = 0;
 
 	void Follow(double Dt, bool bSnap)
@@ -583,7 +636,7 @@ static double FindBend()
 
 int main(int Count, char** Args)
 {
-	if (Count < 4) { std::fprintf(stderr, "dump <folder> <course> <start|jump|bend|finish|metres> [models]\n"); return 2; }
+	if (Count < 4) { std::fprintf(stderr, "dump <folder> <course> <start|jump|bend|drift|finish|metres> [models]\n"); return 2; }
 	Folder = Args[1];
 	Slope::Select(std::atoi(Args[2]));
 	const std::string Want = Args[3];
@@ -591,7 +644,7 @@ int main(int Count, char** Args)
 	for (char* Part = std::strtok(List.data(), ","); Part; Part = std::strtok(nullptr, ",")) Models.insert(Part);
 	const Slope::Course& C = Slope::Active();
 	const bool bJump = Want == "jump";
-	const double Goal = Want == "start" ? 0 : Want == "bend" ? FindBend() : Want == "finish" ? C.Finish - 130 : bJump ? 1e9 : std::atof(Want.c_str());
+	const double Goal = Want == "start" ? 0 : Want == "bend" || Want == "drift" ? FindBend() : Want == "finish" ? C.Finish - 130 : bJump ? 1e9 : std::atof(Want.c_str());
 
 	View V;
 	V.Rider.bNoCrash = true;
@@ -604,32 +657,25 @@ int main(int Count, char** Args)
 	}
 	V.Follow(0, true);
 	bool bOnSnow = false;
-	double Ready = 0, Riding = 0;
-	Vec Last;
+	double Ready = 0, Riding = 0, Drift = 0;
 	RiderSim::Controls In;
 	for (int Step = 0; Step < 60 * 180; ++Step)
 	{
 		In = Drive(V.Rider, true);
+		if (Want == "drift" && V.Rider.Pos.X > Goal && !V.Rider.bAir) { In.Steer = Drift < 0.35 ? -0.3 : 1; In.bCrouch = In.bTuck = false; Drift += 1.0 / 60; }
 		for (int K = 0; K < 2; ++K) V.Rider.Step(In, 1.0 / 120);
 		const bool bNow = !V.Rider.bAir && V.Rider.Rail < 0;
-		if (bNow)
-		{
-			const double Carve = std::abs(In.Steer);
-			const Vec Along = Vec{V.Rider.Vel.X, V.Rider.Vel.Y, 0}.Unit() * 0.75;
-			if (!bOnSnow && V.Rider.Impact > 0.15) Press(V.Track, V.Rider.Pos - Along, V.Rider.Pos + Along, 0.4 + 0.6 * V.Rider.Impact, 0.16 + 0.16 * V.Rider.Impact);
-			Press(V.Track, bOnSnow ? Last : V.Rider.Pos, V.Rider.Pos, 0.14 + 0.08 * Carve, 0.14 + 0.08 * Carve);
-		}
+		if (bNow) V.Track.Ride(V.Rider, In.Steer, !bOnSnow);
 		bOnSnow = bNow;
 		Riding = bNow ? Riding + 1.0 / 60 : 0; // After a landing, the camera needs a moment.
-		Last = V.Rider.Pos;
 		V.Follow(1.0 / 60, false);
 		if (bJump)
 		{
 			for (const Slope::Ramp& R : C.Ramps) if (V.Rider.bAir && V.Rider.Pos.X > R.Lip()) Ready += 1.0 / 60;
 			if (Ready > 0.0 && V.Rider.bAir && V.Rider.AirTime > 0.9) break;
 		}
-		else if (Want == "start" ? V.Rider.Time > 1.2 : V.Rider.Pos.X >= Goal && (Riding > 0.8 || V.Rider.Pos.X > Goal + 150)) break;
-		if (V.Rider.Pos.X > C.Finish - 20) break;
+		else if (Want == "start" ? V.Rider.Time > 1.2 : Want != "drift" && V.Rider.Pos.X >= Goal && (Riding > 0.8 || V.Rider.Pos.X > Goal + 150)) break;
+		if (Drift > 1.15 || V.Rider.Pos.X > C.Finish - 20) break;
 	}
 	V.Steer = In.Steer;
 
@@ -640,7 +686,7 @@ int main(int Count, char** Args)
 	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, EyeUp};
 	Eye.Z = std::max(Eye.Z, Slope::Height(Eye.X, Eye.Y) + 0.9);
 	const Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, TargetUp};
-	while (!V.Track.empty() && V.Track.begin()->second.X0 < Eye.X - 40) V.Track.erase(V.Track.begin());
+	while (!V.Track.Fine.empty() && V.Track.Fine.begin()->second.X0 < Eye.X - 40) V.Track.Fine.erase(V.Track.Fine.begin());
 
 	Json = Open("scene.json");
 	const double FinishZ = Slope::BaseHeight(C.Finish, Slope::Center(C.Finish));
@@ -648,7 +694,8 @@ int main(int Count, char** Args)
 		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"cloudsea\":%.1f,\"length\":%.1f,\"items\":[",
 		C.Name, Slope::Selected(), Want.c_str(), R.Pos.X, R.SpeedKmh(), R.bAir ? "true" : "false",
 		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.CloudSea, C.Length());
-	WriteSnow(V.Track, Eye.X);
+	WriteSnow(V.Track.Fine, Eye.X);
+	WriteGroove(V.Track, Eye.X);
 	WriteIce();
 	WritePoles();
 	WriteRails();
@@ -658,7 +705,9 @@ int main(int Count, char** Args)
 	WriteNature(Eye);
 
 	// The rider. Without models it is a box on a box.
-	const Vec Forward = R.bAir ? Vec{std::cos(R.Heading * RiderSim::Rad), std::sin(R.Heading * RiderSim::Rad), 0} : R.Forward();
+	const double Slip = R.bAir || R.Rail >= 0 ? 0 : SnowRibbon::SlipAngle(R.Heading, R.Vel);
+	const double Board = (R.Heading + SnowRibbon::ShownSlip(Slip) - Slip) * RiderSim::Rad;
+	const Vec Forward = R.bAir ? Vec{std::cos(R.Heading * RiderSim::Rad), std::sin(R.Heading * RiderSim::Rad), 0} : Vec{std::cos(Board), std::sin(Board), R.Forward().Z};
 	const Vec Up0 = R.bAir ? Vec{C.Grade * 0.6, 0, 1}.Unit() : Slope::Normal(R.Pos.X, R.Pos.Y);
 	const Vec F = (Forward - Up0 * Forward.Dot(Up0)).Unit();
 	const Vec Side{Up0.Y * F.Z - Up0.Z * F.Y, Up0.Z * F.X - Up0.X * F.Z, Up0.X * F.Y - Up0.Y * F.X};

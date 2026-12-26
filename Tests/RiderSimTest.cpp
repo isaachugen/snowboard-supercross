@@ -1,4 +1,4 @@
-#include "../Source/SnowboardSupercross/CourseMesh.h"
+#include "../Source/SnowboardSupercross/SnowRibbon.h"
 #include "../Source/SnowboardSupercross/RiderSim.h"
 #include "../Source/SnowboardSupercross/SnowTrack.h"
 
@@ -376,34 +376,93 @@ int main()
 
 	{
 		// The board presses a groove, pushes snow to the sides, and tiles agree at their shared edge.
-		using namespace SnowTrack;
-		Tile A, B;
-		B.X0 = TileSize;
-		for (Tile* T : {&A, &B}) CHECK(T->Stamp(1, 2.5, 9, 2.5, 0.25, 0.16));
-		const int Mid = Cells / 2;
-		CHECK(std::abs(A.Offset(Mid, Mid) + 0.16) < 1e-6);
-		double Top = 0;
-		for (int J = 0; J <= Cells; ++J)
+		// The groove: the width of the board, smooth along the path, no snow above its floor, no gap between two strips.
+		using namespace SnowRibbon;
+		CHECK(std::abs(BoardContact(0, 0, 0).Half - 0.14) < 0.01 && BoardContact(1, 0, 0).Half < 0.09);
+		CHECK(BoardContact(0, 1.5, 0).Half > 0.5 && BoardContact(1, 0, 0).Depth > BoardContact(0, 0, 0).Depth);
+		CHECK(std::abs(SlipAngle(30, {10, 0, 0}) - 30) < 1e-9 && ShownSlip(2) < 2.1 && ShownSlip(-10) < -28 && ShownSlip(80) == 80);
+		for (double A = 0; A < 89; A += 0.1) CHECK(ShownSlip(A + 0.1) >= ShownSlip(A) && ShownSlip(A + 0.1) - ShownSlip(A) < 1);
+		const double X0 = 150, Y0 = Slope::Center(X0) + 3;
+		const auto PathY = [&](double X) { return Y0 + 4 * std::sin((X - X0) / 14); };
+		SnowRibbon::Path P;
+		std::map<std::pair<int, int>, SnowTrack::Tile> Tiles;
+		std::vector<std::vector<Row>> Strips;
+		const auto Show = [&]
 		{
-			Top = std::max(Top, A.Offset(Mid, J));
-			CHECK(std::abs(A.Offset(Cells, J) - B.Offset(0, J)) < 1e-6);
-		}
-		CHECK(Top > 0.03 && A.Offset(Mid, 0) == 0);
-		CHECK(!A.Stamp(1, 2.5, 9, 2.5, 0.25, 0.16)); // No change the second time.
-		// The bank has an even height along a groove that crosses the grid at a small angle: its shadow must be a line.
-		Tile C;
-		C.Stamp(-1, 1.9, 6, 3.1, 0.2, 0.14);
-		double LowTop = 1, HighTop = 0;
-		for (int I = 0; I <= Cells; ++I)
+			Strips.back() = P.Rows();
+			const std::vector<Row>& Rows = Strips.back();
+			CHECK(static_cast<int>(Rows.size()) == RowsInStrip);
+			for (size_t K = 1; K < Rows.size(); ++K)
+			{
+				if (!HasCut(Rows[K - 1], Rows[K])) continue;
+				const int TX = static_cast<int>(std::floor(Rows[K].X / 5)), TY = static_cast<int>(std::floor(Rows[K].Y / 5));
+				for (int I = TX - 1; I <= TX + 1; ++I)
+				{
+					for (int J = TY - 1; J <= TY + 1; ++J)
+					{
+						SnowTrack::Tile& T = Tiles[{I, J}];
+						T.X0 = I * 5.0; T.Y0 = J * 5.0;
+						T.Lower(Rows[K - 1].X, Rows[K - 1].Y, Rows[K].X, Rows[K].Y, std::max(CutHalf(Rows[K - 1]), CutHalf(Rows[K])), std::max(CutDepth(Rows[K - 1]), CutDepth(Rows[K])));
+					}
+				}
+			}
+		};
+		int Frames = 0;
+		for (double X = X0; X < X0 + 40; X += (++Frames % 3) ? 0.45 : 0.07)
 		{
-			double Bank = 0;
-			for (int J = 0; J <= Cells; ++J) Bank = std::max(Bank, C.Offset(I, J));
-			LowTop = std::min(LowTop, Bank);
-			HighTop = std::max(HighTop, Bank);
+			const double DY = 4.0 / 14 * std::cos((X - X0) / 14), L = std::hypot(1, DY);
+			const Contact C = BoardContact(-std::sin((X - X0) / 14), 0, 0);
+			if (Strips.empty()) { Strips.emplace_back(); P.Begin(X, PathY(X), 1 / L, DY / L, C); Show(); continue; }
+			bool bFull = P.Go(X, PathY(X), 1 / L, DY / L, C);
+			Show();
+			while (bFull) { P.Next(); Strips.emplace_back(); bFull = P.Go(X, PathY(X), 1 / L, DY / L, C); Show(); }
 		}
-		std::printf("bank %.1f to %.1f mm\n", LowTop * 1000, HighTop * 1000);
-		CHECK(HighTop - LowTop < 0.006);
-		CHECK(!A.Stamp(50, 50, 51, 50, 0.25, 0.16));
+		CHECK(Strips.size() >= 3);
+		double Bent = 0, Off = 0, Above = -1;
+		for (size_t S = 0; S < Strips.size(); ++S)
+		{
+			const std::vector<Row>& Rows = Strips[S];
+			if (S > 0)
+			{
+				const Row& End = Strips[S - 1].back();
+				CHECK(std::hypot(End.X - Rows[0].X, End.Y - Rows[0].Y) < 1e-9 && End.Half == Rows[0].Half);
+			}
+			for (size_t K = 1; K < Rows.size(); ++K)
+			{
+				const Row &A = Rows[K - 1], &B = Rows[K];
+				if (!HasCut(A, B) || std::hypot(B.X - A.X, B.Y - A.Y) < 1e-6) continue;
+				Bent = std::max(Bent, std::abs(A.DX * B.DY - A.DY * B.DX));
+				if (B.X > X0 && B.X < X0 + 39) Off = std::max(Off, std::abs(B.Y - PathY(B.X)));
+				// The lowered snow, between its points, must be below the strip.
+				for (int M = 0; M <= 20; ++M)
+				{
+					const double Side = (M / 10.0 - 1) * (B.Half + WallWidth(B.Depth) + 0.07);
+					const double X = B.X - B.DY * Side, Y = B.Y + B.DX * Side;
+					const auto Pf = Profile(B);
+					double Z = 0;
+					for (size_t Q = 1; Q < Pf.size(); ++Q)
+					{
+						if (std::abs(Side) > Pf[Q][0] + 1e-9) continue;
+						Z = Pf[Q - 1][1] + (Pf[Q][1] - Pf[Q - 1][1]) * (std::abs(Side) - Pf[Q - 1][0]) / (Pf[Q][0] - Pf[Q - 1][0]);
+						break;
+					}
+					const SnowTrack::Tile& T = Tiles[{static_cast<int>(std::floor(X / 5)), static_cast<int>(std::floor(Y / 5))}];
+					const double U = (X - T.X0) / SnowTrack::CellSize, V = (Y - T.Y0) / SnowTrack::CellSize;
+					const int I = std::min(static_cast<int>(U), SnowTrack::Cells - 1), J = std::min(static_cast<int>(V), SnowTrack::Cells - 1);
+					const double F = U - I, G = V - J;
+					const auto Cut = [&](int A1, int B1) { return static_cast<double>(T.Cut[static_cast<size_t>(SnowTrack::Tile::Index(I + A1, J + B1))]); };
+					const double Low = F + G < 1 ? Cut(0, 0) + (Cut(1, 0) - Cut(0, 0)) * F + (Cut(0, 1) - Cut(0, 0)) * G
+						: Cut(1, 1) + (Cut(0, 1) - Cut(1, 1)) * (1 - F) + (Cut(1, 0) - Cut(1, 1)) * (1 - G);
+					if (B.Depth > 0.08) Above = std::max(Above, -Low - Z);
+				}
+			}
+		}
+		std::printf("groove: bend %.4f, off the path %.1f mm, snow above it %.1f mm, %d strips\n", Bent, Off * 1000, Above * 1000, static_cast<int>(Strips.size()));
+		CHECK(Bent < 0.02 && Off < 0.01 && Above < 0);
+		const Points Flat = MakePoints(Strips[1][20]);
+		CHECK(Flat.At[7].Z < Slope::Height(Flat.At[7].X, Flat.At[7].Y) - 0.08);
+		SnowTrack::Tile A;
+		CHECK(A.Lower(1, 2.5, 4, 2.5, 0.25, 0.16) && !A.Lower(1, 2.5, 4, 2.5, 0.25, 0.16) && !A.Lower(50, 50, 51, 50, 0.25, 0.16));
 	}
 
 	const Result Slow = Run(Jumper, 60);

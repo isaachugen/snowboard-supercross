@@ -17,7 +17,7 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 | `--pose DIR` | Folder with `RiderPose.h`, when it is in a different place |
 | `--sky FILE` | Another `CourseSky.cpp`, for before and after |
 | `--assets DIR ...` | Folders with `.glb` files and a `textures` folder. Also looks in subfolders. A later folder has priority. Models in a folder `venue` get the name `venue_...`, in `scans` the name `scan_...` |
-| `--view` | `start`, `jump`, `bend`, `finish`, or metres from the start |
+| `--view` | `start`, `jump`, `bend`, `drift` (a hard turn), `finish`, or metres from the start |
 | `--snow` | `plain`, `textured` (the material with textures), or `auto` |
 | `--rider DIR` | Folder with `render_rider.py` and `rider/rider.glb`: the skinned rider. Without it, separate parts or a box |
 | `--swap tree_a=fir_01` | Uses one model in the place of another |

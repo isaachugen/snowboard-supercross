@@ -32,7 +32,7 @@ def options():
     p.add_argument("--sky", help="CourseSky.cpp to use, standard: the one of this repository")
     p.add_argument("--assets", nargs="*", default=[os.path.join(ROOT, "Art")], help="folders with .glb files and textures")
     p.add_argument("--course", default="0,1,2,3,4", help="numbers, with commas")
-    p.add_argument("--view", default="start,jump,bend,finish", help="these names or metres from the start, with commas")
+    p.add_argument("--view", default="start,jump,bend,finish", help="these names, drift (a hard turn), or metres from the start, with commas")
     p.add_argument("--snow", default="auto", choices=["auto", "plain", "textured"])
     p.add_argument("--rider", default=os.path.join(ROOT, "Art"), help="folder with render_rider.py and rider/rider.glb: the skinned rider")
     p.add_argument("--swap", default="", help="use another model: tree_a=fir_01,rock_a=cliff_02")

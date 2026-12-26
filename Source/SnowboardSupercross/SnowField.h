@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "CourseMesh.h"
+#include "SnowRibbon.h"
 #include "SnowTrack.h"
 #include "SnowField.generated.h"
 
@@ -23,8 +24,8 @@ public:
 	ASnowField();
 	void Build();
 
-	/** Presses a groove between two points. Units: metres. */
-	void Press(const FVector2D& From, const FVector2D& To, double HalfWidth, double Depth);
+	/** Moves the board on the snow. bBegin starts a new groove. Units: metres. */
+	void Ride(const FVector2D& To, const FVector2D& Direction, const SnowRibbon::Contact& Contact, bool bBegin);
 
 private:
 	struct FTile
@@ -32,7 +33,7 @@ private:
 		SnowTrack::Tile Data;
 		// The snow without tracks, for each point. A rider changes a tile in each frame, and this does not change.
 		TArray<double> Heights;
-		TArray<FVector2D> Slopes;
+		TArray<FVector> Normals;
 		TArray<FLinearColor> Tints;
 		TWeakObjectPtr<UProceduralMeshComponent> Mesh;
 	};
@@ -46,6 +47,9 @@ private:
 	void UpdateTile(FTile& Tile, bool bCreate);
 	void AddTile(int32 Key);
 	void RemoveOldestTile();
+	void BeginStrip();
+	void ShowStrip(int32 From);
+	void LowerSnow(int32 From);
 
 	UPROPERTY()
 	TArray<TObjectPtr<UProceduralMeshComponent>> Bands;
@@ -58,4 +62,12 @@ private:
 
 	TMap<int32, FTile> Tiles;
 	TArray<int32> TileOrder; // Oldest first.
+
+	// The groove. The last strip is the one below the board.
+	UPROPERTY()
+	TArray<TObjectPtr<UProceduralMeshComponent>> Strips;
+	SnowRibbon::Path Path;
+	std::vector<SnowRibbon::Row> StripRows;
+	TArray<FVector> StripVertices, StripNormals;
+	TArray<FLinearColor> StripColors;
 };

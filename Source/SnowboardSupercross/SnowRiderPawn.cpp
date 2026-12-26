@@ -376,15 +376,11 @@ void ASnowRiderPawn::PressSnow(double Steer)
 	const bool bOnSnow = !Rider.bAir && Rider.Rail < 0;
 	if (bOnSnow && Snow.IsValid())
 	{
-		if (!bWasOnSnow && Rider.Impact > 0.15)
-		{
-			// The landing mark is long in the direction of travel.
-			const FVector2D Along = FVector2D(Rider.Vel.X, Rider.Vel.Y).GetSafeNormal() * 0.75;
-			Snow->Press(Now - Along, Now + Along, 0.4 + 0.6 * Rider.Impact, 0.16 + 0.16 * Rider.Impact);
-		}
-		// A hard turn cuts a wider and deeper groove.
-		const double Carve = FMath::Abs(Steer);
-		Snow->Press(bWasOnSnow ? LastPress : Now, Now, 0.14 + 0.08 * Carve, 0.14 + 0.08 * Carve);
+		// The groove is as wide as the part of the board that touches the snow, so a drift makes it wide.
+		const double Slip = SnowRibbon::SlipAngle(Rider.Heading, Rider.Vel);
+		const double Angle = FMath::DegreesToRadians(Rider.Heading - Slip);
+		const FVector2D Way(FMath::Cos(Angle), FMath::Sin(Angle));
+		Snow->Ride(Now, Way, SnowRibbon::BoardContact(Steer, FMath::DegreesToRadians(SnowRibbon::ShownSlip(Slip)), Rider.Impact), !bWasOnSnow || (Now - LastPress).Size() > 6.0);
 	}
 	bWasOnSnow = bOnSnow;
 	LastPress = Now;
@@ -405,6 +401,12 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 	{
 		Up = ToUnreal(RiderSim::Slope::Normal(Rider.Pos.X, Rider.Pos.Y)).GetSafeNormal();
 		Forward = ToUnreal(Rider.Forward()).GetSafeNormal();
+		// A hard turn shows as a drift.
+		if (Rider.Rail < 0)
+		{
+			const double Slip = SnowRibbon::SlipAngle(Rider.Heading, Rider.Vel);
+			Forward = Forward.RotateAngleAxis(SnowRibbon::ShownSlip(Slip) - Slip, Up);
+		}
 	}
 	const FQuat Wanted = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
 	BaseRotation = bSnap ? Wanted : FMath::QInterpTo(BaseRotation, Wanted, DeltaSeconds, Rider.bAir ? 5.0f : 22.0f);

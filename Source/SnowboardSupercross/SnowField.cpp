@@ -13,6 +13,7 @@ namespace SnowFieldLayout
 	namespace Shape = CourseMesh;
 
 	constexpr int32 MaxTiles = 160;     // Older tracks disappear, to limit memory.
+	constexpr int32 MaxStrips = 70;     // Each is about 12 m long.
 
 	/** Metres to centimetres. */
 	FVector ToSnowPoint(const RiderSim::Vec& V)
@@ -169,19 +170,16 @@ void ASnowField::UpdateTile(FTile& Tile, bool bCreate)
 		return;
 	}
 	using namespace SnowTrack;
-	TArray<FVector> Vertices, Normals;
-	TArray<FLinearColor> Colors;
+	TArray<FVector> Vertices;
 	TArray<int32> Triangles;
 	Vertices.Reserve(Points * Points);
-	Normals.Reserve(Points * Points);
-	Colors.Reserve(Points * Points);
 	if (Tile.Heights.IsEmpty())
 	{
 		const Shape::TileGround Ground = Shape::MakeTileGround(Tile.Data.X0, Tile.Data.Y0);
 		for (size_t Index = 0; Index < Ground.Heights.size(); ++Index)
 		{
 			Tile.Heights.Add(Ground.Heights[Index]);
-			Tile.Slopes.Add(FVector2D(Ground.SlopesX[Index], Ground.SlopesY[Index]));
+			Tile.Normals.Add(FVector(Ground.SlopesX[Index], Ground.SlopesY[Index], 1.0).GetSafeNormal());
 			Tile.Tints.Add(ToSnowColor(Ground.Colors[Index]));
 		}
 	}
@@ -191,21 +189,8 @@ void ASnowField::UpdateTile(FTile& Tile, bool bCreate)
 		{
 			const double X = Tile.Data.X0 + I * CellSize;
 			const double Y = Tile.Data.Y0 + J * CellSize;
-			const double Offset = Tile.Data.Offset(I, J);
 			const int32 Index = I * Points + J;
-			Vertices.Add(FVector(X, Y, Tile.Heights[Index] + Offset) * 100.0);
-
-			// Add the slope of the groove to the slope of the course.
-			const int32 I0 = FMath::Max(I - 1, 0), I1 = FMath::Min(I + 1, Cells);
-			const int32 J0 = FMath::Max(J - 1, 0), J1 = FMath::Min(J + 1, Cells);
-			const double SlopeX = (Tile.Data.Offset(I1, J) - Tile.Data.Offset(I0, J)) / ((I1 - I0) * CellSize);
-			const double SlopeY = (Tile.Data.Offset(I, J1) - Tile.Data.Offset(I, J0)) / ((J1 - J0) * CellSize);
-			Normals.Add(FVector(Tile.Slopes[Index].X - SlopeX, Tile.Slopes[Index].Y - SlopeY, 1.0).GetSafeNormal());
-
-			// Pressed snow is a little darker and more blue.
-			const float Pressed = FMath::Clamp(static_cast<float>(-Offset / 0.16), 0.0f, 1.0f);
-			Colors.Add(FMath::Lerp(Tile.Tints[Index], FLinearColor(0.42f, 0.53f, 0.68f, 0.0f), 0.6f * Pressed));
-
+			Vertices.Add(FVector(X, Y, Tile.Heights[Index] - Tile.Data.Cut[static_cast<size_t>(Index)]) * 100.0);
 			if (bCreate && I < Cells && J < Cells && !Slope::IsDrop(X + CellSize * 0.5, Y + CellSize * 0.5))
 			{
 				const int32 Down = Index + Points;
@@ -215,13 +200,13 @@ void ASnowField::UpdateTile(FTile& Tile, bool bCreate)
 	}
 	if (bCreate)
 	{
-		Mesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, TArray<FVector2D>(), Colors,
+		Mesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Tile.Normals, TArray<FVector2D>(), Tile.Tints,
 			TArray<FProcMeshTangent>(), false);
 		Mesh->SetMaterial(0, SnowMaterial);
 	}
 	else
 	{
-		Mesh->UpdateMeshSection_LinearColor(0, Vertices, Normals, TArray<FVector2D>(), Colors, TArray<FProcMeshTangent>());
+		Mesh->UpdateMeshSection_LinearColor(0, Vertices, Tile.Normals, TArray<FVector2D>(), Tile.Tints, TArray<FProcMeshTangent>());
 	}
 }
 
@@ -253,30 +238,142 @@ void ASnowField::RemoveOldestTile()
 	UpdateHoles(Key / Shape::TilesAcross * Shape::TileCells / Shape::BandCells);
 }
 
-void ASnowField::Press(const FVector2D& From, const FVector2D& To, double HalfWidth, double Depth)
+void ASnowField::BeginStrip()
 {
-	const double Reach = SnowTrack::Tile::ReachOf(HalfWidth, Depth);
+	if (Strips.Num() >= MaxStrips)
+	{
+		if (Strips[0])
+		{
+			Strips[0]->DestroyComponent();
+		}
+		Strips.RemoveAt(0);
+	}
+	Strips.Add(NewMesh());
+	StripRows.clear();
+	StripVertices.Reset();
+	StripNormals.Reset();
+	StripColors.Reset();
+}
+
+/** Shows the rows of the groove. Only the rows from this one can be different from the last frame. */
+void ASnowField::ShowStrip(int32 From)
+{
+	const bool bCreate = StripRows.empty();
+	StripRows = Path.Rows();
+	const int32 Count = SnowRibbon::RowsInStrip * SnowRibbon::PointsAcross;
+	StripVertices.SetNum(Count);
+	StripNormals.SetNum(Count);
+	StripColors.SetNum(Count);
+	const int32 End = static_cast<int32>(StripRows.size());
+	for (int32 Row = bCreate ? 0 : From; Row < End; ++Row)
+	{
+		const int32 First = Row * SnowRibbon::PointsAcross;
+		const SnowRibbon::Row& Now = StripRows[static_cast<size_t>(Row)];
+		const bool bSame = Row > 0 && Now.X == StripRows[static_cast<size_t>(Row - 1)].X && Now.Y == StripRows[static_cast<size_t>(Row - 1)].Y;
+		if (bSame)
+		{
+			for (int32 K = 0; K < SnowRibbon::PointsAcross; ++K)
+			{
+				const int32 Before = First + K - SnowRibbon::PointsAcross;
+				const FVector Place = StripVertices[Before], Normal = StripNormals[Before];
+				const FLinearColor Tint = StripColors[Before];
+				StripVertices[First + K] = Place;
+				StripNormals[First + K] = Normal;
+				StripColors[First + K] = Tint;
+			}
+			continue;
+		}
+		const SnowRibbon::Points Made = SnowRibbon::MakePoints(Now);
+		for (int32 K = 0; K < SnowRibbon::PointsAcross; ++K)
+		{
+			const size_t Index = static_cast<size_t>(K);
+			StripVertices[First + K] = ToSnowPoint(Made.At[Index]);
+			StripNormals[First + K] = FVector(Made.Normal[Index].X, Made.Normal[Index].Y, Made.Normal[Index].Z);
+			StripColors[First + K] = ToSnowColor(Made.Tint[Index]);
+		}
+	}
+	UProceduralMeshComponent* Mesh = Strips.Last();
+	if (bCreate)
+	{
+		static const std::vector<int> Order = SnowRibbon::Triangles();
+		const TArray<int32> Triangles(Order.data(), static_cast<int32>(Order.size()));
+		Mesh->CreateMeshSection_LinearColor(0, StripVertices, Triangles, StripNormals, TArray<FVector2D>(), StripColors,
+			TArray<FProcMeshTangent>(), false);
+		Mesh->SetMaterial(0, SnowMaterial);
+	}
+	else
+	{
+		Mesh->UpdateMeshSection_LinearColor(0, StripVertices, StripNormals, TArray<FVector2D>(), StripColors, TArray<FProcMeshTangent>());
+	}
+}
+
+/** Lowers the fine snow below the new rows of the groove. */
+void ASnowField::LowerSnow(int32 From)
+{
 	const auto ToTile = [](double Value, double Start) { return FMath::FloorToInt32((Value - Start) / SnowTrack::TileSize); };
 	const int32 LastX = Bands.Num() * Shape::BandCells / Shape::TileCells - 1;
-	const int32 X0 = FMath::Clamp(ToTile(FMath::Min(From.X, To.X) - Reach, Shape::StartX), 0, LastX);
-	const int32 X1 = FMath::Clamp(ToTile(FMath::Max(From.X, To.X) + Reach, Shape::StartX), 0, LastX);
-	const int32 Y0 = FMath::Clamp(ToTile(FMath::Min(From.Y, To.Y) - Reach, Shape::StartY), 0, Shape::TilesAcross - 1);
-	const int32 Y1 = FMath::Clamp(ToTile(FMath::Max(From.Y, To.Y) + Reach, Shape::StartY), 0, Shape::TilesAcross - 1);
-	for (int32 X = X0; X <= X1; ++X)
+	TSet<int32> Changed;
+	for (size_t Index = static_cast<size_t>(From) + 1; Index < StripRows.size(); ++Index)
 	{
-		for (int32 Y = Y0; Y <= Y1; ++Y)
+		const SnowRibbon::Row& A = StripRows[Index - 1];
+		const SnowRibbon::Row& B = StripRows[Index];
+		if (!SnowRibbon::HasCut(A, B))
 		{
-			const int32 Key = X * Shape::TilesAcross + Y;
-			if (!Tiles.Contains(Key))
+			continue;
+		}
+		const double Half = FMath::Max(SnowRibbon::CutHalf(A), SnowRibbon::CutHalf(B));
+		const double Depth = FMath::Max(SnowRibbon::CutDepth(A), SnowRibbon::CutDepth(B));
+		const double Reach = Half + 0.2;
+		const int32 X0 = FMath::Clamp(ToTile(FMath::Min(A.X, B.X) - Reach, Shape::StartX), 0, LastX);
+		const int32 X1 = FMath::Clamp(ToTile(FMath::Max(A.X, B.X) + Reach, Shape::StartX), 0, LastX);
+		const int32 Y0 = FMath::Clamp(ToTile(FMath::Min(A.Y, B.Y) - Reach, Shape::StartY), 0, Shape::TilesAcross - 1);
+		const int32 Y1 = FMath::Clamp(ToTile(FMath::Max(A.Y, B.Y) + Reach, Shape::StartY), 0, Shape::TilesAcross - 1);
+		for (int32 X = X0; X <= X1; ++X)
+		{
+			for (int32 Y = Y0; Y <= Y1; ++Y)
 			{
-				AddTile(Key);
-			}
-			FTile& Tile = Tiles[Key];
-			if (Tile.Data.Stamp(From.X, From.Y, To.X, To.Y, HalfWidth, Depth))
-			{
-				UpdateTile(Tile, false);
+				const int32 Key = X * Shape::TilesAcross + Y;
+				if (!Tiles.Contains(Key))
+				{
+					AddTile(Key);
+				}
+				if (Tiles[Key].Data.Lower(A.X, A.Y, B.X, B.Y, Half, Depth))
+				{
+					Changed.Add(Key);
+				}
 			}
 		}
+	}
+	for (const int32 Key : Changed)
+	{
+		if (FTile* Tile = Tiles.Find(Key))
+		{
+			UpdateTile(*Tile, false);
+		}
+	}
+}
+
+void ASnowField::Ride(const FVector2D& To, const FVector2D& Direction, const SnowRibbon::Contact& Contact, bool bBegin)
+{
+	if (bBegin || Strips.IsEmpty())
+	{
+		BeginStrip();
+		Path.Begin(To.X, To.Y, Direction.X, Direction.Y, Contact);
+		ShowStrip(0);
+		LowerSnow(0);
+		return;
+	}
+	bool bFull = Path.Go(To.X, To.Y, Direction.X, Direction.Y, Contact);
+	ShowStrip(static_cast<int32>(Path.FirstNew()));
+	LowerSnow(static_cast<int32>(Path.FirstNew()));
+	// A long frame can fill more than one strip.
+	for (int32 Guard = 0; bFull && Guard < 8; ++Guard)
+	{
+		BeginStrip();
+		Path.Next();
+		bFull = Path.Go(To.X, To.Y, Direction.X, Direction.Y, Contact);
+		ShowStrip(0);
+		LowerSnow(0);
 	}
 }
 
