@@ -69,6 +69,7 @@ struct DetailRow
 {
 	static constexpr int Tracks = 14;
 	float Line = 0, Left = 0, Right = 0; // Middle of the prepared snow and its half width on each side.
+	float Strand[3] = {}, Half = 0; // The lanes.
 	float Track[Tracks] = {}, Thin[Tracks] = {}, Clear[Tracks] = {};
 };
 
@@ -87,12 +88,18 @@ inline DetailRow MakeDetailRow(const Slope::Course& C, double X)
 	};
 	Row.Right = Edge(3.5);
 	Row.Left = Edge(8.5);
+	if (C.Lanes)
+	{
+		for (int S = 0; S < 3; ++S) Row.Strand[S] = static_cast<float>(Slope::StrandAt(*C.Lanes, S, X).Off);
+		Row.Half = static_cast<float>(Slope::LaneHalf(*C.Lanes, X));
+	}
 	for (int K = 0; K < DetailRow::Tracks; ++K)
 	{
 		// Each rider has another line, another size of turns, and comes and goes.
 		const double A = Slope::Patches(K * 7.3, 3.5), B = Slope::Patches(K * 11.9, 13.5);
-		const double Middle = (K - 6.5) / 6.5 * (C.Edge * 0.95) + 16 * (Slope::Patches(X / 160 + K * 5, K * 3.0 + 50) - 0.5);
-		const double Swing = 2.5 + 7 * A, Long = 42 + 50 * B;
+		const double Wander = Slope::Patches(X / 160 + K * 5, K * 3.0 + 50) - 0.5;
+		const double Middle = C.Lanes ? Row.Strand[K % 3] + 0.8 * Row.Half * Wander : (K - 6.5) / 6.5 * (C.Edge * 0.95) + 16 * Wander;
+		const double Swing = C.Lanes ? (0.15 + 0.35 * A) * Row.Half : 2.5 + 7 * A, Long = 42 + 50 * B;
 		const double Angle = 2 * RiderSim::Pi * (X / Long + A * 9 + 0.35 * Slope::Patches(X / 70 + K, 71));
 		// The line goes across the slope in a turn, so measure at a right angle to it.
 		const double Lean = Swing * 2 * RiderSim::Pi / Long * std::cos(Angle);
@@ -132,6 +139,17 @@ inline Detail DetailAt(double X, double Y)
 	D.Off = Y - Slope::Center(X);
 	const double Side = D.Off - Between(A.Line, B.Line), Edge = Side > 0 ? Between(A.Right, B.Right) : Between(A.Left, B.Left);
 	D.Snow = {Slope::Smooth((Edge - std::abs(Side)) / 3.0 + 0.5) * Slope::Smooth((C.Finish + 260 - X) / 80), Side / LaneWidth};
+	if (C.Lanes)
+	{
+		double Best = 1e9;
+		for (int K = 0; K < 3; ++K)
+		{
+			const double Now = D.Off - Between(A.Strand[K], B.Strand[K]);
+			if (std::abs(Now) < std::abs(Best)) Best = Now;
+		}
+		const double Uneven = 1.6 * (Slope::Patches(X / 9 + 700, Best > 0 ? 3.5 : 8.5) - 0.5);
+		D.Snow = {Slope::Smooth((Between(A.Half, B.Half) - 0.5 + Uneven - std::abs(Best)) / 2.0 + 0.5) * Slope::Smooth((C.Finish + 260 - X) / 80), Best / LaneWidth};
+	}
 	constexpr double Width = 0.75;
 	for (int K = 0; K < DetailRow::Tracks; ++K)
 	{
@@ -216,7 +234,9 @@ inline Color SnowColor(double X, double Y, const Vec& Normal)
 		const double Wood = 0.6 * Slope::Smooth((Off - 84) / 40) * Slope::Smooth((Forest(X, Y) - 0.40) / 0.10);
 		Out = {Mix(Out.R, 0.05, Wood), Mix(Out.G, 0.085, Wood), Mix(Out.B, 0.065, Wood), 0.f};
 	}
-	if (Steep < 0.7 || Off < 56) return Out;
+	double Foot = Slope::Smooth((Off - 56) / 20);
+	if (C.Lanes && Off < 76 && X > 0 && X < C.Finish) Foot = Slope::Smooth((Slope::LaneGap(*C.Lanes, X, Y - Slope::Center(X)) - 0.5) / 3);
+	if (Steep < 0.7 || Foot <= 0) return Out;
 	// Snow stays in the gullies, which run down the side, and on the ledges, which follow one height.
 	const double Z = Slope::Height(X, Y), Beside = Y - Slope::Center(X);
 	const double Chute = Slope::Patches((X + 0.25 * Beside) / 31.0 + 20, Beside / 150.0 + 20);
@@ -227,7 +247,7 @@ inline Color SnowColor(double X, double Y, const Vec& Normal)
 	const double Wide = 0.5 * Slope::Patches((X + 0.25 * Beside) / 330.0 + 20, Beside / 900.0 + 20)
 		+ 0.5 * Slope::Patches(X / 900.0 + 60, Z / 160.0 + 600);
 	const double Break = Close + (Wide - Close) * Slope::Smooth((Off - 160) / 200);
-	Out.A = static_cast<float>(Slope::Smooth((Steep - 1.75 + 1.6 * Break) / 0.35) * Slope::Smooth((Off - 56) / 20));
+	Out.A = static_cast<float>(Slope::Smooth((Steep - 1.75 + 1.6 * Break) / 0.35) * Foot);
 	return Out;
 }
 

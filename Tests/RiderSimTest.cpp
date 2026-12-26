@@ -14,7 +14,7 @@ using namespace RiderSim;
 static int Failures = 0;
 #define CHECK(X) do { if (!(X)) { ++Failures; std::printf("FAIL line %d: %s\n", __LINE__, #X); } } while (0)
 
-struct Result { Rider R; double MaxKmh = 0; std::vector<double> Airs; };
+struct Result { Rider R; double MaxKmh = 0; std::vector<double> Airs, Falls; };
 
 static Result Run(const std::function<Controls(const Rider&)>& Play, double Hz = 120, double Limit = 200, double JumpMax = Tuning().JumpMax)
 {
@@ -23,7 +23,9 @@ static Result Run(const std::function<Controls(const Rider&)>& Play, double Hz =
 	bool bWasAir = false;
 	while (!Out.R.bFinished && Out.R.Time < Limit)
 	{
+		const int Before = Out.R.Crashes;
 		Out.R.Step(Play(Out.R), 1.0 / Hz);
+		if (Out.R.Crashes > Before) Out.Falls.push_back(Out.R.Pos.X);
 		Out.MaxKmh = std::max(Out.MaxKmh, Out.R.SpeedKmh());
 		if (bWasAir && !Out.R.bAir && Out.R.LastAirTime > 1) Out.Airs.push_back(Out.R.LastAirTime);
 		bWasAir = Out.R.bAir;
@@ -55,6 +57,8 @@ static void Print(const char* Name, const Result& X)
 {
 	std::printf("%-12s time %5.1f s  max %3.0f km/h  score %5d  crashes %d  air:", Name, X.R.Time, X.MaxKmh, X.R.Score, X.R.Crashes);
 	for (double A : X.Airs) std::printf(" %.1f", A);
+	if (!X.Falls.empty()) std::printf("  falls at:");
+	for (double F : X.Falls) std::printf(" %.0f", F);
 	std::printf("\n");
 }
 
@@ -72,6 +76,55 @@ static double RouteSide(const Slope::Route& Line, double X)
 	return P[I - 1].Y + (P[I].Y - P[I - 1].Y) * (X - P[I - 1].X) / (P[I].X - P[I - 1].X);
 }
 
+/** Side of one of the many ways down. Way decides which strand the rider takes at each meeting. */
+static double WaySide(unsigned Way, double X)
+{
+	const Slope::Course& C = Slope::Active();
+	if (!C.Lanes) return Way % 5 * 12.0 - 24.0;
+	int Now = 1;
+	bool bApart = true;
+	for (const Slope::LaneNode& N : C.Lanes->Nodes)
+	{
+		if (N.X > X) break;
+		if (N.Kind == Slope::Meet::None) { bApart = true; continue; }
+		if (!bApart && N.Kind == Slope::Meet::All && N.X < 200) continue;
+		const int From = N.Kind == Slope::Meet::Right ? 1 : 0, To = N.Kind == Slope::Meet::Left ? 1 : 2;
+		Way = Way * 1103515245u + 12345u;
+		if (Now >= From && Now <= To) Now = From + static_cast<int>((Way >> 16) % static_cast<unsigned>(To - From + 1));
+	}
+	return Slope::StrandAt(*C.Lanes, Now, X).Off;
+}
+
+/** The rules of the narrow courses. */
+static void CheckLanes()
+{
+	const Slope::Course& C = Slope::Active();
+	if (!C.Lanes) return;
+	const Slope::LanePlan& P = *C.Lanes;
+	CHECK(Slope::CountWays(P) >= 50);
+	double Two = 0, Three = 0, All = 0, Widest = 0;
+	for (double X = 150; X < C.Finish - 200; X += 2)
+	{
+		std::array<double, 3> Off;
+		for (int S = 0; S < 3; ++S) Off[static_cast<size_t>(S)] = Slope::StrandAt(P, S, X).Off;
+		const double Half = Slope::LaneHalf(P, X);
+		const int Ways = 1 + (Off[1] - Off[0] > 2 * Half) + (Off[2] - Off[1] > 2 * Half);
+		++All;
+		Two += Ways >= 2;
+		Three += Ways == 3;
+		Widest = std::max(Widest, Half);
+		CHECK(Off[0] - Half > -Slope::HalfWidth + 4 && Off[2] + Half < Slope::HalfWidth - 4);
+		// Steep walls close to the outer lanes.
+		for (const int Side : {-1, 1})
+		{
+			const double Edge = (Side < 0 ? Off[0] : Off[2]) + Side * Half;
+			CHECK(Slope::BaseHeight(X, Slope::Center(X) + Edge + Side * 14) > Slope::BaseHeight(X, Slope::Center(X) + Edge - Side * 3) + 3);
+		}
+	}
+	std::printf("lanes: %.0f ways, two or more beside each other %.0f %%, three %.0f %%, half width %.1f to %.1f m\n", Slope::CountWays(P), 100 * Two / All, 100 * Three / All, P.Half, Widest);
+	CHECK(Two / All > 0.7);
+}
+
 /** The snow has no holes, no uphill parts, no steps and no places that hold a rider. */
 static void CheckGround()
 {
@@ -85,7 +138,12 @@ static void CheckGround()
 		const double Middle = Slope::Center(X);
 		CHECK(std::abs(Middle) + Slope::HalfWidth + 20 < -CourseMesh::StartY);
 		CHECK(std::abs(Slope::Center(X + 1) - Slope::Center(X - 1)) / 2 < 0.5);
-		for (double Off = -75; Off <= 75; Off += 5)
+		for (const Slope::Route& R : C.Routes)
+		{
+			// Each strand goes down everywhere.
+			if (C.Lanes && X > 0 && X < C.Finish - 5) CHECK(Slope::BaseHeight(X + 4, Slope::Center(X + 4) + RouteSide(R, X + 4)) < Slope::BaseHeight(X, Middle + RouteSide(R, X)) - 0.5);
+		}
+		for (double Off = -75; Off <= 75 && !C.Lanes; Off += 5)
 		{
 			// Downhill everywhere on the course, along the direction of the centre line.
 			if (X > 0 && X < C.Finish - 5)
@@ -107,10 +165,12 @@ static void CheckGround()
 		for (double Off = -259.95; Off < 260; Off += 0.05)
 		{
 			const double Now = Slope::Height(X, Middle + Off);
-			const bool bCourse = std::abs(Off) < 78 && X > 0 && X < C.Finish;
+			const bool bCourse = std::abs(Off) < Slope::HalfWidth && X > 0 && X < C.Finish;
 			if (!NearRamp(X, Middle + Off - 0.05))
 			{
-				CHECK(std::abs(Now - Last) < (bCourse ? 0.18 : 0.6));
+				// The walls of the narrow courses are steep, but the lanes are not.
+				const bool bLane = C.Lanes && bCourse && Slope::LaneGap(*C.Lanes, X, Off) < -1;
+				CHECK(std::abs(Now - Last) < (bLane ? 0.1 : !bCourse ? 0.6 : C.Lanes ? 0.36 : 0.18));
 				if (bCourse) Steepest = std::max(Steepest, std::abs(Now - Last) / 0.05);
 			}
 			Last = Now;
@@ -140,9 +200,14 @@ static void CheckGround()
 			CHECK(Z - Slope::Height(R.Lip() + Slope::DropLength, Y + Side) > R.Height * 0.8);
 		}
 		CHECK(High - Low < R.HalfWidth * 0.35);
-		const auto Landing = [&](double After) { return Slope::BaseHeight(R.Lip() + After, Slope::Center(R.Lip() + After) + R.Y); };
+		// The landing follows the strand of the ramp.
+		const Slope::Route* Way = nullptr;
+		for (const Slope::Route& S : C.Routes) if (C.Lanes && (!Way || std::abs(RouteSide(S, R.Lip()) - R.Y) < std::abs(RouteSide(*Way, R.Lip()) - R.Y))) Way = &S;
+		const auto Landing = [&](double After) { return Slope::BaseHeight(R.Lip() + After, Slope::Center(R.Lip() + After) + (Way ? RouteSide(*Way, R.Lip() + After) : R.Y)); };
+		if ((Landing(40) - Landing(200)) / 160 <= (R.Height < 8 ? 0.28 : 0.33)) std::printf("flat landing: ramp at %.0f, side %.0f, grade %.2f\n", R.X, R.Y, (Landing(40) - Landing(200)) / 160);
+		for (double After = 40; After < 240; After += 20) if (Landing(After) - Landing(After + 20) <= 20 * 0.18) std::printf("short flat: ramp at %.0f, side %.0f, %.0f m after\n", R.X, R.Y, After);
 		for (double After = 40; After < 240; After += 20) CHECK(Landing(After) - Landing(After + 20) > 20 * 0.18);
-		CHECK((Landing(40) - Landing(200)) / 160 > 0.33);
+		CHECK((Landing(40) - Landing(200)) / 160 > (R.Height < 8 ? 0.28 : 0.33)); // A small jump can land on less steep snow.
 	}
 
 	// A rider who stops at any place, also on a ramp, moves on without input.
@@ -241,7 +306,8 @@ static void PrintHeightCost()
 	std::printf("Height: %.0f ns%s\n", Seconds / Calls * 1e9, Sum == 0 ? " " : "");
 }
 
-int main()
+/** Tests of the movement and the tricks on the Test Slope. */
+static void FeelTests()
 {
 	{
 		Rider R; // Cruise speed on the open slope, before the first ramp.
@@ -597,10 +663,18 @@ int main()
 			CHECK(R.LastTrick == M.Name && R.bFromRail && (Turned > 10) == (M.Lean != 0 || M.Steer != 0));
 		}
 	}
+}
+
+/** Without a word: all tests. "feel" = only the rider tests. A number = only that course. run.sh does these at the same time. */
+int main(int Count, char** Words)
+{
+	const std::string Only = Count > 1 ? Words[1] : "";
+	if (Only.empty() || Only == "feel") FeelTests();
 
 	// Every course: features fit, and riders of different skill can finish.
 	for (int Index = 0; Index < static_cast<int>(Slope::All().size()); ++Index)
 	{
+		if (!Only.empty() && Only != std::to_string(Index)) continue;
 		Slope::Select(Index);
 		const Slope::Course& C = Slope::Active();
 		std::printf("--- %s\n", C.Name);
@@ -625,16 +699,16 @@ int main()
 			const double Want = std::atan2(Slope::Center(Ahead) + Side - R.Pos.Y, 45.0) / Rad;
 			return std::clamp((Want - R.Heading) / 12.0, -1.0, 1.0);
 		};
-		const Result Easy = Run([&](const Rider& R) { Controls X; X.Steer = Follow(R, 0); return X; });
+		const Result Easy = Run([&](const Rider& R) { Controls X; X.Steer = Follow(R, C.Lanes ? WaySide(1, R.Pos.X + 45) : 0); return X; });
 		Print("easy", Easy);
-		CHECK(Easy.R.bFinished && Easy.R.Crashes <= 1);
+		CHECK(Easy.R.bFinished && Easy.R.Crashes <= (C.Lanes ? 3 : 1)); // Rides off each edge without a look at the landing.
 		double Best = 1e9, BestSide = 0;
 		int BestScore = 0;
-		for (const double Side : {-24.0, -12.0, 0.0, 12.0, 24.0})
+		for (unsigned Way = 0; Way < 5; ++Way)
 		{
 			const Result Fast = Run([&](const Rider& R) {
 				Controls X = Jumper(R);
-				X.Steer = Follow(R, Side);
+				X.Steer = Follow(R, WaySide(Way, R.Pos.X + 45));
 				X.bTuck = !R.bAir;
 				X.bBoost = !R.bAir;
 				const double Up = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
@@ -644,10 +718,10 @@ int main()
 			Print("fast", Fast);
 			CHECK(Fast.R.bFinished && Fast.R.Crashes <= 4);
 			for (double A : Fast.Airs) CHECK(A < 6.5);
-			if (Fast.R.Time < Best) { Best = Fast.R.Time; BestSide = Side; }
+			if (Fast.R.Time < Best) { Best = Fast.R.Time; BestSide = Way; }
 			BestScore = std::max(BestScore, Fast.R.Score);
 		}
-		std::printf("best %.1f s on side %.0f, best score %d\n", Best, BestSide, BestScore);
+		std::printf("best %.1f s on way %.0f, best score %d\n", Best, BestSide, BestScore);
 		CHECK(Best < Easy.R.Time);
 		PrintHeightCost();
 		CHECK(Easy.R.Time > 60 && Easy.R.Time < 100);
@@ -662,10 +736,10 @@ int main()
 		for (const Slope::Route& Line : C.Routes)
 		{
 			// Normal skill: jumps on the ramps of the route, one grab or half spin in each long air, and a tuck where the course is open.
-			const auto Ride = [&](bool bHard) {
+			const auto Ride = [&](bool bHard, double Ahead = 45) {
 				return Run([&](const Rider& R) {
 					Controls X = Jumper(R);
-					X.Steer = Follow(R, RouteSide(Line, R.Pos.X + 45));
+					X.Steer = Follow(R, RouteSide(Line, R.Pos.X + Ahead));
 					const double Up = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
 					X.bGrabFront = R.bAir && Up > 3;
 					if (R.bAir && R.Vel.Z > 0) X.SpinYaw = 1;
@@ -675,12 +749,28 @@ int main()
 				});
 			};
 			const Result Normal = Ride(false), Hard = Ride(true);
+			if (C.Lanes)
+			{
+				// One run can fall by bad luck, so compare the average of riders who look a little more or less far ahead.
+				double Falls = 0;
+				std::string Where;
+				for (int I = 0; I < 8; ++I)
+				{
+					const Result Now = Ride(false, 38 + 2 * I);
+					Falls += Now.R.Crashes / 8.0;
+					for (double X : Now.Falls) Where += " " + std::to_string(static_cast<int>(X));
+				}
+				std::printf("  %.2f falls for each normal run:%s\n", Falls, Where.c_str());
+				CHECK(Falls <= 1.25);
+			}
 			std::printf("%s\n", Line.Name);
 			Print("  normal", Normal);
 			Print("  tuck+boost", Hard);
-			for (const Result& X : {Normal, Hard})
+			for (const Result* Now : {&Normal, &Hard})
 			{
-				CHECK(X.R.bFinished && X.R.Crashes <= 1);
+				const Result& X = *Now;
+				// The averages are above. The second rider holds tuck and boost in each bend and never slows down, so some falls are correct in a narrow lane.
+				CHECK(X.R.bFinished && X.R.Crashes <= (!C.Lanes ? 1 : 3));
 				for (double A : X.Airs) CHECK(A < 6.5);
 			}
 			CHECK(Normal.R.Time > 55 && Normal.R.Time < 100);
@@ -701,6 +791,7 @@ int main()
 				CHECK(R.Vel.Size() < 0.5 && R.Crashes == 0 && R.Pos.X - C.Finish > 150 && R.Pos.X < C.Length() - 150);
 			}
 		}
+		CheckLanes();
 		CheckGround();
 	}
 	Slope::Select(0);

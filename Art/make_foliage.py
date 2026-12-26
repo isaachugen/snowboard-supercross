@@ -2,6 +2,7 @@
 
     python Art/make_foliage.py branches    -> textures/tree_color.jpg, tree_mask.jpg
     python Art/make_foliage.py surfaces    -> textures/ice_mask.jpg, cloth_normal.jpg, snow_pack.jpg, snow_ripple.jpg, cliff.jpg, cliff_normal.jpg
+    python Art/make_foliage.py snow        -> only snow_pack.jpg and snow_ripple.jpg
     python Art/make_foliage.py far         -> textures/far_color.jpg, far_mask.jpg  (run make_models.py first)
 
 Needs bpy, numpy and pillow. The mask is a second JPG, because JPG has no alpha.
@@ -325,6 +326,37 @@ def cliff(size):
     save("cliff_normal.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 84, True)
 
 
+def snow(size=2048):
+    """Two pictures of the same 4 m of snow, 2 mm for each pixel. snow_ripple: the relief from two scans and wind ripples.
+    snow_pack: red = brightness with dark hollows, green = roughness, blue = free."""
+    def scan(name):
+        """Slopes and height of a 2 m scan, repeated 2 x 2. The large shapes go away, because they would repeat."""
+        part = np.asarray(Image.open(os.path.join(OUT, name + ".jpg")).convert("RGB"), np.float32) / 127.5 - 1
+        part = np.dstack([part[..., k] - blur(part[..., k], 90) for k in range(3)])
+        part[..., 2] /= part[..., 2].std()
+        return np.tile(part, (2, 2, 1))
+    crumbs, crust = scan("snowscan_floor"), np.roll(scan("snowscan_03"), (310, 620), (0, 1))
+    # Crust and crumbs change places, so that the two halves of the picture are not the same.
+    where = np.clip(0.5 + 1.6 * tile_noise(size, 2, 41, 4), 0, 1)[..., None]
+    fine = crumbs * (1 - 0.7 * where) + crust * (0.06 + 0.34 * where)
+
+    # Wind ripples, heights in cm. Integer counts repeat without a seam. The windward side is long and the lee side is short.
+    row = (np.arange(size)[:, None] + tile_noise(size, 2, 31, 3) * size / 51) / size
+    height = np.zeros((size, size), np.float32)
+    for count, size_cm, seed in ((10, 0.75, 32), (17, 0.40, 33)):
+        wave = row * count + 0.45 * tile_noise(size, 3, seed, 3)
+        height += size_cm * (np.sin(2 * np.pi * wave) + 0.35 * np.sin(4 * np.pi * wave + 0.9)) * np.clip(0.45 + 0.6 * tile_noise(size, 2, seed + 5, 3), 0.05, 1)
+    height += tile_noise(size, 5, 34, 6) * 1.4
+    normal = to_normal(height, 0.5 * size / 400) * 2 - 1
+    normal[..., :2] += 1.15 * fine[..., :2]
+    save("snow_ripple.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 88, True)
+
+    hollow = np.clip(fine[..., 2], -2.5, 1.5)
+    color = 0.5 + 0.045 * hollow + 0.03 * tile_noise(size, 260, 22, 3, power=0.5)
+    rough = 0.5 - 0.10 * hollow + 0.10 * tile_noise(size, 6, 23, 6)
+    save("snow_pack.jpg", np.dstack([color + 0.5 - color.mean(), rough + 0.5 - rough.mean(), np.full_like(color, 0.5)]), 88, True)
+
+
 def surfaces():
     size = 1024
     # Ice. Red: cracks. Green: clouds inside. Blue: bubbles.
@@ -358,34 +390,7 @@ def surfaces():
     weave = 0.10 * (np.sin(x * 2 * np.pi / 8) * np.sin(y * 2 * np.pi / 8))
     save("cloth_normal.jpg", to_normal(height + weave, 0.55), 88, True)
 
-    # Snow in one file. Red: brightness. Green: roughness. Blue: single bright grains.
-    color = np.asarray(Image.open(os.path.join(OUT, "snow_color.jpg")).convert("L"), np.float32) / 255
-    rough = np.asarray(Image.open(os.path.join(OUT, "snow_rough.jpg")).convert("L"), np.float32) / 255
-    rng = np.random.default_rng(21)
-    grains = np.zeros((size, size), np.float32)
-    spots = rng.integers(0, size, (5200, 2))
-    grains[spots[:, 0], spots[:, 1]] = rng.uniform(0.6, 1.0, len(spots))
-    grains = np.maximum(grains, 0.65 * np.roll(grains, 1, 0))
-    color = color + 0.045 * tile_noise(size, 90, 22, 3, power=0.6)  # Grain that shows from 3 to 8 m.
-    save("snow_pack.jpg", np.dstack([0.5 + (color - color.mean()) * 1.6, 0.5 + (rough - rough.mean()) * 1.6, grains]), 86, True)
-
-
-    # Wind ripples and small bumps. The picture covers 5 m, so 1 pixel is about 1 cm. Heights in cm.
-    bend = tile_noise(n, 2, 31, 3) * 10
-    row = (np.arange(n)[:, None] + bend) / n
-    height = np.zeros((n, n), np.float32)
-    for count, size_cm, seed in ((13, 0.75, 32), (21, 0.40, 33)):
-        # Integer counts repeat without a seam. The windward side is long and the lee side is short.
-        wave = row * count + 0.45 * tile_noise(n, 3, seed, 3)
-        height += size_cm * (np.sin(2 * np.pi * wave) + 0.35 * np.sin(4 * np.pi * wave + 0.9)) * np.clip(0.45 + 0.6 * tile_noise(n, 2, seed + 5, 3), 0.05, 1)
-    height += tile_noise(n, 5, 34, 4) * 1.6 + tile_noise(n, 60, 35, 2, power=0.8) * 0.18
-    # The small bumps of the CC0 snow (1.7 m) are in the same picture, so the material needs one read less.
-    ripple = Image.fromarray((to_normal(height, 0.5) * 255).astype(np.uint8)).resize((size, size), Image.BICUBIC)
-    normal = np.asarray(ripple, np.float32) / 127.5 - 1
-    fine = Image.open(os.path.join(OUT, "snow_normal.jpg")).convert("RGB").resize((400, 400), Image.LANCZOS)
-    fine = Image.fromarray(np.tile(np.asarray(fine), (3, 3, 1))).resize((size, size), Image.LANCZOS)
-    normal[..., :2] += 0.45 * (np.asarray(fine, np.float32)[..., :2] / 127.5 - 1)
-    save("snow_ripple.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 84, True)
+    snow()
 
 
 # ---------------------------------------------------------------- Far trees
@@ -420,4 +425,4 @@ def far(names=("tree_a", "tree_b", "tree_c", "tree_d")):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for job in sys.argv[1:] or ["branches", "surfaces"]:
-        {"branches": branches, "surfaces": surfaces, "far": far}[job]()
+        {"branches": branches, "surfaces": surfaces, "snow": snow, "far": far}[job]()

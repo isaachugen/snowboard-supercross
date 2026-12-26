@@ -210,6 +210,25 @@ static void TestEvents()
 		CHECK(A.Rail >= 0 && Rail.Live(SnowFx::Hot) > SnowFx::RibbonQuads + 20 && Rail.Live(SnowFx::Snow) == 0);
 	}
 
+	// Straight, a little snow goes about 30 cm high. A hard turn throws many times more, and higher.
+	double High[2] = {}, Cover[2] = {};
+	for (int Turn = 0; Turn < 2; ++Turn)
+	{
+		Rider A; A.Time = 1; A.Pos = {120, 0, Slope::Height(120, 0)}; A.Vel = A.Forward() * 40;
+		SnowFx::System Side;
+		for (int I = 0; I < 60; ++I) { Controls In; In.Steer = Turn; A.Step(In, 1 / 60.0); Side.Step(A, Behind(A), 1 / 60.0); }
+		CHECK(!A.bAir);
+		for (size_t Q = 0; Q < static_cast<size_t>(Side.Live(SnowFx::Snow)); ++Q)
+		{
+			const SnowFx::Vertex &V = Side.Get(SnowFx::Snow)[Q * 4], &W = Side.Get(SnowFx::Snow)[Q * 4 + 2];
+			const double X = 0.5 * (V.X + W.X), Y = 0.5 * (V.Y + W.Y);
+			High[Turn] = std::max(High[Turn], 0.5 * (V.Z + W.Z) - Slope::Height(X, Y));
+			Cover[Turn] += V.A;
+		}
+	}
+	std::printf("spray: straight %.2f m high, amount %.0f; hard turn %.2f m, amount %.0f\n", High[0], Cover[0], High[1], Cover[1]);
+	CHECK(High[0] > 0.15 && High[0] < 0.5 && High[1] > 0.8 && Cover[1] > 5 * Cover[0]);
+
 	// The ring is where the rider really lands.
 	Rider J;
 	J.Pos = {330, 0, Slope::Height(330, 0) + 12};

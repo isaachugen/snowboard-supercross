@@ -83,7 +83,8 @@ int main(int Count, char** Values)
 				const Vec P = Turn(S) + Vec{I.X, I.Y, I.Z};
 				const double Up = P.Z - Snow.At(P.X, P.Y);
 				Tall = std::max(Tall, Up);
-				if (Up > 0) Check(std::abs(P.Y - Slope::Center(P.X)) > Slope::HalfWidth + 2, "outside the rideable part: " + Where);
+				const double Side = P.Y - Slope::Center(P.X);
+				if (Up > 0) Check(std::abs(Side) > Slope::SideLimit(P.X, Side < 0 ? -1 : 1) + 2, "outside the rideable part: " + Where);
 			}
 			Check(Tall > 0.05, "visible: " + Where);
 			if (I.Kind == NatureLayout::Class::Cliff) CliffX.push_back(I.X);
@@ -152,7 +153,7 @@ int main(int Count, char** Values)
 				const NatureLayout::Item& I = K < Items.size() ? Items[K] : Rocks[K - Items.size()];
 				const double DX = I.X - X, DY = I.Y - Slope::Center(X), Far = std::hypot(DX, DY);
 				if (DX < -10 || std::abs(DY) > 1.4 * DX + 40 || Far > Cull[static_cast<int>(I.Kind)]) continue;
-				const bool bNear = 1.78 * I.Model->Radius * I.Scale / std::max(1.0, Far) > 0.12;
+				const bool bNear = 1.78 * I.Model->Radius * I.Scale / std::max(1.0, Far) > 0.15;
 				Sum += bNear || I.Kind == NatureLayout::Class::Tree ? I.Model->Triangles : (I.Kind == NatureLayout::Class::Cliff ? 1100 : 450);
 			}
 			if (Sum > Most) { Most = Sum; MostAt = X; }

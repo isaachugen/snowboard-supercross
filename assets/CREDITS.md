@@ -7,6 +7,8 @@ All models in `Art/models` are our own. `Art/make_models.py` makes them.
 | File | Source | Author | Licence | Date |
 |---|---|---|---|---|
 | `Art/textures/snow_color.jpg`, `snow_normal.jpg`, `snow_rough.jpg` | Poly Haven "snow_02", 1K: https://polyhaven.com/a/snow_02 | Rob Tuytel | CC0 1.0 | 2026-12-25 |
+| `Art/textures/snowscan_floor.jpg` | Poly Haven "snow_floor", 2K: https://polyhaven.com/a/snow_floor | eye-candy.xyz | CC0 1.0 | 2026-12-26 |
+| `Art/textures/snowscan_03.jpg` | Poly Haven "snow_03", 2K: https://polyhaven.com/a/snow_03 | Rob Tuytel | CC0 1.0 | 2026-12-26 |
 | `Art/textures/rock_color.jpg`, `rock_normal.jpg`, `rock_rough.jpg` | Poly Haven "marble_cliff_03", 1K: https://polyhaven.com/a/marble_cliff_03 | Amal Kumar | CC0 1.0 | 2026-12-25 |
 
 Downloaded files, from `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/`:
@@ -14,6 +16,7 @@ Downloaded files, from `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/
 `marble_cliff_03/marble_cliff_03_diff_1k.jpg`, `marble_cliff_03/marble_cliff_03_nor_dx_1k.jpg`, `marble_cliff_03/marble_cliff_03_rough_1k.jpg`.
 
 Changes: `Art/make_textures.py` removed the footprints and the large shapes from the snow, and most of the orange colour from the rock.
+Each `snowscan` file has the normal (red, green) and the height (blue) of one scan at 1024 pixels.
 `Art/make_foliage.py` makes `snow_pack.jpg`, `snow_ripple.jpg`, `cliff.jpg` and `cliff_normal.jpg` from these pictures, from the CC0 cliff of `mat_rock_cliff` (Poly Haven "marble_cliff_01", see the list of scans below) and from our own patterns. The tree, ice, cloth and snow cloud (`snow_puff.jpg`) pictures are completely our own.
 Poly Haven publishes all its assets as CC0. The licence page itself was not reachable from the cloud session, so it was not read there.
 

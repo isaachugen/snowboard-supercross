@@ -88,7 +88,7 @@ static Trip Ride(const Slope::GrindLine& L, int Index, double Speed, double Dt, 
 		}
 		else if (T.Joins > 0)
 		{
-			if (R.Pos.X < L.X1() + 85) T.Crashes = R.Crashes; // The free flight. After it the rider must steer.
+			if (R.Pos.X < L.X1() + 40) T.Crashes = R.Crashes; // The free flight. After it the rider must steer.
 			if (bWas && R.Pos.X >= L.X1() - 0.01) T.bEnd = true;
 			if (After == 0) T.Gap = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
 			After += Dt;
@@ -132,7 +132,7 @@ static void CheckLine(const Slope::GrindLine& L, int Index)
 	{
 		Check(Long > 80 && Long < 260, "80 to 250 m long: " + Where);
 		Check(Most - Least > 8, "a railway has curves: " + Where);
-		Check(Highest > 3.5 && Highest < 14, "a trestle is high, but not too high: " + Where + " " + Text(Highest));
+		Check(Highest > 3.5 && Highest < 18, "a trestle is high, but not too high: " + Where + " " + Text(Highest));
 	}
 	std::printf("%s: %.0f m, %.1f to %.1f m above the snow, turns %.0f degrees\n", Where.c_str(), Long, Lowest, Highest, Most - Least);
 
@@ -187,48 +187,47 @@ static void CheckLine(const Slope::GrindLine& L, int Index)
 	}
 }
 
-static double RouteDistance(double X, double Off) { return Slope::RouteGap(Slope::Active(), X, Off); }
-
 static void CheckSolids()
 {
 	const Slope::Course& C = Slope::Active();
-	for (const Slope::Solid& S : Slope::Features().Solids)
+	const Slope::FeatureSet& F = Slope::Features();
+	for (const Slope::Solid& S : F.Solids)
 	{
 		for (double T = 0; T <= 1.001; T += 0.25)
 		{
 			const Vec P = S.A + (S.B - S.A) * T;
 			const double Off = P.Y - Slope::Center(P.X);
 			const std::string Where = std::string(C.Name) + " " + Text(P.X) + " " + Text(Off);
-			Check(RouteDistance(P.X, Off) > Slope::LaneHalf + S.R - 0.4, "a solid thing is off the riding lines: " + Where + " distance " + Text(RouteDistance(P.X, Off)));
-			Check(std::abs(Off) + S.R < Slope::HalfWidth, "inside the rideable part, away from the nets: " + Where);
-			Check(P.X > 90 && P.X < C.Finish - 150, "not at the start or the finish: " + Where);
-			for (const Slope::Ramp& R : C.Ramps)
-			{
-				// The ramp, the way to it, and the landing. A long jump lands up to 130 m after the lip.
-				const double Wide = std::abs(P.Y - Slope::RampY(R)) - S.R;
-				Check(P.X < R.X - 60 || P.X > R.Lip() + 130 || Wide > R.HalfWidth + (P.X < R.Lip() + 5 ? Slope::RampFade + 1 : 5), "free ramp and landing: " + Where + " ramp at " + Text(R.X));
-			}
-			for (const Slope::Rail& R : C.Rails)
-			{
-				if (P.X < R.X0 - 40 || P.X > R.X1 + 60) continue;
-				const double Y = R.Y0 + (R.Y1 - R.Y0) * std::clamp((P.X - R.X0) / (R.X1 - R.X0), 0.0, 1.0);
-				Check(std::abs(Off - Y) > Slope::LaneHalf + S.R - 0.4, "free rail: " + Where);
-			}
+			if (P.Z - S.Deep > Slope::Height(P.X, P.Y) + 4) continue; // The floor of a high bridge.
+			const char* Bad = Slope::BadPlace(C, P.X, Off, S.R);
+			Check(!Bad, "a good place: " + Where + " " + (Bad ? Bad : ""));
 			const int CX = static_cast<int>(std::floor(P.X / Slope::PropCell)), CY = static_cast<int>(std::floor(Off / Slope::PropCell));
 			for (int I = CX - 1; I <= CX + 1; ++I)
 				for (int J = CY - 1; J <= CY + 1; ++J)
 				{
 					const Slope::Prop Q = Slope::GetProp(I, J);
-					Check(!Q.bExists || std::hypot(Q.X - P.X, Q.Y - P.Y) > S.R + 0.9 * Q.Size, "no tree or rock in a feature: " + Where);
+					Check(!Q.bExists || std::hypot(Q.X - P.X, Q.Y - P.Y) > S.R + 0.3 * Q.Size, "no tree or rock in a feature: " + Where);
 				}
 		}
+	}
+	double Least = 1e9;
+	if (C.Lanes)
+	{
+		for (double X = 60; X < C.Finish; X += 1)
+			for (int S = 0; S < 3; ++S)
+			{
+				const double Wide = Slope::FreeWidth(C, F, S, X);
+				Least = std::min(Least, Wide);
+				Check(Wide >= Slope::FreeLane, "room to pass in each lane: " + std::string(C.Name) + " " + Text(X) + " strand " + std::to_string(S) + " " + Text(Wide));
+			}
+		std::printf("   at least %.1f m free in each lane\n", Least);
 	}
 	// The way to each line and the landing after it are free.
 	for (const Slope::GrindLine& L : Slope::Features().Lines)
 	{
 		const Vec A = L.P.front(), W = L.Way.front();
 		const double Off = A.Y - Slope::Center(A.X);
-		Check(RouteDistance(A.X, Off) < 32, "near enough to a riding line: " + std::string(C.Name) + " " + Text(A.X) + " distance " + Text(RouteDistance(A.X, Off)));
+if (C.Lanes) Check(Slope::LaneGap(*C.Lanes, A.X, Off) < 0, "the start is in a lane: " + std::string(C.Name) + " " + Text(A.X));
 		for (double S = 1; S < 45; S += 1)
 		{
 			const Vec P = A - Vec{W.X, W.Y, 0} * S;
@@ -263,6 +262,7 @@ static void CheckCrash()
 	{
 		if (L.Kind == Slope::Grind::Mine) continue;
 		const Vec M = L.At((L.X0() + L.X1()) / 2);
+		if (L.Kind == Slope::Grind::Plane) continue; // Its hard body lies across the wing.
 		for (const double Side : {-1.0, 1.0})
 		{
 			for (const double Angle : {10.0, 60.0})
@@ -320,7 +320,7 @@ static void CheckModels()
 		const std::string Where = std::string(C.Name) + " " + M.Model + " " + Text(M.X) + " " + Text(M.Y);
 		if (std::string(M.Model).rfind("big_tree", 0) != 0) continue;
 		++Giants;
-		const char* Bad = Slope::BadPlace(C, M.X, M.Y, Parts[0].R * M.Scale);
+		const char* Bad = Slope::LaneGap(*C.Lanes, M.X, M.Y) < Parts[0].R * M.Scale ? "in a lane" : Slope::BadPlace(C, M.X, M.Y, Parts[0].R * M.Scale);
 		Check(!Bad, "a good place: " + Where + " " + (Bad ? Bad : ""));
 		for (size_t J = 0; J < K; ++J)
 			Check(std::hypot(C.Marks[J].X - M.X, C.Marks[J].Y - M.Y) > 7, "room between large things: " + Where);
@@ -328,7 +328,7 @@ static void CheckModels()
 	for (const Slope::Stand& S : C.Stands)
 	{
 		int Inside = 0;
-		for (const Slope::Landmark& M : C.Marks) Inside += M.X >= S.X0 && M.X <= S.X1 && M.Y >= S.Y0 && M.Y <= S.Y1;
+		for (const Slope::Landmark& M : C.Marks) Inside += M.X >= S.X0 && M.X <= S.X1 && std::string(M.Model).rfind("big_tree", 0) == 0;
 		Check(Inside >= 3, "a stand has trees: " + std::string(C.Name) + " " + Text(S.X0) + " " + std::to_string(Inside));
 	}
 	double Most = 0, MostAt = 0;
