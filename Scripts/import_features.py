@@ -10,15 +10,19 @@ import hashlib
 import json
 import os
 import struct
+import sys
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from see_through import see_through  # Needs the path above.
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Art", "features")
 GAME = "/Game/Features"
 TAG = "FeatureHash"
 VERSION = "1"  # Change it to import everything again.
 PARENT_TAG = "FeatureParent"
-PARENT_VERSION = "2"  # Change it to make the two parent materials again. The meshes stay.
+PARENT_VERSION = "3"  # Change it to make the two parent materials again. The meshes stay.
 
 Assets = unreal.EditorAssetLibrary
 Lib = unreal.MaterialEditingLibrary
@@ -170,6 +174,10 @@ def parent_material(name, masked):
         material.set_editor_property("opacity_mask_clip_value", 0.35)
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
         attempt("snow on trees", lambda: tree_snow(material, tinted, normal))  # Only trees are cut out.
+        attempt("see through", lambda: see_through(material, color, "A"))
+    else:
+        material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        attempt("see through", lambda: see_through(material, None))
     allow_instances(material)
     Lib.recompile_material(material)
     if hasattr(Lib, "get_statistics"):

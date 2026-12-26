@@ -9,15 +9,20 @@ import hashlib
 import json
 import os
 import struct
+import sys
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from see_through import see_through  # Needs the path above.
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Art", "scans")
 GAME = "/Game/Scans"
 TAG = "ScanHash"
 VERSION = "1"  # Change it to import everything again.
 PARENT_TAG = "ScanParent"
-PARENT_VERSION = "3"  # Change it to make the two parent materials again. The meshes stay.
+PARENT_VERSION = "4"  # Change it to make the two parent materials again. The meshes stay.
+FADES = ("fir", "rock", "log", "stump")  # These fade in front of the rider: see_through.py. Cliffs do not, because they fill much of the picture.
 FAR_SCREEN_SIZE = 0.15  # The far version starts when the object fills this part of the screen height.
 
 Assets = unreal.EditorAssetLibrary
@@ -114,7 +119,7 @@ def tree_snow(material, tinted, normal):
     Lib.connect_material_property(slope, "", Prop.MP_NORMAL)
 
 
-def parent_material(name, masked):
+def parent_material(name, masked, fade=False):
     """Our own parents: the engine's glTF materials may not permit instanced meshes in the game."""
     path = f"{GAME}/{name}"
     material = Assets.load_asset(path) if Assets.does_asset_exist(path) else None
@@ -170,6 +175,10 @@ def parent_material(name, masked):
         material.set_editor_property("opacity_mask_clip_value", 0.35)
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
         attempt("snow on trees", lambda: tree_snow(material, tinted, normal))  # Only trees are cut out.
+        attempt("see through", lambda: see_through(material, color, "A"))
+    elif fade:
+        material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        attempt("see through", lambda: see_through(material, None))
     allow_instances(material)
     Lib.recompile_material(material)
     if hasattr(Lib, "get_statistics"):
@@ -229,7 +238,8 @@ def set_materials(mesh, name, path, assets):
         if not info:
             unreal.log_warning(f"Scans: {name}: no data for the material {slot_name}")
             continue
-        parent = parent_material("M_ScanCut" if info["masked"] else "M_Scan", info["masked"])
+        fade = name.startswith(FADES)
+        parent = parent_material("M_ScanCut" if info["masked"] else "M_ScanFade" if fade else "M_Scan", info["masked"], fade)
         instance_name = f"MI_{name}_{index}"
         instance = Tools.create_asset(instance_name, f"{GAME}/Parts/{name}", unreal.MaterialInstanceConstant,
                                       unreal.MaterialInstanceConstantFactoryNew())
@@ -264,6 +274,8 @@ def import_one(name, far=None):
     """Returns the mark that the finished mesh must get, or None if the mesh is not new."""
     path = os.path.join(ROOT, name + ".glb")
     target, parts, new_hash = f"{GAME}/{name}", f"{GAME}/Parts/{name}", file_hash(path)
+    if name.startswith(FADES):
+        new_hash += "/fades"
     if far:
         new_hash += file_hash(os.path.join(ROOT, far + ".glb"))
     if Assets.does_asset_exist(target):
@@ -313,8 +325,8 @@ def main():
     with open(os.path.join(ROOT, "manifest.json"), encoding="utf-8") as file:
         assets = json.load(file)["assets"]
     unreal.AssetRegistryHelpers.get_asset_registry().search_all_assets(True)
-    for name, masked in (("M_Scan", False), ("M_ScanCut", True)):
-        parent_material(name, masked)  # Also repairs parents that an older version of this file made.
+    for name, masked, fade in (("M_Scan", False, False), ("M_ScanCut", True, False), ("M_ScanFade", False, True)):
+        parent_material(name, masked, fade)  # Also repairs parents that an older version of this file made.
     new, failed = {}, []
     with unreal.ScopedSlowTask(len(assets), "Importing scans") as progress:
         for asset in assets:

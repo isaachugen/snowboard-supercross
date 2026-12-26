@@ -680,7 +680,7 @@ class Stage:
                             # Models of one folder share their materials.
                             same = (os.path.dirname(self.models[name]), slot.name.split(".")[0], bool(part.data.color_attributes))
                             if same not in self.cache:
-                                self.convert(slot)
+                                self.convert(slot, name.startswith(("feature_", *("scan_" + kind for kind in unreal_numbers("FADES", "import_scans")))))
                                 self.cache[same] = slot
                             part.data.materials[k] = self.cache[same]
                     parts.append((part.data, part.matrix_world.copy()))
@@ -689,7 +689,7 @@ class Stage:
             self.cache[key] = parts
         return self.cache[key]
 
-    def convert(self, material):
+    def convert(self, material, fade=False):
         """Keeps the colour, roughness and normal of an imported material, and adds the light of the game."""
         if material.get("ready"):
             return
@@ -742,6 +742,21 @@ class Stage:
             s.put(s.math("GREATER_THAN", seen, 0.33), both.inputs[0])
             s.put(hide.outputs[0], both.inputs[1])
             s.put(result, both.inputs[2])
+            result = both.outputs[0]
+        if fade:
+            # see_through.py: things between the camera and the rider. Unreal draws dots, this is the same part of the light.
+            number = lambda name: unreal_numbers(name, "see_through")
+            view = s.node("CameraData")
+            down = math.radians(number("RIDER_DOWN"))
+            facing = s.vec("DOT_PRODUCT", s.vec("NORMALIZE", view.outputs["View Vector"]), (0.0, -math.sin(down), math.cos(down)))
+            ramp = lambda v, a, b: limited(s, v, 1 / (b - a), -a / (b - a))
+            clear = s.math("MAXIMUM", ramp(facing, *(math.cos(math.radians(number(name))) for name in ("CONE_IN", "CONE_OUT"))),
+                           ramp(view.outputs["View Distance"], number("RIDER_NEAR"), number("RIDER_FAR")))
+            clear = s.math("MULTIPLY", s.math("MAXIMUM", clear, number("LEAST")), ramp(view.outputs["View Distance"], number("LENS_NEAR"), number("LENS_FAR")))
+            gone, both = s.node("BsdfTransparent"), s.node("MixShader")
+            s.put(s.math("MULTIPLY", s.math("SUBTRACT", 1.0, clear), s.node("LightPath").outputs["Is Camera Ray"]), both.inputs[0])
+            s.put(result, both.inputs[1])
+            s.put(gone.outputs[0], both.inputs[2])
             result = both.outputs[0]
         s.put(result, out.inputs["Surface"])
 

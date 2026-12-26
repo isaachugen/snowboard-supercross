@@ -99,6 +99,7 @@ private:
 	FQuat BaseRotation = FQuat::Identity;
 	double Sink = 0.0;
 	float TuckView = 0.0f;
+	float CameraReach = 1.0f; // 1 = the full distance behind the rider.
 	RiderSim::CameraMove Motion;
 	double LastTravelAngle = 0.0;
 	bool bWasOnSnow = false;

@@ -494,6 +494,11 @@ void ASnowRiderPawn::UpdateCamera(float DeltaSeconds, bool bSnap)
 	const double Back = FMath::Lerp(750.0, 430.0, static_cast<double>(TuckView));
 	const double High = FMath::Lerp(250.0, 130.0, static_cast<double>(TuckView));
 	FVector Eye = Location - LookDirection * Back + FVector(0.0, 0.0, High);
+	// Not in a giant trunk: the camera comes near at once, and goes back slowly.
+	const RiderSim::Vec Behind{Eye.X / 100.0, Eye.Y / 100.0, Eye.Z / 100.0};
+	const float Room = static_cast<float>(RiderSim::Slope::CameraRoom(Rider.Pos + RiderSim::Vec{0.0, 0.0, 1.0}, Behind));
+	CameraReach = bSnap ? Room : FMath::Min(1.0f, FMath::FInterpTo(CameraReach, Room, DeltaSeconds, Room < CameraReach ? 25.0f : 2.5f));
+	Eye = FMath::Lerp(Location + FVector(0.0, 0.0, 100.0), Eye, static_cast<double>(CameraReach));
 	// Behind a rider who has left a tunnel, the camera is still in it.
 	const int Inside = Rider.Tunnel >= 0 ? Rider.Tunnel : Rider.LastTunnel;
 	const bool bInside = RiderSim::Slope::CameraInTunnel(Rider.Tunnel, Rider.LastTunnel, Eye.X / 100.0);

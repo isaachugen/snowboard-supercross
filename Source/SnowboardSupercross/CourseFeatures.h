@@ -432,6 +432,24 @@ namespace Slope
 		}
 	}
 
+	/**
+	 * The part of the way from the rider to the camera where the camera is not in a trunk or wreck. 1 = all of it.
+	 * A thing between them does not count: it fades (Scripts/see_through.py). Thin posts do not count.
+	 */
+	inline double CameraRoom(const Vec& From, const Vec& Eye)
+	{
+		const Vec Way = Eye - From;
+		double Part = 1;
+		for (; Part > 0.3; Part -= 0.05)
+		{
+			bool bFree = true;
+			for (const Vec& Off : {Vec{0, 0, 0}, Vec{0.5, 0, 0}, Vec{-0.5, 0, 0}, Vec{0, 0.5, 0}, Vec{0, -0.5, 0}})
+				TouchSolids(From + Way * Part + Off, [&bFree](const Solid& Hit, const Vec&) { bFree = bFree && Hit.R < 0.7; });
+			if (bFree) break;
+		}
+		return Part;
+	}
+
 	/** The side of a place: 1.5 = in the middle between strand 1 and strand 2. */
 	inline double SideOf(const LanePlan& P, double X, double Strand)
 	{

@@ -1565,9 +1565,9 @@ def tree(name, level):
 
     def girth(z, second=False):
         k = max(0.0, z) / high
-        g = r * (1 - k) ** (0.55 if t["top"] == "broken" else 0.85) + 0.03
+        g = r * (1 - k) ** (0.80 if t["top"] == "broken" else 0.85) + 0.03
         if t["top"] == "broken":
-            g = max(g, 0.34 * r)
+            g = max(g, 0.05 * r)  # A thin dead tip. A thick end looks like a box from far away.
         if t["top"] == "twin" and z > split:
             g *= 0.80 if not second else 0.66
         return g

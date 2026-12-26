@@ -851,6 +851,8 @@ int main(int Count, char** Args)
 	double EyeUp = 2.5, TargetUp = 3.4;
 	if (const char* Try = std::getenv("PREVIEW_CAMERA")) std::sscanf(Try, "%lf,%lf", &EyeUp, &TargetUp);
 	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, EyeUp};
+	const Vec Chest = R.Pos + Vec{0, 0, 1};
+	Eye = Chest + (Eye - Chest) * Slope::CameraRoom(Chest, Eye);
 	const int Inside = Slope::CameraInTunnel(R.Tunnel, R.LastTunnel, Eye.X) ? std::max(R.Tunnel, R.LastTunnel) : -1;
 	Eye.Z = std::max(Eye.Z, Slope::GroundHeight(Inside, Eye.X, Eye.Y) + 0.9);
 	Slope::HoldCamera(R.Tunnel, R.LastTunnel, Eye);
