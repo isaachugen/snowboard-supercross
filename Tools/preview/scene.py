@@ -429,7 +429,7 @@ def snow_textured(textures, sun):
         beside = unreal_numbers("ROCK_BESIDE") / 100
         small, large = walls.color(cliff, 8.0, CLIFF_MEAN), walls.color(load(textures["crag"], True), beside, (0.5, 0.5, 0.5))
         dark = s.vec("SCALE", (0.104, 0.106, 0.120), times(times(small[0], large[0]), 4.0))
-        icy = limited(s, total(times(large[2], 2.0), times(large[1], 1.6)), 5.0, -5.0 * unreal_numbers("ICE_FROM"))
+        icy = limited(s, total(times(large[2], 2.0), times(large[1], 1.6), times(small[0], 0.7)), 10.0, -10.0 * unreal_numbers("ICE_FROM"))
         dark = s.mix(dark, s.mix((0.10, 0.24, 0.33), (0.42, 0.60, 0.68), small[0]), icy)
         gully = total(times(large[2], 2.3), times(small[1], 0.35), times(large[1], 0.9))
         gully = s.lerp(gully, unreal_numbers("COVER_FAR"), limited(s, s.node("CameraData").outputs["View Z Depth"], 1 / 1500, -0.6))

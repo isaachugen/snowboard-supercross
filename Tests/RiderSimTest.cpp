@@ -215,6 +215,15 @@ static void CheckGround()
 		const Slope::Mountains::Point& P = Peaks.Points[K];
 		if (Peaks.Outside(Peaks.X(P), Peaks.Off(P)) > 0) CHECK(std::abs(Peaks.Height(Peaks.X(P), Peaks.Off(P)) - Peaks.Z(P)) < 1e-6);
 	}
+	// The far ground continues the ground of the course. The course does not stand on a thin wall.
+	for (double X = 0; X < C.Length(); X += 50)
+	{
+		for (const double Off : {-300.0, -220.0, 220.0, 300.0})
+		{
+			const double Middle = Slope::Center(X);
+			CHECK(Slope::Height(X, Middle + Off) > Slope::CoarseHeight(T, X, Middle, Off) - 200);
+		}
+	}
 	// The groups for the engine have all triangles, and the ground beside the bands does not use the pictures.
 	size_t Grouped = 0;
 	std::vector<Slope::Point> Pictures;

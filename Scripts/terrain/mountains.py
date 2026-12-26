@@ -169,6 +169,9 @@ def streams(index, near, cache):
         strong = smooth(0.35 + 1.5 * E.noise(n, n, cell, 1700, 1700, 2, style["seed"] + 61, False))
         fold = 70 * E.noise(n, n, cell, 2300, 2300, 2, style["seed"] + 62, False)
         lift = style["lift"] * (0.12 + 0.88 * rise) * open_part * (cell / 40)
+        # Beside the course the streams must not cut down to the far valley: the course would stand on a thin wall.
+        gap = np.maximum(coarse(away, cell), 0)
+        floor, hold = target - 15 - 0.4 * gap, 1 - smooth((gap - 900) / 1600)
         for step in range(steps):
             z[fixed] = target[fixed]
             order, down, area = E.rivers(z, fixed, cell, step)
@@ -178,6 +181,8 @@ def streams(index, near, cache):
                 limit = (firm * (1.0 + 0.8 * strong * layers.read(layers.hard, E.bent_height(px, py, z) + fold))).astype(np.float32)
             E.carve(z, order, down, area, cell, style["lift"] * (cell / 40) / 60.0, lift.astype(np.float32), limit)
             z += (0.2 * (goal - E.blur(z, wide)) * open_part).astype(np.float32)
+            z += E.blur(np.maximum(floor - z, 0) * hold, 110 / cell).astype(np.float32)  # Soft: the gullies stay.
+            z = np.maximum(z, floor - 25 - 0.3 * gap - 3000 * (1 - hold)).astype(np.float32)
         size, far_to = {40: (1100, 170), 20: (420, 65), 10: (150, 11)}[cell]
         z = E.bend(z, cell, size, far_to, style["seed"] + 64 + cell, open_part)
         say(f"streams at {cell} m: {z.min():.0f} to {z.max():.0f} m, middle slope {np.median(np.hypot(*E.slope_of(z, cell))):.2f}")

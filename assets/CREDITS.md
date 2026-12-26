@@ -30,6 +30,8 @@ The shape of the mountains in `Source/SnowboardSupercross/CourseData.h` comes fr
 - Source: Terrain Tiles (Mapzen / Tilezen "Joerd"), open data on AWS, zoom 12 and 14:
   `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`
 - Downloaded: 2026-12-25
+- `Scripts/terrain/mountains.py` uses the same tiles (zoom 12, a larger area) for `MountainData.h` and `Art/textures/mountain_*.jpg`.
+  Erosion, rock layers, snow and ice are our own calculation. `crag.jpg` and `crag_normal.jpg` are completely our own (`Art/make_crag.py`).
 - Attribution text: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
 
 | Course | Real ground | Latitude, longitude |

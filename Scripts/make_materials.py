@@ -270,12 +270,12 @@ def stone_color(material, bright, gain, x, y):
     return multiply(material, scaled(material, bright, gain, x, y), tint(material, 0.104, 0.106, 0.120, x, y + 100), x + 150, y)
 
 
-# How much snow stays on rock (vertex alpha 1). More COVER_SHIFT = more snow. render_sheets.py has the same numbers.
+# How much snow stays on rock (vertex alpha 1). More COVER_SHIFT = more snow. Art/render_sheets.py has its own numbers for its older picture.
 COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -4.06
 # From 900 m to 2.4 km the gullies of the picture go away, because the picture repeats each 60 m and that shows on a far wall.
 COVER_FAR = 2.31
 # Size of the rock layers beside the course in cm: the beds are 1 to 6 m thick. Ice hangs where the picture is higher than ICE_FROM.
-ROCK_BESIDE, ICE_FROM = 6000.0, 2.05
+ROCK_BESIDE, ICE_FROM = 6000.0, 2.85
 
 
 # Snow lets light through. Unreal uses SNOW_THICK (opacity) for the glow toward the sun. Tools/preview reads these values.
@@ -370,7 +370,8 @@ def snow_with_textures(material):
     dark = stone_color(material, multiply(material, pick(material, linear_near, "x", -1900, 1300), pick(material, linear_far, "x", -1900, 1900), -1700, 1400), 4.0, -1500, 1400)
     # Ice from water that came out of the ledges.
     icy = add(material, scaled(material, pick(material, linear_far, "z", -1900, 3700), 2.0, -1700, 3700), scaled(material, pick(material, linear_far, "y", -1900, 3800), 1.6, -1700, 3800), -1550, 3700)
-    icy = limited(material, icy, 5.0, -5.0 * ICE_FROM, -1400, 3700)
+    icy = add(material, icy, scaled(material, linear_near, 0.7, -1700, 3950, output="R"), -1500, 3800)
+    icy = limited(material, icy, 10.0, -10.0 * ICE_FROM, -1400, 3700)
     dark = mix(material, dark, mix(material, tint(material, 0.10, 0.24, 0.33, -1400, 3900), tint(material, 0.42, 0.60, 0.68, -1400, 4050), linear_near, -1200, 3900, part_output="R"),
                icy, -1000, 3700)
     # Snow everywhere, but not on steep faces: COVER_UP. The gullies and the ledges move the edge. About 65 % snow on a steep side.

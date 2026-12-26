@@ -35,7 +35,7 @@ One picture of 960x540 takes 20 to 90 s with 2 threads. Never commit the picture
   the model rules of `CourseVenue.cpp` and `CourseNature.cpp` and the camera of `SnowRiderPawn.cpp`. **Change it when one of these files changes**: it does not read them.
 - `top.py` draws the cliffs, rocks, wood, firs and the venue of one course from above: `Tests/nature.sh dump 1 > n.json && python Tools/preview/top.py n.json map.png`.
 - `look.py` reads the values of `CourseSky.cpp`, and has the sky, the height fog, bloom and the filmic curve of Unreal.
-- `scene.py` builds the scene. `snow_textured()` repeats `M_Snow` with textures.
+- `scene.py` builds the scene. `snow_textured()` repeats `M_Snow` with textures, and `mountain()` repeats `M_Mountain`. `dump.cpp` writes the far mountains in groups: `far0` is the ground beside the bands (`M_Snow`), the others use `M_Mountain`.
 
 ## What is the same as in Unreal, and what is not
 

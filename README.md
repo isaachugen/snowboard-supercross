@@ -56,9 +56,16 @@ and writes `Source/SnowboardSupercross/CourseData.h`. Python needs numpy, scipy 
 
 ```bash
 python3 Scripts/terrain/build.py --cache /tmp/terrain-tiles   # Downloads the tiles the first time
+python3 Scripts/terrain/mountains.py --cache /tmp/terrain-tiles   # Far mountains, needs also numba. About 3 minutes for each course
 Tests/run.sh                                                  # Can each rider finish? No holes, no traps?
 Tests/draw.sh /tmp/pictures                                   # Draws the courses without Unreal (.ppm files)
 ```
+
+`mountains.py` cuts the far ground with streams, breaks it along hard and soft rock layers, and lets the snow fall, slide and drift.
+It writes `MountainData.h` and two pictures for each course (`Art/textures/mountain_*.jpg`). Run it again when the ground beside a course,
+the length of a course, or the sun in `CourseSky.cpp` changes. A small change of the ground needs no new run: the game moves the border of the
+mountains to it. With a new length, the game shows the older, coarse mountains until you run it.
+`python Art/make_crag.py` makes the picture of the layered rock.
 
 ## Debug menu
 
