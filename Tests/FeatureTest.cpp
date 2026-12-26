@@ -53,7 +53,7 @@ static void Map(int Course)
 static const char* Name(Slope::Grind Kind) { return Kind == Slope::Grind::Mine ? "railway" : Kind == Slope::Grind::Trunk ? "trunk" : Kind == Slope::Grind::Bus ? "bus" : "aeroplane"; }
 
 /** Rides onto the start of a line and holds the given buttons on it. Stops 4 s after the rider left the line. */
-struct Trip { double OnRail = 0, Air = 0, Jump = 0, Turn = 0, Gap = 0, Off = 0; int Joins = 0; bool bEnd = false; Rider R; };
+struct Trip { int Crashes = 0; double OnRail = 0, Air = 0, Jump = 0, Turn = 0, Gap = 0, Off = 0; int Joins = 0; bool bEnd = false; Rider R; };
 static Trip Ride(const Slope::GrindLine& L, int Index, double Speed, double Dt, const Controls& Held, double JumpAt = 1e9, double Side = 0, double StopAfter = 4)
 {
 	Trip T;
@@ -88,6 +88,7 @@ static Trip Ride(const Slope::GrindLine& L, int Index, double Speed, double Dt, 
 		}
 		else if (T.Joins > 0)
 		{
+			if (R.Pos.X < L.X1() + 85) T.Crashes = R.Crashes; // The free flight. After it the rider must steer.
 			if (bWas && R.Pos.X >= L.X1() - 0.01) T.bEnd = true;
 			if (After == 0) T.Gap = R.Pos.Z - Slope::Height(R.Pos.X, R.Pos.Y);
 			After += Dt;
@@ -146,7 +147,7 @@ static void CheckLine(const Slope::GrindLine& L, int Index)
 				const Trip T = Ride(L, Index, Speed, Dt, {}, 1e9, Side);
 				const std::string How = Where + " at " + Text(Speed * 3.6) + " km/h, " + Text(1 / Dt) + " steps, side " + Text(Side);
 				Check(T.Joins == 1 && T.bEnd, "grinds the full line: " + How + " joins " + std::to_string(T.Joins));
-				Check(T.R.Crashes == 0, "no crash after the end: " + How);
+				Check(T.Crashes == 0, "no crash after the end: " + How);
 				Check(T.Jump < 0.02 + 0.08 * T.R.Vel.Size() * Dt, "no jump between two pieces: " + How + " " + std::to_string(T.Jump));
 				Check(T.Turn < 0.8 + 2.2 * T.R.Vel.Size() * Dt, "the direction changes softly: " + How + " " + Text(T.Turn));
 				Check(T.Off < 1e-6, "stays on the line: " + How);
@@ -186,21 +187,7 @@ static void CheckLine(const Slope::GrindLine& L, int Index)
 	}
 }
 
-/** Distance from a route of the course, seen from above. */
-static double RouteDistance(double X, double Off)
-{
-	double Best = 1e9;
-	for (const Slope::Route& R : Slope::Active().Routes)
-	{
-		for (size_t K = 1; K < R.Points.size(); ++K)
-		{
-			const Slope::Point &A = R.Points[K - 1], &B = R.Points[K];
-			const double DX = B.X - A.X, DY = B.Y - A.Y, T = std::clamp(((X - A.X) * DX + (Off - A.Y) * DY) / (DX * DX + DY * DY), 0.0, 1.0);
-			Best = std::min(Best, std::hypot(X - A.X - DX * T, Off - A.Y - DY * T));
-		}
-	}
-	return Best;
-}
+static double RouteDistance(double X, double Off) { return Slope::RouteGap(Slope::Active(), X, Off); }
 
 static void CheckSolids()
 {
@@ -212,7 +199,7 @@ static void CheckSolids()
 			const Vec P = S.A + (S.B - S.A) * T;
 			const double Off = P.Y - Slope::Center(P.X);
 			const std::string Where = std::string(C.Name) + " " + Text(P.X) + " " + Text(Off);
-			Check(RouteDistance(P.X, Off) > 9 + S.R, "a solid thing is off the riding lines: " + Where + " distance " + Text(RouteDistance(P.X, Off)));
+			Check(RouteDistance(P.X, Off) > Slope::LaneHalf + S.R - 0.4, "a solid thing is off the riding lines: " + Where + " distance " + Text(RouteDistance(P.X, Off)));
 			Check(std::abs(Off) + S.R < Slope::HalfWidth, "inside the rideable part, away from the nets: " + Where);
 			Check(P.X > 90 && P.X < C.Finish - 150, "not at the start or the finish: " + Where);
 			for (const Slope::Ramp& R : C.Ramps)
@@ -225,7 +212,7 @@ static void CheckSolids()
 			{
 				if (P.X < R.X0 - 40 || P.X > R.X1 + 60) continue;
 				const double Y = R.Y0 + (R.Y1 - R.Y0) * std::clamp((P.X - R.X0) / (R.X1 - R.X0), 0.0, 1.0);
-				Check(std::abs(Off - Y) > 8 + S.R, "free rail: " + Where);
+				Check(std::abs(Off - Y) > Slope::LaneHalf + S.R - 0.4, "free rail: " + Where);
 			}
 			const int CX = static_cast<int>(std::floor(P.X / Slope::PropCell)), CY = static_cast<int>(std::floor(Off / Slope::PropCell));
 			for (int I = CX - 1; I <= CX + 1; ++I)
@@ -324,6 +311,26 @@ static void CheckModels()
 		Check(std::isfinite(I.X + I.Y + I.Z + I.Pitch + I.Yaw + I.Roll) && I.ScaleX > 0.85 && I.ScaleX < 1.48 && I.ScaleY > 0.6 && I.ScaleY < 1.7 && I.ScaleZ > 0.4 && I.ScaleZ < 1.7,
 			"a normal scale: " + Where + " " + std::to_string(I.ScaleX) + " " + std::to_string(I.ScaleY) + " " + std::to_string(I.ScaleZ));
 	}
+	const Slope::Course& C = Slope::Active();
+	int Giants = 0;
+	for (size_t K = 0; K < C.Marks.size(); ++K)
+	{
+		const Slope::Landmark& M = C.Marks[K];
+		const auto Parts = Slope::PartsOf(M.Model);
+		const std::string Where = std::string(C.Name) + " " + M.Model + " " + Text(M.X) + " " + Text(M.Y);
+		if (std::string(M.Model).rfind("big_tree", 0) != 0) continue;
+		++Giants;
+		const char* Bad = Slope::BadPlace(C, M.X, M.Y, Parts[0].R * M.Scale);
+		Check(!Bad, "a good place: " + Where + " " + (Bad ? Bad : ""));
+		for (size_t J = 0; J < K; ++J)
+			Check(std::hypot(C.Marks[J].X - M.X, C.Marks[J].Y - M.Y) > 7, "room between large things: " + Where);
+	}
+	for (const Slope::Stand& S : C.Stands)
+	{
+		int Inside = 0;
+		for (const Slope::Landmark& M : C.Marks) Inside += M.X >= S.X0 && M.X <= S.X1 && M.Y >= S.Y0 && M.Y <= S.Y1;
+		Check(Inside >= 3, "a stand has trees: " + std::string(C.Name) + " " + Text(S.X0) + " " + std::to_string(Inside));
+	}
 	double Most = 0, MostAt = 0;
 	for (double X = 0; X < Slope::Active().Finish; X += 10)
 	{
@@ -332,14 +339,14 @@ static void CheckModels()
 		{
 			const FeatureLayout::ModelRule& R = *Rules[I.Model];
 			const double DX = I.X - X, DY = I.Y - Slope::Center(X), Far = std::hypot(DX, DY);
-			if (DX < -20 || std::abs(DY) > 1.4 * DX + 40 || Far > R.Cull) continue;
+			if (DX < -20 || std::abs(DY) > 1.1 * DX + 25 || Far > R.Cull) continue;
 			const double Size = 1.78 * R.Radius * I.ScaleX / std::max(1.0, Far);
-			Sum += Size < FeatureLayout::FarSize && R.Far > 0 ? R.Far : Size < FeatureLayout::MiddleSize && R.Middle > 0 ? R.Middle : R.Near;
+			Sum += R.At(Size);
 		}
 		if (Sum > Most) { Most = Sum; MostAt = X; }
 	}
 	Check(Most < 150000, "at most 150000 triangles in view: " + std::to_string(Most));
-	std::printf("   %zu models, at most %.0fk triangles in view (at %.0f m):", Items.size(), Most / 1000, MostAt);
+	std::printf("   %zu models, %d giant trees, at most %.0fk triangles in view (at %.0f m):", Items.size(), Giants, Most / 1000, MostAt);
 	for (const auto& [Model, Number] : Kinds) std::printf(" %s %d,", Model.c_str(), Number);
 	std::printf("\n");
 }

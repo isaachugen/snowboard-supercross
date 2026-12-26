@@ -13,28 +13,47 @@ namespace Slope = RiderSim::Slope;
 using RiderSim::Vec;
 using Item = VenueLayout::Item; // The directions are the same as in Unreal.
 
-/** How the game shows one model. Triangles of the detail levels, 0 = the level does not exist. */
+/** How the game shows one model. Art/make_features.py writes the same numbers to Art/features/features.json, and Scripts/import_features.py uses them. */
 struct ModelRule
 {
 	const char* Name;
-	double Cull;           // Metres. The model disappears at this distance.
-	bool bShadow;
-	double Radius;         // For the detail levels.
-	int Near, Middle, Far; // Triangles.
-};
+	double Cull;       // Metres. The model disappears at this distance.
+	double Radius;     // For the detail levels.
+	Vec Low, High;     // A simple box that shows the place if the model is missing.
+	int Triangles[4];  // Of the detail levels, the near one first. 0 = the level does not exist.
+	double Screen[3];  // Part of the screen height below which the second, third and fourth level start.
 
-// The screen sizes of the detail levels. Scripts/import_features.py has the same numbers.
-constexpr double MiddleSize = 0.30, FarSize = 0.09;
+	/** Triangles at this size on the screen. */
+	int At(double Size) const
+	{
+		int Level = 0;
+		while (Level < 3 && Triangles[Level + 1] > 0 && Size < Screen[Level]) ++Level;
+		return Triangles[Level];
+	}
+};
 
 inline const std::vector<ModelRule>& Rules()
 {
 	static const std::vector<ModelRule> List = {
-		{"mine_track_a", 420, true, 2.2, 1500, 300, 60}, {"mine_track_b", 420, true, 2.2, 1500, 300, 60}, {"mine_deck", 520, true, 2.3, 1500, 300, 60},
-		{"mine_end", 520, true, 2.5, 1500, 400, 0}, {"mine_bent", 600, true, 3.0, 1000, 250, 60}, {"mine_bent_high", 700, true, 5.0, 1500, 400, 80},
-		{"mine_portal", 700, true, 4.0, 1500, 300, 0}, {"mine_cart", 350, true, 1.2, 3000, 700, 150}, {"mine_hopper", 900, true, 5.5, 4000, 900, 0},
-		{"giant_trunk", 700, true, 16.0, 12000, 3500, 800}, {"wreck_bus", 700, true, 5.0, 12000, 3500, 700}, {"wreck_plane", 700, true, 7.0, 12000, 3500, 700},
-		{"wreck_groomer", 600, true, 4.0, 12000, 3500, 700}, {"wreck_cabin", 500, true, 2.2, 8000, 2500, 500}, {"hollow_log", 500, true, 7.0, 9000, 2500, 500},
-		{"big_tree_a", 1400, true, 20.0, 9000, 2500, 40}, {"big_tree_b", 1400, true, 18.0, 9000, 2500, 40}, {"big_tree_c", 1400, true, 16.0, 9000, 2500, 40},
+		{"mine_track_a", 420, 2.9, {-0.03, -1.9, -1.49}, {4.03, 1.9, -0}, {1700, 474, 73, 0}, {0.3, 0.09, 0}},
+		{"mine_track_b", 420, 2.9, {-0.03, -1.9, -1.49}, {4.03, 1.9, -0}, {1700, 474, 73, 0}, {0.3, 0.09, 0}},
+		{"mine_deck", 520, 2.4, {-0.13, -1.06, -0.61}, {4.12, 0.87, -0}, {1700, 474, 71, 0}, {0.3, 0.09, 0}},
+		{"mine_end", 520, 1.8, {-0.12, -1.1, -1.02}, {2.8, 0.71, 0}, {1370, 384, 76, 0}, {0.3, 0.09, 0}},
+		{"mine_bent", 600, 2.4, {-0.28, -1.58, -4.22}, {0.28, 1.59, -0.56}, {764, 211, 60, 0}, {0.3, 0.09, 0}},
+		{"mine_bent_high", 700, 4.5, {-0.29, -2.27, -8.24}, {0.28, 2.28, -0.57}, {1600, 447, 122, 0}, {0.3, 0.09, 0}},
+		{"mine_portal", 700, 5.4, {-1.6, -3.72, -1.23}, {0.19, 3.7, 6.38}, {1276, 354, 0, 0}, {0.3, 0, 0}},
+		{"mine_cart", 350, 1.5, {-1.19, -0.61, -0.04}, {1.19, 0.6, 1.25}, {3199, 885, 156, 0}, {0.3, 0.09, 0}},
+		{"mine_hopper", 900, 5.8, {-2.75, -2.82, -1.63}, {2.8, 2.35, 7.27}, {4200, 1161, 0, 0}, {0.3, 0, 0}},
+		{"giant_trunk", 700, 17.7, {-0.66, -4.66, -5.98}, {33.08, 4.11, 0.41}, {13999, 4197, 933, 0}, {0.3, 0.09, 0}},
+		{"hollow_log", 500, 8.4, {-7.28, -3.04, -1.18}, {7.38, 3.1, 4.21}, {5828, 1630, 407, 0}, {0.3, 0.09, 0}},
+		{"wreck_bus", 700, 5.6, {-5, -2, -1.3}, {5, 2, 2}, {12000, 3500, 700, 0}, {0.3, 0.09, 0}},
+		{"wreck_plane", 700, 5.6, {-5, -2, -1.3}, {5, 2, 2}, {12000, 3500, 700, 0}, {0.3, 0.09, 0}},
+		{"wreck_groomer", 600, 5.6, {-5, -2, -1.3}, {5, 2, 2}, {12000, 3500, 700, 0}, {0.3, 0.09, 0}},
+		{"wreck_cabin", 500, 5.6, {-5, -2, -1.3}, {5, 2, 2}, {12000, 3500, 700, 0}, {0.3, 0.09, 0}},
+		{"big_tree_a", 1400, 28.5, {-1.4, -1.4, -1.4}, {1.4, 1.4, 42.12}, {12500, 3500, 1300, 8}, {1.6, 0.7, 0.16}},
+		{"big_tree_b", 1400, 24.0, {-1.4, -1.4, -1.4}, {1.4, 1.4, 34.24}, {12500, 3500, 1300, 8}, {1.6, 0.7, 0.16}},
+		{"big_tree_c", 1400, 25.9, {-1.4, -1.4, -1.4}, {1.4, 1.4, 32.06}, {12500, 3500, 1300, 8}, {1.6, 0.7, 0.16}},
+		{"big_tree_d", 1400, 29.6, {-1.4, -1.4, -1.4}, {1.4, 1.4, 45.07}, {12500, 3500, 1300, 8}, {1.6, 0.7, 0.16}},
 	};
 	return List;
 }

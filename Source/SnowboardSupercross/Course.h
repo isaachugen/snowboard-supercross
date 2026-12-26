@@ -39,6 +39,7 @@ namespace Slope
 	struct LinePoint { double X, Y, Lift; };
 	struct LinePlan { Grind Kind; std::vector<LinePoint> Points; double Kick; }; // A long rail with curves. See CourseFeatures.h.
 	struct Landmark { const char* Model; double X, Y, Turn, Scale; };            // A large solid thing. Turn 0 = along the course.
+	struct Stand { double X0, X1, Y0, Y1, Space; int Seed; };                    // A group of giant trees. Space = metres from trunk to trunk.
 	struct Grove { double X0, X1, Y, HalfWidth; };             // Scenery that stands between two routes.
 	struct Point { double X, Y; };
 	struct Route { const char* Name; std::vector<Point> Points; }; // A line that a rider can choose.
@@ -74,7 +75,8 @@ namespace Slope
 		std::vector<Rail> Rails;
 		std::vector<Grove> Groves;
 		std::vector<LinePlan> Lines;
-		std::vector<Landmark> Marks;
+		std::vector<Landmark> Marks; // With the trees of all Stands.
+		std::vector<Stand> Stands;
 		std::vector<Route> Routes; // The first one is the main line.
 		std::shared_ptr<const Terrain> Land; // Always set.
 		double CloudSea = 0;                 // Height of a sea of cloud below the course. 0 = none.

@@ -1,7 +1,7 @@
 // Writes one view of a course for scene.py: the camera, the snow, the ice and all props.
 // It compiles against the real Course.h and RiderSim.h of a source folder:
 //   c++ -std=c++20 -O2 -I<folder with Course.h> dump.cpp -o dump
-//   ./dump <output folder> <course> <start|jump|bend|drift|finish|metres> [models, with commas] [metres side]...
+//   ./dump <output folder> <course> <start|jump|bend|drift|finish|mine|grind|wreck|bigtree|metres> [models, with commas] [metres side]...
 // Each pair at the end is a place for one more model: its position on the snow goes into scene.json.
 // A simple autopilot rides the course with the real movement code, so the speed, the view angle and the
 // track in the snow are the same as in the game. The layout of the props follows CourseProps.cpp, the snow
@@ -31,6 +31,8 @@
 #else
 #define HAS_NATURE 0
 #endif
+
+#include "FeatureLayout.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -364,6 +366,60 @@ static void WriteVenue(const Vec& Eye)
 #endif
 }
 
+/** Mine railways, trunks, wrecks and old trees, as in CourseFeaturesActor.cpp. */
+static void WriteFeatures(const Vec& Eye)
+{
+	const std::vector<FeatureLayout::Item> Items = FeatureLayout::Make();
+	for (const FeatureLayout::ModelRule& Rule : FeatureLayout::Rules())
+	{
+		const std::string Name = std::string("feature_") + Rule.Name;
+		const bool bModel = HasModel(Name.c_str());
+		Set S = bModel ? Model(Name.c_str()) : Shape("Cube", {0.10, 0.06, 0.04});
+		for (const FeatureLayout::Item& I : Items)
+		{
+			if (std::strcmp(I.Model, Rule.Name) != 0 || (Vec{I.X, I.Y, I.Z} - Eye).Size() > Rule.Cull) continue;
+			const Turn T{I.Pitch, I.Yaw, I.Roll};
+			if (bModel) { S.Add({I.X, I.Y, I.Z}, {I.ScaleX, I.ScaleY, I.ScaleZ}, T); continue; }
+			const Placed A = At({I.X, I.Y, I.Z}, {I.ScaleX, I.ScaleY, I.ScaleZ}, T);
+			const Vec M = (Rule.Low + Rule.High) * 0.5, D = Rule.High - Rule.Low;
+			const Vec P{A.M[9] + A.M[0] * M.X + A.M[3] * M.Y + A.M[6] * M.Z, A.M[10] + A.M[1] * M.X + A.M[4] * M.Y + A.M[7] * M.Z, A.M[11] + A.M[2] * M.X + A.M[5] * M.Y + A.M[8] * M.Z};
+			S.Add(P, {I.ScaleX * D.X, I.ScaleY * D.Y, I.ScaleZ * D.Z}, T);
+		}
+	}
+}
+
+/** Puts the rider at one of the features. Returns false if the name is another view. */
+static bool AtFeature(const std::string& Want, RiderSim::Rider& R)
+{
+	const Slope::GrindLine *Mine = nullptr, *Wreck = nullptr;
+	for (const Slope::GrindLine& L : Slope::Features().Lines)
+	{
+		if (L.Kind == Slope::Grind::Mine) { if (!Mine) Mine = &L; }
+		else if (!Wreck || Wreck->Kind == Slope::Grind::Trunk) Wreck = &L;
+	}
+	// The place to look at, seen from above, and how far before it the rider is.
+	Vec Spot;
+	double Before = 0, Side = 0;
+	if (Want == "mine" && Mine) { Spot = Mine->At(Mine->X0() + 45); Before = 75; Side = Spot.Y > Slope::Center(Spot.X) ? -10 : 10; }
+	else if (Want == "grind" && Mine) { Spot = Mine->P[0]; Before = 10; }
+	else if (Want == "wreck" && Wreck) { Spot = Wreck->At((Wreck->X0() + Wreck->X1()) / 2); Before = 38; Side = Spot.Y > Slope::Center(Spot.X) ? -7 : 7; }
+	else if (Want == "bigtree")
+	{
+		for (const Slope::Landmark& M : Slope::Active().Marks)
+			if (std::strncmp(M.Model, "big_tree", 8) == 0 && (Spot.X == 0 || (Slope::Selected() == 1 && Spot.X < 2600))) Spot = {M.X, Slope::Center(M.X) + M.Y, 0};
+		if (Spot.X == 0) return false;
+		Before = 60;
+		Side = Slope::Selected() == 1 ? Slope::Center(Spot.X) - 2 - Spot.Y : Spot.Y > Slope::Center(Spot.X) ? -12 : 12;
+	}
+	else return false;
+	const double Turn = Want == "grind" ? std::atan2(Mine->Way[0].Y, Mine->Way[0].X) : std::atan2(Slope::Center(Spot.X) - Slope::Center(Spot.X - Before), Before);
+	const double X = Spot.X - Before, Y = Spot.Y - Before * std::tan(Turn) + Side;
+	R.Pos = {X, Y, Slope::Height(X, Y)};
+	R.Heading = Turn / RiderSim::Rad;
+	R.Vel = R.Forward() * 24;
+	return true;
+}
+
 /** Cliffs, rocks and dead wood from scans, as in CourseNature.cpp. */
 static void WriteNature(const Vec& Eye)
 {
@@ -666,7 +722,7 @@ static double FindBend()
 
 int main(int Count, char** Args)
 {
-	if (Count < 4) { std::fprintf(stderr, "dump <folder> <course> <start|jump|bend|drift|finish|metres> [models]\n"); return 2; }
+	if (Count < 4) { std::fprintf(stderr, "dump <folder> <course> <start|jump|bend|drift|finish|mine|grind|wreck|bigtree|metres> [models]\n"); return 2; }
 	Folder = Args[1];
 	Slope::Select(std::atoi(Args[2]));
 	const std::string Want = Args[3];
@@ -685,6 +741,8 @@ int main(int Count, char** Args)
 		V.Rider.Pos = {X, Y, Slope::Height(X, Y)};
 		V.Rider.Vel = V.Rider.Forward() * 47;
 	}
+	const bool bFeature = AtFeature(Want, V.Rider);
+	const double GrindTo = bFeature && Want == "grind" ? V.Rider.Pos.X + (C.Lines[0].Points.back().X - C.Lines[0].Points[0].X) * 0.55 : 0;
 	V.Follow(0, true);
 	bool bOnSnow = false;
 	double Ready = 0, Riding = 0, Drift = 0;
@@ -692,7 +750,7 @@ int main(int Count, char** Args)
 	SnowFx::System Fx;
 	for (int Step = 0; Step < 60 * 180; ++Step)
 	{
-		In = Drive(V.Rider, true);
+		In = bFeature ? RiderSim::Controls{} : Drive(V.Rider, true);
 		if (Want == "drift" && V.Rider.Pos.X > Goal && !V.Rider.bAir) { In.Steer = Drift < 0.35 ? -0.3 : 1; In.bCrouch = In.bTuck = false; Drift += 1.0 / 60; }
 		for (int K = 0; K < 2; ++K) V.Rider.Step(In, 1.0 / 120);
 		const bool bNow = !V.Rider.bAir && V.Rider.Rail < 0;
@@ -701,6 +759,11 @@ int main(int Count, char** Args)
 		Riding = bNow ? Riding + 1.0 / 60 : 0; // After a landing, the camera needs a moment.
 		V.Follow(1.0 / 60, false);
 		Fx.Step(V.Rider, FxCamera(V), 1.0 / 60);
+		if (bFeature)
+		{
+			if (Want == "grind" ? V.Rider.Pos.X > GrindTo : V.Rider.Time > 0.9) break;
+			continue;
+		}
 		if (bJump)
 		{
 			for (const Slope::Ramp& R : C.Ramps) if (V.Rider.bAir && V.Rider.Pos.X > R.Lip()) Ready += 1.0 / 60;
@@ -735,6 +798,7 @@ int main(int Count, char** Args)
 	WriteForest();
 	WriteVenue(Eye);
 	WriteNature(Eye);
+	WriteFeatures(Eye);
 	WriteSpray(Fx);
 
 	// The rider. Without models it is a box on a box.

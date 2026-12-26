@@ -3,9 +3,14 @@
 // Long grind lines (old mine railways, fallen trunks, wrecks) and large solid things (old trees, carts, wrecks).
 // Course.h includes this file at its end. Plain C++ with no Unreal types. Units: metres. Y counts from the centre line in a plan.
 // FeatureLayout.h chooses the models for the same places, and RiderSim.h moves the rider on the lines and against the solids.
-// To change a place, change AddFeatures(). Tests/features.sh examines the rules (distance to routes, ramps and other things).
+//
+// To change a place, change AddFeatures(): one line of data for each thing. X = metres from the start, Y = metres from the centre line.
+// A mine railway is a list of points {X, Y, height above the snow}, a stand is a group of giant trees in a box.
+// FreePlace() has the rules for a place. Stands use it, so their trees move away when a route, ramp or rail moves. Tests/features.sh examines the rules (distance to routes, ramps and other things).
 
 #include "Course.h"
+
+#include <random>
 
 namespace RiderSim
 {
@@ -104,7 +109,8 @@ namespace Slope
 		}
 		for (const Landmark& M : C.Marks)
 		{
-			if (std::hypot(X - M.X, Off - M.Y) < Free) return true;
+			const bool bTree = M.Model[0] == 'b'; // Small trees can stand near a giant.
+			if (std::hypot(X - M.X, Off - M.Y) < (bTree ? 2.4 * M.Scale + 3.2 : Free)) return true;
 		}
 		return false;
 	}
@@ -215,9 +221,10 @@ namespace Slope
 	struct MarkPart { double AX, AY, BX, BY, R, High; bool bSoft; };
 	inline std::vector<MarkPart> PartsOf(std::string_view Model)
 	{
-		if (Model == "big_tree_a") return {{0, 0, 0, 0, 1.75, 36, false}};
-		if (Model == "big_tree_b") return {{0, 0, 0, 0, 1.45, 30, false}};
-		if (Model == "big_tree_c") return {{0, 0, 0, 0, 1.95, 28, false}};
+		if (Model == "big_tree_a") return {{0, 0, 0, 0, 1.9, 42, false}};
+		if (Model == "big_tree_b") return {{0, 0, 0, 0, 1.6, 34, false}};
+		if (Model == "big_tree_c") return {{0, 0, 0, 0, 2.1, 30, false}};
+		if (Model == "big_tree_d") return {{0, 0, 0, 0, 2.4, 45, false}};
 		if (Model == "hollow_log") return {{-6.4, -1.95, 6.4, -1.95, 0.45, 3.4, true}, {-6.4, 1.95, 6.4, 1.95, 0.45, 3.4, true}};
 		if (Model == "wreck_groomer") return {{-2.6, 0, 2.2, 0, 1.9, 2.2, false}};
 		if (Model == "wreck_cabin") return {{-1.0, 0, 1.0, 0, 1.4, 2.0, false}};
@@ -225,6 +232,84 @@ namespace Slope
 		if (Model == "mine_siding") return {{-3.0, 0, 3.0, 0, 0.7, 1.9, false}};
 		if (Model == "mine_hopper") return {{-2.2, -1.9, -2.2, 1.9, 0.6, 7, false}, {2.2, -1.9, 2.2, 1.9, 0.6, 7, false}};
 		return {{0, 0, 0, 0, 1.0, 2.0, false}};
+	}
+
+	constexpr double LaneHalf = 6.0; // Free snow on each side of a route: a lane of 12 m.
+
+	/** Distance from the nearest route, seen from above. Parts of a route that go on a railway do not count. */
+	inline double RouteGap(const Course& C, double X, double Off)
+	{
+		double Best = 1e9;
+		for (const Route& Way : C.Routes)
+		{
+			for (size_t K = 1; K < Way.Points.size(); ++K)
+			{
+				const Point &A = Way.Points[K - 1], &B = Way.Points[K];
+				const double DX = B.X - A.X, DY = B.Y - A.Y, T = std::clamp(((X - A.X) * DX + (Off - A.Y) * DY) / (DX * DX + DY * DY), 0.0, 1.0);
+				const double NX = A.X + DX * T, NY = A.Y + DY * T;
+				bool bRailway = false;
+				for (const LinePlan& L : C.Lines)
+				{
+					bRailway = bRailway || (NX > L.Points.front().X && NX < L.Points.back().X && std::abs(NY - PlanOff(L, NX)) < 4);
+				}
+				if (!bRailway) Best = std::min(Best, std::hypot(X - NX, Off - NY));
+			}
+		}
+		return Best;
+	}
+
+	/** As Center(), for a course that is not selected. */
+	inline double CenterAt(const Course& C, double X)
+	{
+		return CenterOf(*C.Land, Spline((X - Terrain::X0) / Terrain::Cell, C.Land->Rows));
+	}
+
+	/** The rules for a solid thing with radius R that is not a part of a line. Returns the broken rule, or null for a good place. */
+	inline const char* BadPlace(const Course& C, double X, double Off, double R)
+	{
+		if (X < 90 || X > C.Finish - 150) return "at the start or the finish";
+		if (std::abs(Off) + R > HalfWidth - 1) return "too near to the nets";
+		if (RouteGap(C, X, Off) < LaneHalf + R) return "in a lane";
+		for (const Ramp& Q : C.Ramps)
+		{
+			// The ramp, the way to it, and the landing. A long jump lands up to 130 m after the lip.
+			const bool bLanding = X > Q.Lip() + 5;
+			if (X > Q.X - 60 && X < Q.Lip() + 130 && std::abs(CenterAt(C, X) + Off - CenterAt(C, Q.Lip()) - Q.Y) - R < Q.HalfWidth + (bLanding ? 5 : RampFade + 1)) return "at a ramp or its landing";
+		}
+		for (const Rail& Q : C.Rails)
+		{
+			const double Y = Q.Y0 + (Q.Y1 - Q.Y0) * std::clamp((X - Q.X0) / (Q.X1 - Q.X0), 0.0, 1.0);
+			if (X > Q.X0 - 40 && X < Q.X1 + 60 && std::abs(Off - Y) < LaneHalf + R) return "at a rail";
+		}
+		for (const LinePlan& L : C.Lines)
+		{
+			// The way to a line, its sides, and the flight after it, straight on.
+			const double X0 = L.Points.front().X, X1 = L.Points.back().X;
+			const auto LineY = [&C, &L](double At) { return CenterAt(C, At) + PlanOff(L, At); };
+			const double Y = X > X1 ? LineY(X1) + (LineY(X1) - LineY(X1 - 4)) / 4 * (X - X1) : X < X0 ? LineY(X0) + (LineY(X0 + 4) - LineY(X0)) / 4 * (X - X0) : LineY(X);
+			if (X > X0 - 45 && X < X1 + 90 && std::abs(CenterAt(C, X) + Off - Y) < 4 + R + 0.05 * std::max(0.0, X - X1)) return "at a long line";
+		}
+		return nullptr;
+	}
+
+	/** Fills the stands with giant trees. The same data gives the same trees with each compiler. */
+	inline void PlantStands(Course& C)
+	{
+		static const char* const Kinds[] = {"big_tree_a", "big_tree_b", "big_tree_c", "big_tree_d"};
+		for (const Stand& S : C.Stands)
+		{
+			std::mt19937 Random(static_cast<uint32_t>(S.Seed));
+			const auto Next = [&Random](double A, double B) { return A + (B - A) * (static_cast<double>(Random() >> 8) / 16777216.0); };
+			const int Tries = static_cast<int>((S.X1 - S.X0) * (S.Y1 - S.Y0) / (S.Space * S.Space) * 12);
+			for (int K = 0; K < Tries; ++K)
+			{
+				const double X = Next(S.X0, S.X1), Y = Next(S.Y0, S.Y1), Turn = Next(0, 360), Scale = Next(0.88, 1.06);
+				const char* Kind = Kinds[Random() >> 30];
+				bool bFree = BadPlace(C, X, Y, 2.4 * Scale + 0.5) == nullptr;
+				for (const Landmark& M : C.Marks) bFree = bFree && std::hypot(M.X - X, M.Y - Y) > (M.Model[0] == 'b' ? S.Space : std::max(S.Space, 9.0));
+				if (bFree) C.Marks.push_back({Kind, X, Y, Turn, Scale});
+			}
+		}
 	}
 
 	inline FeatureSet MakeFeatures(const Course& C)
@@ -279,7 +364,7 @@ namespace Slope
 				for (const double Side : {-1.0, 1.0})
 				{
 					const Vec Post{L.P[0].X - L.Way[0].Y * Side * PortalHalf, L.P[0].Y + L.Way[0].X * Side * PortalHalf, L.P[0].Z + 4.5};
-					Out.Solids.push_back({Post, Post, 0.2 + Board, 100, false});
+					Out.Solids.push_back({Post, Post, 0.25 + Board, 100, false});
 				}
 			}
 		}
@@ -342,18 +427,27 @@ namespace Slope
 				{Grind::Trunk, {{512, 27, 0.35}, {542, 24, 2.3}}, 0},
 				{Grind::Trunk, {{2512, -27, 0.35}, {2542, -23, 2.3}}, 0},
 				{Grind::Bus, {{1612, -25, 0.35}, {1621.5, -24.4, 1.9}}, 0}};
-			C.Marks = {{"big_tree_a", 700, -18, 20, 1.0}, {"big_tree_b", 842, -19, 200, 1.0}, {"big_tree_c", 1905, 16, 70, 1.0}, {"big_tree_b", 2062, 17, 10, 1.1},
-				{"big_tree_a", 170, -47, 90, 1.0}, {"big_tree_b", 236, 52, 140, 1.0}, {"big_tree_c", 438, 51, 250, 1.0}, {"big_tree_a", 1128, 49, 310, 1.05},
-				{"big_tree_b", 1560, -52, 30, 1.05}, {"big_tree_a", 1735, -50, 180, 1.0}, {"big_tree_c", 2345, 51, 100, 1.0}, {"big_tree_b", 2395, -52, 260, 1.0},
-				{"big_tree_a", 2636, -50, 5, 1.0}, {"big_tree_b", 2850, 52, 75, 1.0},
-				{"hollow_log", 1098, 25, 0, 1.0}, {"mine_siding", 1288, -42.0, -6, 1.0}, {"mine_hopper", 1332, -53, 0, 1.0},
-				{"wreck_groomer", 2262, 47, 35, 1.0}};
+			C.Marks = {
+				{"hollow_log", 1098, 25, 0, 1.0},
+				{"mine_siding", 1288, -42.0, -6, 1.0},
+				{"mine_hopper", 1332, -53, 0, 1.0},
+				{"wreck_groomer", 2262, 47, 35, 1.0},
+				{"big_tree_b", 700, -18, 20, 1.0},
+				{"big_tree_c", 842, -19, 200, 0.95},
+				{"big_tree_b", 1905, 16, 70, 1.0}};
+			// The hall of the giants: the main line and the rail line go between them.
+			C.Stands = {
+				{2560, 2725, -58, 58, 12, 5},
+				{1245, 1480, 14, 60, 13, 2},
+				{140, 280, 30, 58, 14, 3},
+				{1540, 1760, -58, -30, 14, 4},
+				{2330, 2410, -58, 58, 15, 6}};
 			break;
 		case 2: // Blue Hollow: the railway crosses the hollow on the right side of the canyon.
 			C.Lines = {
 				{Grind::Mine, {{962, 25, 0.35}, {990, 29, 0.9}, {1040, 36, 5.0}, {1090, 35, 4.0}, {1140, 28, 3.0}, {1154, 26, 3.0}}, 2.4},
 				{Grind::Plane, {{2500, -21, 0.3}, {2513, -19.5, 2.7}}, 0}};
-			C.Marks = {{"mine_siding", 988, 24.0, 6, 1.0}, {"mine_hopper", 1035, 43, 0, 1.0}, {"wreck_groomer", 1330, 34, -50, 1.0}, {"wreck_cabin", 1905, -33, 30, 1.0}, {"wreck_cabin", 420, 34, 70, 1.0}};
+			C.Marks = {{"mine_siding", 988, 24.0, 6, 1.0}, {"mine_hopper", 1035, 43, 0, 1.0}, {"wreck_groomer", 1330, 34, -50, 1.0}, {"wreck_cabin", 1905, -33, 30, 1.0}, {"wreck_cabin", 420, 34, 70, 1.0}, {"big_tree_b", 2738, 31, 0, 0.95}, {"big_tree_a", 2728, -31, 90, 0.9}};
 			break;
 		case 3: // Hammer Ridge: the trestle leaves the crest and crosses the drop beside the large cornice.
 			C.Lines = {
@@ -370,6 +464,7 @@ namespace Slope
 			break;
 		default: break;
 		}
+		PlantStands(C);
 	}
 }
 }
