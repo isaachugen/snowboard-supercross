@@ -15,6 +15,7 @@ import unreal
 root = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 here = os.path.join(root, "Scripts")
 results = os.path.join(root, "Saved", "ArtImport")
+# import_music makes files in Content/Music, not assets, and it examines them itself.
 # These scripts only write a warning when a material fails, so examine the assets.
 NEEDED = {"make_materials": ("M_Snow", "M_Mountain", "M_Ice", "M_IceCave", "M_Block"),
           "make_effect_materials": ("M_FxSnow", "M_FxGlow", "M_FxStreak", "M_FxShadow"),

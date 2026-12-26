@@ -37,7 +37,7 @@ art_stamp() {
   (cd "$ROOT" && {
     printf '%s\n' "${sources[@]}"
     for folder in $folder; do
-      [[ -d "Art/$folder" ]] && find "Art/$folder" -type f \( -iname '*.glb' -o -iname '*.jpg' -o -iname '*.png' -o -iname '*.json' \)
+      [[ -d "Art/$folder" ]] && find "Art/$folder" -type f \( -iname '*.glb' -o -iname '*.jpg' -o -iname '*.png' -o -iname '*.json' -o -iname '*.ogg' \)
     done
     true
   } | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum)

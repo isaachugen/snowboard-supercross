@@ -11,6 +11,7 @@ class ACourseNature;
 class ACourseFeatures;
 class ACourseTunnels;
 class ASnowField;
+class AMusicPlayer;
 
 /** Builds a course from Course.h and starts the riders. */
 UCLASS(Config = Game)
@@ -59,6 +60,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<ACourseSky> Sky;
+
+	UPROPERTY()
+	TObjectPtr<AMusicPlayer> Music;
 
 	int32 RidersSpawned = 0;
 	int32 Frames = 0;

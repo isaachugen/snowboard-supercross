@@ -133,6 +133,49 @@ The places are data at the end of `CourseFeatures.h`: one line for each thing, a
 `Scripts/make_effect_materials.py` makes their materials. An effect without its material is off; the log tells you which.
 `Tests/EffectsPreview.cpp` draws test pictures without Unreal. The graffiti font is in `Content/Fonts`, with its licence.
 
+## Music
+
+All music is original. `Art/make_music.py` makes it from formulas, without samples. Each course has its own track.
+
+| Track | Course | Tempo and key | Mood |
+|---|---|---|---|
+| Timber Bounce | Test Slope, Larch Run | 96 BPM, G minor | Funky, with horns and organ |
+| Blue Vault | Blue Hollow | 90 BPM, C minor | Cool and dusty, with electric piano and vibraphone |
+| Stone Breaker | Hammer Ridge | 112.5 BPM, E minor | Hard breakbeat with guitars |
+| Lantern Glide | Lantern Cirque | 100 BPM, A minor | Night ride with a bright plucked tune |
+
+A track has four stems of the same length: `base`, `melody`, `energy` and `rush`. They play together, and the game changes their strength.
+It also has 35 short sounds: scratches, fills, drum solos, horns and more. They start on the beat.
+
+| The rider | The music |
+|---|---|
+| Lands a small trick | A short scratch on the next eighth |
+| Lands a big trick (500 points or more) | A drum fill, and an answer from horns, organ or guitar, on the next beat |
+| Has 3 linked tricks | A long scratch |
+| Has 5 linked tricks, or 3 with 4000 points | A drum solo of 2 bars. The stems stop, and are back exactly on the bar |
+| Has 8 linked tricks | A drum solo of 4 bars |
+| Gets more tricks or more boost | More stems |
+| Is in a big air | A thin, dull mix. The landing opens it with a deep hit |
+| Grinds a rail | Fast hats and a cut record, until the rail ends |
+| Starts a RUSH | All stems |
+| Ends a combo of 4 or more | The record runs back, and the calm groove returns |
+| Crashes | The record stops. The music starts again on a bar |
+
+These rules are in `MusicMix.h`. `MusicMixer.h` makes the sound, exact to one sample. `MusicPlayer.cpp` gives that sound to Unreal.
+In split screen, there is one music. The rider with the best combo leads it.
+The debug menu has `Music` and `Music volume`.
+
+`Scripts/import_music.py` turns the Ogg files of `Art/music` into WAV files in `Content/Music` (about 280 MB). It is a group of `Scripts/mac.sh`.
+Without these files, the game has no music, and the log has one warning with `MUSIC`.
+
+```bash
+python3 -m venv /tmp/music && /tmp/music/bin/pip install numpy scipy numba soundfile
+/tmp/music/bin/python Art/make_music.py              # Makes all tracks. About 8 minutes
+/tmp/music/bin/python Tools/music_demo.py /tmp/demo  # The music of a simulated ride, one MP3 for each track. Needs ffmpeg
+```
+
+`Tests/MusicTest.cpp` examines the rules and the sound engine. When you change the length of a sound, change it also in `MusicMix.h`: the test compares both.
+
 ## Rider
 
 The rider is one mesh with 114 bones: jacket, trousers, hood, scarf, gloves, boots, hat, goggles and long hair. `RiderPose.h` moves the body.

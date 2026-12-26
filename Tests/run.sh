@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
-TESTS="RiderSimTest EffectsTest CameraTest ClothWindTest RiderMotionTest TunnelTest TunnelLookTest"
+TESTS="RiderSimTest EffectsTest CameraTest ClothWindTest RiderMotionTest TunnelTest TunnelLookTest MusicTest"
 # Runs one program, or its parts at the same time. Fails if one part fails.
 parts()
 {
