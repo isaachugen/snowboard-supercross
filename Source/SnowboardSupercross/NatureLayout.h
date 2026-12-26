@@ -3,7 +3,7 @@
 // Where the natural scenery stands: cliffs, rocks, dead wood and young firs beside the course.
 // Plain C++ with no Unreal types, so Tests/nature.sh can examine it. Units: metres and degrees.
 // The same course always gives the same result.
-// - Everything that a player can see stays outside Slope::HalfWidth + Margin, because these models have no collision.
+// - Everything that a player can see stays outside Slope::SideLimit + Margin, because these models have no collision.
 // - A scan of a cliff is an open sheet with a shoulder of snow behind it (Tools/scans/shoulder.py).
 //   The foot and the end of the shoulder are below the snow, so its back is never visible.
 // - The ground is the surface that SnowField draws, also on the coarse mountains next to the bands.
@@ -215,7 +215,9 @@ private:
 	/** True if a visible point is off the course and away from the venue. */
 	bool Room(const Vec& P, double Extra) const
 	{
-		if (std::abs(Off(P.X, P.Y)) < Slope::HalfWidth + Margin + Extra || Slope::NearTunnel(P.X, Off(P.X, P.Y), Extra)) return false;
+		const double Side = Off(P.X, P.Y);
+		if (std::abs(Side) < Slope::SideLimit(P.X, Side < 0 ? -1 : 1) + Margin + Extra) return false;
+		if (Slope::NearTunnel(P.X, Side, Extra)) return false;
 		for (const Block& B : Near)
 		{
 			if (std::hypot(B.X - P.X, B.Y - P.Y) < B.R + Extra && (!B.bCable || P.Z > B.Z - 8)) return false;
@@ -327,7 +329,7 @@ private:
 			const Shape& Model = K == 0 ? Find("cliff_wall") : Pick(Models);
 			const double Scale = std::clamp(Size * Random(0.7, 1.0) * (Model.Radius < 6 ? 1.6 : 0.9), 0.9, 2.6);
 			const double Radius = Model.Radius * Scale;
-			const Fit F = FitCliff(Model, At, Side, Slope::HalfWidth + 4 + 0.8 * Radius + Random(0, 14), Scale, {true});
+			const Fit F = FitCliff(Model, At, Side, Slope::SideLimit(At, Side) + 4 + 0.8 * Radius + Random(0, 10), Scale, {true});
 			if (F.Score > 0)
 			{
 				Items.push_back(F.Best);
@@ -568,16 +570,24 @@ private:
 				if (Massif(X + Shift, Side, Distance + Out, Tall, Parts, bWide)) return;
 			}
 		}
+		// Between narrow lanes and a deep valley there is sometimes only room for a smaller one.
+		for (const double Part : {0.75, 0.55})
+		{
+			for (const double Shift : {0.0, 22.0, -22.0, 44.0, -44.0, 66.0, -66.0, 88.0, -88.0, 110.0, -110.0, 130.0, -130.0})
+			{
+				for (const double Out : {0.0, 6.0, 12.0}) if (Massif(X + Shift, Side, Distance + Out, Part * Tall, 2, false)) return;
+			}
+		}
 	}
 
 	void Show(const Moment& M)
 	{
-		const double Edge = Slope::HalfWidth + 6;
 		const bool bTrees = Slope::Active().Props == Slope::Scenery::Trees;
 		const double More = bTrees ? 1.15 : 1.0; // The trees hide the lowest part.
 		for (const double Side : {-1.0, 1.0})
 		{
 			if (M.Side != 0 && M.Side != Side) continue;
+			const double Edge = Slope::SideLimit(M.X, Side) + 6;
 			switch (M.What)
 			{
 			case Scene::Gate:
@@ -870,7 +880,7 @@ inline std::vector<Item> CourseRocks()
 			const size_t Kind = static_cast<size_t>(std::abs(P.Turn) * 7.0) % 3;
 			Item I;
 			I.Model = Kinds[Kind];
-			I.Kind = Class::Large;
+			I.Kind = P.Size > 1.15 ? Class::Large : Class::Middle; // Small ones disappear earlier.
 			I.X = P.X; I.Y = P.Y;
 			I.Yaw = P.Turn;
 			I.Scale = P.Size * Scales[Kind];

@@ -145,7 +145,7 @@ struct Rider
 		Impact *= std::exp(-5.0 * Dt);
 		if (Rail >= 0) StepRail(C, Dt); else if (bAir) StepAir(C, Dt); else StepGround(C, Dt);
 		const double Center = Slope::Center(Pos.X);
-		Pos.Y = std::clamp(Pos.Y, Center - Slope::HalfWidth, Center + Slope::HalfWidth);
+		Pos.Y = std::clamp(Pos.Y, Center - Slope::SideLimit(Pos.X, -1), Center + Slope::SideLimit(Pos.X, 1));
 		Pos.Z = std::max(Pos.Z, Ground(Pos.X, Pos.Y));
 		HitScenery();
 		EaseRail(Dt);
@@ -596,6 +596,7 @@ private:
 	void Crash()
 	{
 		++Crashes;
+		bLost = true;
 		CrashLeft = T.CrashTime;
 		Vel = Vel * 0.35;
 		Boost *= 0.5;
@@ -608,8 +609,15 @@ private:
 		Yaw = Flip = 0;
 	}
 
+	bool bLost = false; // After a crash, until the rider is in a lane again. Trees then only push.
+
 	void HitScenery()
 	{
+		if (bLost && CrashLeft <= 0)
+		{
+			const Slope::Course& C = Slope::Active();
+			if (!C.Lanes || Slope::LaneGap(*C.Lanes, Pos.X, Pos.Y - Slope::Center(Pos.X)) < 0) bLost = false;
+		}
 		if (Tunnel >= 0 || Slope::Active().Props == Slope::Scenery::None || CrashLeft > 0 || bNoCrash) return;
 		if (Pos.Z > Slope::Height(Pos.X, Pos.Y) + 5) return;
 		const int CX = static_cast<int>(std::floor(Pos.X / Slope::PropCell));
@@ -619,11 +627,25 @@ private:
 			for (int J = CY - 1; J <= CY + 1; ++J)
 			{
 				const Slope::Prop P = Slope::GetProp(I, J);
-				if (!P.bExists || std::hypot(Pos.X - P.X, Pos.Y - P.Y) > 0.9 * P.Size) continue;
+				const double Reach = 0.9 * P.Size, DX = Pos.X - P.X, DY = Pos.Y - P.Y, Away = std::hypot(DX, DY);
+				if (!P.bExists || Away > Reach) continue;
+				// How far the line of the rider passes from the middle of the object. A touch at the side is only a bump.
+				const double Flat = std::max(0.1, std::hypot(Vel.X, Vel.Y));
+				const double Pass = (Vel.X * DY - Vel.Y * DX) / Flat;
+				if (std::abs(Pass) > 0.45 * Reach || bLost)
+				{
+					const double Side = Pass >= 0 ? 1.0 : -1.0;
+					Pos.Y += Side * (Reach - std::abs(Pass));
+					Pos.Z = bAir ? std::max(Pos.Z, Slope::Height(Pos.X, Pos.Y)) : Slope::Height(Pos.X, Pos.Y);
+					if (!bLost) Vel = Vel * 0.94;
+					Impact = std::max(Impact, 0.3);
+					continue;
+				}
 				Rail = -1;
 				Crash();
-				// Move toward the centre line, so that the rider does not hit the same object again.
-				Pos.Y += (Slope::Center(Pos.X) > Pos.Y ? 1.0 : -1.0) * 2.5;
+				// Move toward the lane, so that the rider does not hit the same object again.
+				const double Middle = Slope::Center(Pos.X) + (Slope::Active().Lanes ? Slope::NearStrand(*Slope::Active().Lanes, Pos.X, Pos.Y - Slope::Center(Pos.X)) : 0.0);
+				Pos.Y += (Middle > Pos.Y ? 1.0 : -1.0) * 2.5;
 				Pos.Z = Slope::Height(Pos.X, Pos.Y);
 				bAir = false;
 				return;

@@ -24,34 +24,46 @@ namespace Slope
 
 	/**
 	 * The tunnels of each course: any number, one entry for each. To move a tunnel, change its entry. Nothing else has its place.
-	 *   {.Name, .Mouth, .Exit, .Path = {{X, metres to the right of the centre line}, ...}, .Width, .High}
-	 * Mouth and exit are whole metres, because the snow mesh has cells of 1 m. The path starts at the mouth and ends at the exit.
+	 *   {.Name, .Mouth, .Exit, .Strand, .Width, .High}: follows a lane of CourseLanes.h.
+	 *   {.Name, .Mouth, .Exit, .Path = {{X, metres to the right of the centre line}, ...}, .Width, .High}: has its own line.
+	 * Mouth and exit are whole metres, because the snow mesh has cells of 1 m.
 	 * Width 7 to 14 m, High 5 to 8 m, length 60 to 200 m. Course.h explains the other values, which can stay out:
 	 *   .Flare: how fast the open cut in front of the mouth becomes wider. Use about 0.1 in a narrow lane.
-	 *   .Left, .Reach, .Before: a wall of ice across the track, for a tunnel that all riders must take.
+	 *   .Left, .Reach, .Before: a wall of ice across the track, for a tunnel that all riders must take. Put it where all strands meet.
 	 * Tests/TunnelTest.cpp examines each tunnel: free of ramps, rails and groves, enough snow above it, gentle curves, and rides through it.
 	 */
 	inline std::vector<Tunnel> MakeTunnels(const char* Course)
 	{
 		const std::string_view Name = Course;
 		if (Name == "Larch Run") return {
-			{.Name = "Root cellar", .Mouth = 1890, .Exit = 2040, .Path = {{1890, -27}, {1930, -33}, {1985, -31}, {2040, -25}}, .Width = 11.5, .High = 6.8}};
+			{.Name = "Root cellar", .Mouth = 1822, .Exit = 1930, .Strand = 0, .Width = 9.5, .High = 6.2, .Flare = 0.1}};
 		if (Name == "Blue Hollow") return {
-			{.Name = "The blue gate", .Mouth = 2060, .Exit = 2162, .Path = {{2060, -1}, {2100, 4}, {2135, 1}, {2162, -3}}, .Width = 13, .High = 7.4, .Deep = 8.2, .Reach = 36, .Before = 95, .Left = 62}};
+			{.Name = "Side pipe", .Mouth = 765, .Exit = 838, .Strand = 0, .Width = 9, .High = 5.8, .Flare = 0.1},
+			{.Name = "Middle pipe", .Mouth = 1095, .Exit = 1170, .Strand = 1, .Width = 9, .High = 5.8, .Flare = 0.1},
+			{.Name = "The blue gate", .Mouth = 1762, .Exit = 1834, .Strand = 1, .Width = 12.5, .High = 7, .Deep = 7.5, .Flare = 0.15, .Reach = 34, .Before = 58, .Left = 34}};
 		if (Name == "Hammer Ridge") return {
-			{.Name = "Wind pipe", .Mouth = 2570, .Exit = 2702, .Path = {{2570, -37}, {2610, -42}, {2660, -38}, {2702, -31}}, .Width = 11, .High = 6.6, .Kick = 1.6}};
+			{.Name = "Tower pipe", .Mouth = 1538, .Exit = 1612, .Strand = 2, .Width = 9.5, .High = 6, .Flare = 0.1},
+			{.Name = "Wind pipe", .Mouth = 2505, .Exit = 2615, .Strand = 0, .Width = 10, .High = 6.2, .Flare = 0.1}};
 		if (Name == "Lantern Cirque") return {
-			{.Name = "The lantern hall", .Mouth = 1760, .Exit = 1852, .Path = {{1760, 6}, {1800, 11}, {1852, 9}}, .Width = 13.5, .High = 7.6, .Deep = 5.8, .Kick = 1.3, .Reach = 74, .Before = 92, .Left = 74},
-			{.Name = "The side vault", .Mouth = 2540, .Exit = 2640, .Path = {{2540, 34}, {2575, 38}, {2610, 33}, {2640, 26}}, .Width = 11, .High = 6.6, .Deep = 6.4, .Kick = 1.4}};
+			{.Name = "The first vault", .Mouth = 1155, .Exit = 1245, .Strand = 2, .Width = 9, .High = 5.8, .Flare = 0.1},
+			{.Name = "The lantern hall", .Mouth = 2214, .Exit = 2290, .Strand = 1, .Width = 12.5, .High = 7, .Deep = 6, .Flare = 0.15, .Reach = 34, .Before = 58, .Left = 34},
+			{.Name = "The side vault", .Mouth = 2392, .Exit = 2500, .Strand = 2, .Width = 9, .High = 5.8, .Flare = 0.1}};
 		return {};
 	}
 
-	/** Optional tunnels are one more line that a rider can choose. */
+	/** Lays each tunnel on its lane. An optional tunnel with its own line is one more route. */
 	inline void AddTunnels(Course& C)
 	{
 		C.Tunnels = MakeTunnels(C.Name);
-		for (const Tunnel& T : C.Tunnels)
+		for (Tunnel& T : C.Tunnels)
 		{
+			if (T.Strand >= 0 && C.Lanes)
+			{
+				// Also before and after the tunnel, so that the way in and the landing follow the lane.
+				T.Path.clear();
+				for (double X = T.Mouth - TunnelCut - 40; X <= T.Exit + 45; X += 4) T.Path.push_back({X, StrandAt(*C.Lanes, T.Strand, X).Off});
+				continue;
+			}
 			if (T.Reach > 0) continue;
 			const auto Main = [&C](double X) {
 				const std::vector<Point>& P = C.Routes.front().Points;

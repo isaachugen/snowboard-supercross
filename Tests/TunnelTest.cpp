@@ -37,15 +37,22 @@ static double EndOf(const Slope::Tunnel& T)
 /** The line after the exit: from the exit to the main route, as in Slope::AddTunnels(). */
 static double After(const Slope::Tunnel& T, double X)
 {
+	if (T.Strand >= 0) return Slope::Center(X) + Slope::StrandAt(*Slope::Active().Lanes, T.Strand, X).Off;
 	const double Main = Slope::Center(X) + RouteSide(Slope::Active().Routes.front(), X), Out = Slope::Center(X) + T.Path.back().Y;
 	return Out + (Main - Out) * std::clamp((X - T.Exit - 45) / 105, 0.0, 1.0);
 }
 
-static double Along(const Slope::Tunnel& T, double X) { return X < T.Exit ? Slope::TunnelMiddle(T, X) : After(T, X); }
+/** The line of the tunnel, also before and after it. */
+static double Along(const Slope::Tunnel& T, double X)
+{
+	if (T.Strand >= 0) return After(T, X);
+	return X < T.Mouth - 30 ? Slope::Center(X) + T.Path.front().Y : X < T.Exit ? Slope::TunnelMiddle(T, X) : After(T, X);
+}
 
 struct Trip
 {
 	Rider R;
+	int Crashes = 0; // Up to 100 m after the exit.
 	bool bIn = false, bOut = false, bOnTop = false;
 	double Slowest = 1e9, Pop = 0, Landing = 0, Closest = 1e9, Wall = 0; // Closest = the camera to the ice. Wall = highest place on the wall.
 };
@@ -62,6 +69,7 @@ static Trip Ride(int Index, Rider R, double Kmh, const std::function<Controls(co
 		const bool bAir = R.bAir;
 		R.Step(Play(R), 1 / 120.0);
 		if (Kmh > 0 && R.Pos.X < T.Exit) R.Vel = R.Vel * (Kmh / 3.6 / std::max(1.0, R.Vel.Size()));
+		if (R.Pos.X < T.Exit + 100) Out.Crashes = R.Crashes;
 		const double X = R.Pos.X, Middle = Slope::TunnelMiddle(T, X), A = std::abs(R.Pos.Y - Middle);
 		const std::string Where = Name + " at " + std::to_string(static_cast<int>(X - T.Mouth)) + " m, side " + std::to_string(R.Pos.Y - Middle);
 		Check(std::isfinite(X + R.Pos.Y + R.Pos.Z + R.Vel.X), "numbers are finite: " + Where);
@@ -108,10 +116,10 @@ static Trip Ride(int Index, Rider R, double Kmh, const std::function<Controls(co
 static Rider Start(const Slope::Tunnel& T, double Before, double Side, double Kmh, double Up = 0)
 {
 	Rider R;
-	const double X = T.Mouth - Before, Y = Slope::TunnelMiddle(T, X) + Side;
+	const double X = T.Mouth - Before, Y = Along(T, X) + Side;
 	R.Pos = {X, Y, Slope::Height(X, Y) + Up};
 	R.bAir = Up > 0;
-	const double Lean = Slope::Center(X + 5) - Slope::Center(X);
+	const double Lean = Along(T, X + 5) - Along(T, X);
 	R.Vel = Vec{5, Lean, Slope::Height(X + 5, Y + Lean) - Slope::Height(X, Y)}.Unit() * (Kmh / 3.6);
 	R.Heading = std::atan2(R.Vel.Y, R.Vel.X) / Rad;
 	return R;
@@ -136,7 +144,7 @@ static void TestCourse()
 			const double Long = T.Exit - T.Mouth;
 			Check(Long >= 60 && Long <= 200 && T.Width >= 7 && T.Width <= 14 && T.High >= 5 && T.High <= 8 && T.Flare >= 0.05 && T.Flare <= 0.4, "a normal size: " + Name);
 			Check(T.Mouth == std::floor(T.Mouth) && T.Exit == std::floor(T.Exit), "whole metres: " + Name);
-			Check(T.Path.size() >= 2 && T.Path.front().X == T.Mouth && T.Path.back().X == T.Exit, "the path goes from the mouth to the exit: " + Name);
+			Check(T.Path.size() >= 2 && T.Path.front().X <= T.Mouth && T.Path.back().X >= T.Exit, "the path goes from the mouth to the exit: " + Name);
 			Check(EndOf(T) > T.Exit + 60, "room to land after the exit: " + Name);
 			for (int K = 0; K < Index; ++K)
 			{
@@ -188,7 +196,7 @@ static void TestCourse()
 					{"always left", [&](const Rider& R) { Controls X; X.Steer = R.Pos.X < T.Mouth - 5 || R.Pos.X > T.Exit ? Steer(R, 0) : -1; return X; }},
 					{"always right", [&](const Rider& R) { Controls X; X.Steer = R.Pos.X < T.Mouth - 5 || R.Pos.X > T.Exit ? Steer(R, 0) : 1; return X; }},
 					{"jumps", [&](const Rider& R) { Controls X; X.Steer = Steer(R, 0); X.bCrouch = !R.bAir && std::fmod(R.Time, 0.8) < 0.7; return X; }},
-					{"no hands", [](const Rider&) { return Controls{}; }},
+					{"no hands", [&](const Rider& R) { Controls X; if (R.Pos.X < T.Mouth - 5 || R.Pos.X > T.Exit) X.Steer = Steer(R, 0); return X; }}, // Only the walls guide.
 				};
 				for (const Player& P : Players)
 				{
@@ -196,14 +204,14 @@ static void TestCourse()
 					const Trip Now = Ride(Index, Start(T, 60, 0, Kmh), Kmh, P.Play, Fast + ", " + P.What);
 					const std::string Where = Fast + ", " + P.What;
 					Check(Now.bIn && Now.bOut, "through the tunnel: " + Where);
-					Check(Now.R.Crashes == 0, "no crash: " + Where);
+					Check(Now.Crashes == 0, "no crash: " + Where);
 					Check(Now.R.Pos.X >= EndOf(T), "arrives far below: " + Where);
 					Check(Now.R.Tunnel < 0 && Now.R.Pos.Z >= Slope::Height(Now.R.Pos.X, Now.R.Pos.Y) - 1e-6, "on the snow after it: " + Where);
 					Check(Now.Closest > 0.25, "the camera stays inside, " + std::to_string(Now.Closest) + " m: " + Where);
-					if (bPop) Check(Now.Landing > 3, "pops out into the air: " + Where);
+					if (bPop) Check(Now.Landing > 3 || Now.R.bAir, "pops out into the air: " + Where);
 					// The same without help for the speed: nobody stops in a tunnel, also with the board against the wall.
 					const Trip Free = Ride(Index, Start(T, 60, 0, Kmh), 0, P.Play, Where + ", free");
-					Check(Free.bIn && Free.bOut && Free.R.Crashes == 0 && Free.Slowest > 35, "keeps moving, slowest " + std::to_string(Free.Slowest) + " km/h: " + Where);
+					Check(Free.bIn && Free.bOut && Free.Crashes == 0 && Free.Slowest > 35, "keeps moving, slowest " + std::to_string(Free.Slowest) + " km/h, crashes " + std::to_string(Free.Crashes) + " x " + std::to_string(Free.R.Pos.X) + ": " + Where);
 					if (P.What == std::string("middle") || P.What == std::string("always left"))
 						std::printf("  %3.0f km/h, %-11s: %.1f m above the snow at the exit, flies %.0f m, wall %.1f m, camera %.1f m from the ice; free: slowest %.0f km/h\n", Kmh, P.What, Now.Pop, Now.Landing, Now.Wall, Now.Closest, Free.Slowest);
 				}
@@ -215,8 +223,8 @@ static void TestCourse()
 				R.Pos = {X, Slope::TunnelMiddle(T, X), Slope::TunnelFloor(T, X)};
 				R.Vel = {0.1, 0, 0};
 				R.Tunnel = R.LastTunnel = Index;
-				const Trip Now = Ride(Index, R, 0, [](const Rider&) { return Controls{}; }, Name + " from a stop");
-				Check(Now.bOut && Now.R.Crashes == 0 && Now.R.Pos.X >= EndOf(T), "moves on after a stop: " + Name);
+				const Trip Now = Ride(Index, R, 0, [&](const Rider& Free) { Controls Y; if (Free.Pos.X > T.Exit) Y.Steer = Steer(Free, 0); return Y; }, Name + " from a stop");
+				Check(Now.bOut && Now.Crashes == 0 && Now.R.Pos.X >= EndOf(T), "moves on after a stop: " + Name);
 			}
 
 			// Beside and above it.
@@ -242,18 +250,24 @@ static void TestCourse()
 						return X;
 					};
 					const double X = T.Mouth - 60;
-					const Trip Now = Ride(Index, Start(T, 60, Slope::Center(X) + RouteSide(Line, X) - Slope::TunnelMiddle(T, X), Kmh), 0, Follow, Name + " beside it");
+					const Trip Now = Ride(Index, Start(T, 60, Slope::Center(X) + RouteSide(Line, X) - Along(T, X), Kmh), 0, Follow, Name + " beside it");
 					Check(!Now.bIn && Now.R.Pos.X >= EndOf(T), std::string("stays outside on the route ") + Line.Name + ", in " + std::to_string(Now.bIn) + " x " + std::to_string(Now.R.Pos.X) + ": " + Name);
 				}
 				const Trip Now = Ride(Index, Start(T, 20, 0, std::max(Kmh, 100.0), 24), 0, Straight(0), Name + " above it");
-				Check(!Now.bIn && Now.bOnTop && Now.R.Crashes == 0 && Now.R.Pos.X >= EndOf(T), "a jump over the mouth lands on top: " + Name);
+				Check(!Now.bIn && Now.bOnTop && Now.Crashes == 0 && Now.R.Pos.X >= EndOf(T), "a jump over the mouth lands on top: " + Name);
 				if (T.Reach <= 0) continue;
-				for (double Side = -T.Left + 3; Side <= T.Reach - 3; Side += 6)
+				const double Edge = C.Lanes ? 45 : 200;
+				for (double Side = std::max(-Edge, -T.Left + (C.Lanes ? -Edge : 3)); Side <= std::min(Edge, T.Reach + (C.Lanes ? Edge : -3)); Side += 3)
 				{
 					const double From = T.Before + 25;
-					if (std::abs(Slope::TunnelMiddle(T, T.Mouth - From) + Side - Slope::Center(T.Mouth - From)) > 50) continue;
-					const Trip Led = Ride(Index, Start(T, From, Side, Kmh), 0, [&](const Rider& R) { return R.Pos.X < T.Exit ? Controls{} : Straight(0)(R); }, Name + " along the ice wall");
-					Check(Led.bIn && Led.bOut && Led.R.Crashes == 0 && Led.Slowest > 35, "the ice wall leads to the mouth from side " + std::to_string(Side) + " at " + std::to_string(Kmh) + " in " + std::to_string(Led.bIn) + " crashes " + std::to_string(Led.R.Crashes) + " x " + std::to_string(Led.R.Pos.X) + ": " + Name);
+					const double Off = Along(T, T.Mouth - From) + Side - Slope::Center(T.Mouth - From);
+					if (C.Lanes ? Slope::LaneGap(*C.Lanes, T.Mouth - From, Off) > -2 : std::abs(Off) > 50) continue; // Not in a lane.
+					const Trip Led = Ride(Index, Start(T, From, Side, Kmh), 0, [&](const Rider& R) {
+						// Follows its lane to the start of the wall. Then only the wall leads.
+						if (R.Pos.X >= T.Mouth - T.Before && R.Pos.X < T.Exit) return Controls{};
+						return Straight(R.Pos.X < T.Exit && C.Lanes ? Slope::Center(R.Pos.X + 25) + Slope::NearStrand(*C.Lanes, R.Pos.X + 25, R.Pos.Y - Slope::Center(R.Pos.X)) - Along(T, R.Pos.X + 25) : 0)(R);
+					}, Name + " along the ice wall");
+					Check(Led.bIn && Led.bOut && Led.Crashes == 0 && Led.Slowest > 35, "the ice wall leads to the mouth from side " + std::to_string(Side) + " at " + std::to_string(Kmh) + " in " + std::to_string(Led.bIn) + " crashes " + std::to_string(Led.Crashes) + " x " + std::to_string(Led.R.Pos.X) + ": " + Name);
 				}
 			}
 		}

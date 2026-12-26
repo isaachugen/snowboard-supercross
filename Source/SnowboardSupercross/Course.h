@@ -4,9 +4,11 @@
 // Axes: X = downhill, Y = right, Z = up. All Y values in a course are measured from its centre line.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -29,7 +31,7 @@ struct Vec
 
 namespace Slope
 {
-	constexpr double HalfWidth = 75.0; // The rider cannot go farther from the centre line.
+	constexpr double HalfWidth = 62.0; // The rider cannot go farther from the centre line.
 	constexpr double DropLength = 1.0; // The ice face below a lip.
 	constexpr double RampFade = 8.0;   // Ramp sides.
 
@@ -44,7 +46,8 @@ namespace Slope
 	{
 		const char* Name = "";
 		double Mouth = 0, Exit = 0;                // X of both ends, whole metres.
-		std::vector<Point> Path{};                 // X and distance from the centre line.
+		int Strand = -1;                           // The lane that it follows (CourseLanes.h): 0 = left, 1 = middle, 2 = right. -1 = it follows Path.
+		std::vector<Point> Path{};                 // X and distance from the centre line. Not necessary with a strand.
 		double Width = 12, High = 7, Deep = 0;     // Deep = the floor in the middle, below the snow. 0 = High + 2.
 		double Kick = 1.5;                         // Height of the kicker at the exit.
 		double Flare = 0.26;                       // The open cut becomes wider by this much on each side, for each metre before the mouth.
@@ -70,6 +73,8 @@ namespace Slope
 		std::vector<float> Far;                 // Full height, one row after the other.
 	};
 
+	struct LanePlan; // CourseLanes.h.
+
 	struct Course
 	{
 		const char* Name = "";
@@ -87,6 +92,7 @@ namespace Slope
 		std::vector<Route> Routes; // The first one is the main line.
 		std::vector<Tunnel> Tunnels;
 		std::shared_ptr<const Terrain> Land; // Always set.
+		std::shared_ptr<const LanePlan> Lanes; // The narrow lanes. Empty on the Test Slope.
 		double CloudSea = 0;                 // Height of a sea of cloud below the course. 0 = none.
 		double Length() const { return Finish + Runout; }
 	};
@@ -145,6 +151,7 @@ namespace RiderSim
 {
 namespace Slope
 {
+	inline void AddLanes(Course& C);
 	inline void AddSnowShapes(Course& C);
 	inline void OpenValley(Course& C);
 	inline void AddTunnels(Course& C);  // Tunnels.h
@@ -160,8 +167,9 @@ namespace Slope
 			AddMountains(List);
 			for (Course& C : List)
 			{
-				AddTunnels(C); // First, because the snow is smooth on the lines of the riders.
 				OpenValley(C);
+				AddLanes(C);
+				AddTunnels(C); // Before the snow shapes, because the snow is smooth on the lines of the riders.
 				AddSnowShapes(C);
 				PlanTunnels(C);
 			}
@@ -176,6 +184,15 @@ namespace Slope
 
 	inline double Smooth(double T) { T = std::clamp(T, 0.0, 1.0); return T * T * (3 - 2 * T); }
 
+}
+}
+
+#include "CourseLanes.h"
+
+namespace RiderSim
+{
+namespace Slope
+{
 	/** Weights of a cubic B-spline. It has no corners, so the board does not feel the grid. */
 	struct Spline
 	{
@@ -335,7 +352,7 @@ namespace Slope
 		return L;
 	}
 
-	constexpr double PropCell = 9.0;
+	constexpr double PropCell = 6.5;
 	struct Prop { bool bExists = false; double X = 0, Y = 0, Size = 1, Turn = 0; };
 
 	/** Soft random pattern between 0 and 1. */
@@ -427,7 +444,7 @@ namespace Slope
 	/** Puts the shapes into the grid at the start of the game, so Height() needs no more time. */
 	inline void AddSnowShapes(Course& C)
 	{
-		if (C.Bank > 0) return; // The Test Slope stays flat.
+		if (C.Bank > 0 || C.Lanes) return; // The Test Slope stays flat. Lanes have their own shapes.
 		const std::shared_ptr<Terrain> T = std::make_shared<Terrain>(*C.Land);
 		for (int I = 0; I < T->Rows; ++I)
 		{
@@ -439,6 +456,82 @@ namespace Slope
 			}
 		}
 		C.Land = T;
+	}
+
+	/** Changes the ground near the centre line to lanes, ribs and walls, and puts the jumps and rails in the lanes. */
+	inline void AddLanes(Course& C)
+	{
+		if (C.Bank > 0) return;
+		const std::shared_ptr<LanePlan> P = std::make_shared<LanePlan>(MakeLanes(C.Name));
+		if (P->Nodes.empty()) return;
+		const std::shared_ptr<Terrain> T = std::make_shared<Terrain>(*C.Land);
+		const int Middle = T->Columns / 2;
+		const auto Near = [&T](int Row, int Column) -> float& { return T->Near[static_cast<size_t>(Row * T->Columns + Column)]; };
+		// The normal ground: the centre line without its steps and hollows.
+		std::vector<double> Floor(static_cast<size_t>(T->Rows));
+		for (int I = 0; I < T->Rows; ++I)
+		{
+			double Sum = 0, Weight = 0;
+			for (int K = std::max(0, I - 24); K <= std::min(T->Rows - 1, I + 24); ++K)
+			{
+				const double W = 1 + std::cos(Pi * (K - I) / 25.0);
+				Sum += W * C.Land->Near[static_cast<size_t>(K * T->Columns + Middle)];
+				Weight += W;
+			}
+			Floor[static_cast<size_t>(I)] = Sum / Weight;
+		}
+		const double Seed = C.Finish;
+		for (int I = 0; I < T->Rows; ++I)
+		{
+			const double X = Terrain::X0 + I * Terrain::Cell;
+			// The start and the finish area keep their own ground.
+			const double Part = Smooth((X - 20) / 90) * Smooth((C.Finish + 40 - X) / 110);
+			if (Part <= 0) continue;
+			std::array<LanePlace, 3> Strands;
+			for (int S = 0; S < 3; ++S) Strands[static_cast<size_t>(S)] = StrandAt(*P, S, X);
+			const double Half = LaneHalf(*P, X);
+			for (int J = 0; J < T->Columns; ++J)
+			{
+				const double Off = J * Terrain::Cell - Terrain::Half;
+				double Sum = 0, Weight = 0, Gap = 1e9;
+				for (const LanePlace& S : Strands)
+				{
+					const double Away = std::abs(Off - S.Off), W = std::pow(std::max(2.0, Away), -4.0);
+					Sum += W * S.Lift;
+					Weight += W;
+					Gap = std::min(Gap, Away - Half);
+				}
+				// Ribs have towers and low places where a rider can change to the next lane.
+				const double Rough = 0.55 + 0.75 * Patches(X / 34 + Seed, (Off + 200) / 22);
+				const double Saddle = 1 - 0.75 * Smooth((Patches(X / 70 + 400, Off > 0 ? Seed + 0.5 : Seed + 5.5) - 0.72) / 0.12);
+				const bool bInside = Off > Strands[0].Off && Off < Strands[2].Off;
+				double Wall = P->Wall * Smooth((Gap + 1.5) / 10.5) * Rough * (bInside ? Saddle : 1.0);
+				if (!bInside) Wall += std::min(15.0, 1.7 * std::max(0.0, Gap - 5)) * (0.7 + 0.6 * Patches(X / 55 + 90, Off > 0 ? Seed + 3.5 : Seed + 9.5));
+				// The floor is a little hollow, so that it holds the rider in the lane.
+				Wall += 0.9 * Smooth((Gap + 5) / 6);
+				const double Own = Floor[static_cast<size_t>(I)] + Sum / Weight + Wall;
+				// Outside, the walls go over into the real mountain.
+				const double Keep = Part * (1 - Smooth((std::abs(Off) - 60) / 22));
+				Near(I, J) += static_cast<float>(Keep * (Own - Near(I, J)));
+			}
+		}
+		C.Land = T;
+		C.Lanes = P;
+		C.Edge = P->Half;
+		C.Groves.clear();
+		C.Ramps.clear();
+		C.Rails.clear();
+		C.Routes.clear();
+		for (const LaneJump& J : P->Jumps) C.Ramps.push_back({J.Lip - J.Length, std::round(StrandAt(*P, J.Strand, J.Lip).Off), J.Length, J.Height, J.Height > 9 ? 9.0 : 4.0});
+		for (const LaneRail& R : P->Rails) C.Rails.push_back({R.X0, StrandAt(*P, R.Strand, R.X0).Off + R.Side, R.X1, StrandAt(*P, R.Strand, R.X1).Off + R.Side});
+		constexpr std::array<const char*, 3> Names{"Left strand", "Middle strand", "Right strand"};
+		for (const int S : {1, 0, 2})
+		{
+			Route R;
+			R.Name = Names[static_cast<size_t>(S)];
+			for (double X = 0; X <= C.Finish; X += 25) R.Points.push_back({X, StrandAt(*P, S, X).Off});
+			C.Routes.push_back(R);
+		}
 	}
 
 	/**
@@ -491,6 +584,14 @@ namespace Slope
 		return false;
 	}
 
+	/** How far a rider can go from the centre line on one side (-1 or 1). Large cliffs stand behind this line. */
+	inline double SideLimit(double X, double Side)
+	{
+		const Course& C = Active();
+		if (!C.Lanes || X < 60 || X > C.Finish - 120) return HalfWidth;
+		return std::min(HalfWidth, OuterEdge(*C.Lanes, X, Side) + 13.0);
+	}
+
 	/** Scenery at one grid cell. The same cell always gives the same result. CellY counts from the centre line. */
 	inline Prop GetProp(int CellX, int CellY)
 	{
@@ -506,6 +607,29 @@ namespace Slope
 		P.Size = 0.7 + 0.7 * Next();
 		P.Turn = 360 * Next();
 		if (P.X < 20 || P.X > C.Length()) return P;
+		if (C.Lanes)
+		{
+			// Dense on the ribs and at the foot of the walls, right beside the lanes. Never in a lane.
+			if (P.X > C.Finish - 60 || std::abs(Off) > 90) return P;
+			const double Gap = LaneGap(*C.Lanes, P.X, Off);
+			if (Gap < 2.2 + 1.3 * P.Size) return P;
+			const double Thick = 0.55 + 0.9 * Patches(P.X / 40 + 40, Off / 25 + 40);
+			P.bExists = Chance < C.Lanes->Trees * Thick * (Gap < 14 ? 1.0 : C.Props == Scenery::Rocks ? 0.15 : 0.6);
+			for (const Ramp& R : C.Ramps)
+			{
+				if (P.X > R.X - 4 && P.X < R.Lip() + 6 && std::abs(Off - R.Y) < R.HalfWidth + 6) P.bExists = false;
+				// More room where riders land.
+				if (Gap < 5.5 && P.X > R.Lip() && P.X < R.Lip() + (R.Height > 9 ? 190 : 120) && std::abs(Off - R.Y) < 26) P.bExists = false;
+			}
+			for (const Rail& R : C.Rails)
+			{
+				const double T = std::clamp((P.X - R.X0) / (R.X1 - R.X0), 0.0, 1.0);
+				if (P.X > R.X0 - 20 && P.X < R.X1 + 20 && std::abs(Off - R.Y0 - (R.Y1 - R.Y0) * T) < 5) P.bExists = false;
+			}
+			if (P.bExists && NearTunnel(P.X, Off, 0)) P.bExists = false;
+			if (P.bExists) P.Y = Center(P.X) + Off;
+			return P;
+		}
 		for (const Grove& G : C.Groves)
 		{
 			if (P.X > G.X0 && P.X < G.X1 && std::abs(Off - G.Y) < G.HalfWidth) P.bExists = Chance < 0.55;

@@ -713,8 +713,9 @@ inline void AddRims(Mesh& M, const Plan& P)
 /** Where the ice wall of a main tunnel stands: A for the front of its foot. */
 inline double BarrierFront(const Slope::Tunnel& T, double X, double Side)
 {
-	const double Cut = X > T.Mouth - Slope::TunnelCut + 4 ? Slope::TunnelRim(T, std::min(X, T.Mouth - 0.01), Side) + 1.4 : 0.0;
-	return std::max(Slope::BarrierWay(T, X, Side) + 0.7, Cut);
+	// It goes softly behind the rim of the open cut. A sudden step would turn a tower into the way.
+	const double Way = Slope::BarrierWay(T, X, Side) + 0.7, Part = Slope::Smooth((X - T.Mouth + Slope::TunnelCut) / 14);
+	return Part <= 0 ? Way : Way + Part * std::max(0.0, Slope::TunnelRim(T, std::min(X, T.Mouth - 0.01), Side) + 1.4 - Way);
 }
 
 /** Towers of old ice in a line from both sides to the mouth, and one row above it. Snow lies on them. */
