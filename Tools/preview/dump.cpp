@@ -17,6 +17,12 @@
 #else
 #define HAS_POSE 0
 #endif
+#if __has_include("VenueLayout.h")
+#include "VenueLayout.h"
+#define HAS_VENUE 1
+#else
+#define HAS_VENUE 0
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -160,6 +166,7 @@ static void WritePoles()
 		Pole(Lip, bLip, R.Lip() - 1, Slope::RampY(R) - R.HalfWidth, -1);
 		Pole(Lip, bLip, R.Lip() - 1, Slope::RampY(R) + R.HalfWidth, 1);
 	}
+	if (HasModel("venue_finish_arch")) return; // The venue has its own start house and finish arch.
 	if (HasModel("start_gate"))
 	{
 		Set Gate = Model("start_gate");
@@ -179,6 +186,7 @@ static void WritePoles()
 
 static void WriteRails()
 {
+	if (HasModel("venue_rail_metal")) return; // The venue has rails with the same hit line.
 	const bool bBar = HasModel("rail_bar"), bPost = HasModel("rail_post");
 	Set Bars = bBar ? Model("rail_bar") : Shape("Cube", {0.9, 0.45, 0.02});
 	Set Posts = bPost ? Model("rail_post") : Shape("Cube", {0.08, 0.08, 0.10});
@@ -261,9 +269,59 @@ static void WriteScenery()
 
 static void WriteForest()
 {
+	const char* const Names[] = {"tree_a_lod2", "tree_b_lod2", "tree_c_lod2"};
+	if (HasModel(Names[0]) && HasModel(Names[1]) && HasModel(Names[2]))
+	{
+		std::vector<Set> Sets;
+		Sets.reserve(3);
+		for (const char* Name : Names)
+		{
+			Sets.push_back(Model(Name));
+			Sets.back().bCast = false;
+		}
+		size_t Index = 0;
+		for (const Snow::FarTree& T : Snow::FarTrees())
+		{
+			Sets[Index % 3].Add(T.Foot - Vec{0, 0, 0.2}, Vec{1, 1, 1} * T.Size, {0, std::fmod(Index * 137.5, 360.0), 0});
+			++Index;
+		}
+		return;
+	}
 	Set Trees = Shape("Cone", {0.03, 0.09, 0.06});
 	Trees.bCast = false;
 	for (const Snow::FarTree& T : Snow::FarTrees()) Trees.Add(T.Foot + Vec{0, 0, 5 * T.Size}, Vec{4.8, 4.8, 10} * T.Size);
+}
+
+/** The race venue, as in CourseVenue.cpp. Cull distances are the same as there. */
+static void WriteVenue(const Vec& Eye)
+{
+#if HAS_VENUE
+	struct Rule { const char* Name; double Cull; bool bShadow; };
+	static const Rule Rules[] = {
+		{"start_house", 900, true}, {"finish_arch", 0, true}, {"inflatable_arch", 600, true}, {"banner_fence", 380, true},
+		{"flag_a", 350, true}, {"flag_b", 350, true}, {"flag_c", 350, true}, {"marker_pole", 280, false}, {"marker_disc", 220, false},
+		{"net_10m", 320, true}, {"crash_pad", 320, true}, {"jump_frame_wood", 260, false}, {"jump_frame_steel", 260, false},
+		{"rail_metal", 420, true}, {"box_wood", 420, true}, {"log_rail", 420, true},
+		{"lift_tower", 1400, true}, {"lift_station", 1000, true}, {"lift_chair", 500, true}, {"lift_cable", 700, false},
+		{"groomer", 700, true}, {"chalet_a", 1600, true}, {"chalet_b", 1600, true}, {"grandstand", 900, true},
+		{"crowd_a", 240, false}, {"crowd_b", 240, false}, {"crowd_c", 240, false},
+		{"light_tower", 1200, true}, {"scoreboard", 1400, true}, {"trail_sign", 350, true}, {"helicopter", 800, true}};
+	const std::vector<VenueLayout::Item> Items = VenueLayout::Make();
+	for (const Rule& One : Rules)
+	{
+		const std::string Name = std::string("venue_") + One.Name;
+		if (!HasModel(Name.c_str())) continue;
+		Set S = Model(Name.c_str());
+		S.bCast = One.bShadow;
+		for (const VenueLayout::Item& I : Items)
+		{
+			if (std::strcmp(I.Model, One.Name) != 0 || (One.Cull > 0 && (Vec{I.X, I.Y, I.Z} - Eye).Size() > One.Cull)) continue;
+			S.Add({I.X, I.Y, I.Z}, {I.ScaleX, I.ScaleY, I.ScaleZ}, {I.Pitch, I.Yaw, I.Roll});
+		}
+	}
+#else
+	(void)Eye;
+#endif
 }
 
 // ------------------------------------------------------------------ Snow and ice, as in SnowField.cpp
@@ -509,9 +567,12 @@ int main(int Count, char** Args)
 	V.Steer = In.Steer;
 
 	const RiderSim::Rider& R = V.Rider;
-	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, 3};
+	// PREVIEW_CAMERA="eye,target": other heights than 3 m and 1 m above the rider, to try another view angle.
+	double EyeUp = 3, TargetUp = 1;
+	if (const char* Try = std::getenv("PREVIEW_CAMERA")) std::sscanf(Try, "%lf,%lf", &EyeUp, &TargetUp);
+	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, EyeUp};
 	Eye.Z = std::max(Eye.Z, Slope::Height(Eye.X, Eye.Y) + 0.9);
-	const Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, 1};
+	const Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, TargetUp};
 	while (!V.Track.empty() && V.Track.begin()->second.X0 < Eye.X - 40) V.Track.erase(V.Track.begin());
 
 	Json = Open("scene.json");
@@ -526,6 +587,7 @@ int main(int Count, char** Args)
 	WriteRails();
 	WriteScenery();
 	WriteForest();
+	WriteVenue(Eye);
 
 	// The rider. Without models it is a box on a box.
 	const Vec Forward = R.bAir ? Vec{std::cos(R.Heading * RiderSim::Rad), std::sin(R.Heading * RiderSim::Rad), 0} : R.Forward();

@@ -49,7 +49,8 @@ def read_sky(path, index):
     look["Falloff"] = call(r"SetFogHeightFalloff", 0.2)
     look["Start"] = call(r"Fog->SetStartDistance", 0.0) / 100
     look["MaxOpacity"] = call(r"SetFogMaxOpacity", 1.0)
-    look["GlowScale"] = call(r"SetDirectionalInscatteringColor\(Look\.\w+ \*", 0.0) if "SetDirectionalInscatteringColor" in code else 0.0
+    glow = re.search(r"SetDirectionalInscatteringColor\(FLinearColor\(([^)]*)\)", code)
+    look["Glow"] = np.array(numbers(glow.group(1))[:3] if glow else [0.0, 0.0, 0.0])
     look["GlowPower"] = call(r"SetDirectionalInscatteringExponent", 4.0)
     look["GlowStart"] = call(r"SetDirectionalInscatteringStartDistance", 10000.0) / 100
     look["ShadowFar"] = call(r"DynamicShadowDistanceMovableLight\s*=", 20000.0) / 100
@@ -219,7 +220,7 @@ def fog(look, eye_z, fog_z, dz, length, cos_sun):
 
     clear = np.maximum(np.exp2(-integral(look["Start"])), 1 - look["MaxOpacity"])[..., None]
     glow = np.maximum(cos_sun, 0) ** look["GlowPower"] * (1 - np.exp2(-integral(look["GlowStart"])))
-    return look["FogColor"] * (1 - clear) + look["SunColor"] * look["GlowScale"] * glow[..., None], clear
+    return look["FogColor"] * (1 - clear) + look["Glow"] * glow[..., None], clear
 
 
 # ---------------------------------------------------------------- Clouds

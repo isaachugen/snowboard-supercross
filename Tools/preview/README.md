@@ -13,24 +13,26 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 
 | Option | Use |
 |---|---|
-| `--source DIR` | Folder with `Course.h` and `RiderSim.h`. Uses `CourseMesh.h` and `RiderPose.h` when they exist |
+| `--source DIR` | Folder with `Course.h` and `RiderSim.h`. Uses `RiderPose.h` and `VenueLayout.h` when they exist |
 | `--pose DIR` | Folder with `RiderPose.h`, when it is in a different place |
 | `--sky FILE` | Another `CourseSky.cpp`, for before and after |
-| `--assets DIR ...` | Folders with `.glb` files and a `textures` folder. Also looks in subfolders. A later folder has priority |
+| `--assets DIR ...` | Folders with `.glb` files and a `textures` folder. Also looks in subfolders. A later folder has priority. Models in a folder `venue` get the name `venue_...` |
 | `--view` | `start`, `jump`, `bend`, `finish`, or metres from the start |
 | `--snow` | `plain`, `textured` (the material with textures), `proposed` (`proposed.py`), or `auto` |
 | `--swap tree_a=fir_01` | Uses one model in the place of another |
 | `--place name,metres,side,turn,scale` | Puts one more model on the snow |
+| `--camera 2.5,3.4` | Heights of the camera and of the point it looks at, above the rider. The game has 3,1 |
+| `--no-clouds` | The sky when `M_ThinCloud` was not made |
 | `--exposure`, `--size`, `--samples`, `--threads`, `--tag` | Picture settings |
 
 One picture of 960x540 takes 20 to 90 s with 2 threads. Never commit the pictures.
 
 ## Files
 
-- `dump.cpp` compiles with the real course and movement code. It repeats the layout of `SnowField.cpp`, `CourseProps.cpp` and
-  the camera of `SnowRiderPawn.cpp`. **Change it when one of these files changes**: it does not read them.
+- `dump.cpp` compiles with the real course and movement code. It repeats the layout of `SnowField.cpp`, `CourseProps.cpp`,
+  the model rules of `CourseVenue.cpp` and the camera of `SnowRiderPawn.cpp`. **Change it when one of these files changes**: it does not read them.
 - `look.py` reads the values of `CourseSky.cpp`, and has the sky, the height fog, bloom and the filmic curve of Unreal.
-- `scene.py` builds the scene. `proposed.py` is a proposal for the snow material.
+- `scene.py` builds the scene. `snow_textured()` repeats `M_Snow` with textures. `proposed.py` is a proposal for its rock.
 
 ## What is the same as in Unreal, and what is not
 
@@ -44,7 +46,9 @@ Different, or not confirmed:
 - Exposure: the tool uses +1 step, the standard bias. `CourseSky.cpp` now sets this value, so both should agree.
 - Ambient occlusion is ray traced. Unreal uses the screen, so its result is softer and has halos.
 - Shadows have exact edges. Unreal's shadow maps are softer, lose small objects far away, and fade out at the end.
-- No anti-aliasing noise, no smear, no texture streaming or LOD, no camera shake, no HUD, no snow spray.
+- Detail levels change at the distances of the import scripts. This is an estimate of Unreal's screen size rule.
+- Far away, textures go to their mean colour. Unreal uses smaller copies of the texture.
+- No anti-aliasing noise, no smear, no camera shake or movement, no HUD, no snow spray, no sparkle, no light inside the ice.
 - `Noise` of Unreal and `FMath::PerlinNoise2D` have other random tables: the patches are in other places.
 - The far air uses one density for the full distance. The small part of the sky light that mirrors is an estimate.
 - Models use only colour, roughness, normal and cut-out alpha.
