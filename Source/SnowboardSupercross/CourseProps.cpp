@@ -3,6 +3,7 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CourseMesh.h"
+#include "CourseNature.h"
 #include "CourseVenue.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -196,6 +197,10 @@ void ACourseProps::BuildRails()
 void ACourseProps::BuildScenery()
 {
 	const Course::Course& C = Course::Active();
+	if (C.Props == Course::Scenery::Rocks && ACourseNature::HasCourseRocks())
+	{
+		return; // ACourseNature puts scanned rocks in the same places.
+	}
 	if (C.Props == Course::Scenery::None || BuildSceneryModels())
 	{
 		return;
