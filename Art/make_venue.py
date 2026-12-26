@@ -9,6 +9,7 @@ Scripts/import_venue.py reads both on the Mac.
 
 Axes: X = downhill, Y = LEFT, Z = up (Blender). Unreal then has Y = right. Units: metres.
 The front of each model looks uphill, to -X. The origin is on the snow, unless the table says something else.
+Things that move in the wind have a second UV set: U = how far a point moves (0 to 1), V = delay. The material setting "move" says how.
 <name>_far.glb is the simple version for a long distance. It has no pictures: the import uses the same materials.
 """
 import json
@@ -24,6 +25,9 @@ from mathutils import Matrix, Vector, noise
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import venue_people
+
 OUT = os.path.join(HERE, "venue")
 PICTURES = os.path.join(tempfile.gettempdir(), "cornice_venue_textures")
 
@@ -453,13 +457,13 @@ def tex_screen():
 
 # The crowd sheet has 8 x 8 cloth cells: rows 0 to 3 jackets, 4 and 5 trousers, 6 hats, 7 skin.
 CLOTH = [
-    [(206, 44, 36), (238, 120, 24), (246, 196, 40), (52, 140, 70), (30, 120, 170), (26, 44, 104), (110, 50, 130), (236, 232, 224)],
-    [(20, 128, 132), (210, 70, 110), (58, 62, 72), (150, 190, 60), (110, 170, 214), (180, 90, 40), (96, 24, 34), (28, 28, 34)],
-    [(228, 90, 60), (70, 90, 60), (200, 170, 130), (60, 50, 110), (240, 160, 170), (0, 90, 110), (160, 160, 168), (220, 200, 60)],
-    [(170, 30, 50), (40, 100, 200), (250, 140, 90), (30, 80, 60), (120, 110, 100), (210, 210, 90), (90, 150, 160), (80, 40, 30)],
+    [(128, 40, 36), (176, 92, 44), (168, 132, 62), (58, 84, 62), (52, 88, 116), (34, 44, 72), (84, 58, 88), (206, 200, 188)],
+    [(44, 92, 96), (132, 70, 84), (58, 62, 72), (104, 114, 70), (112, 138, 158), (122, 78, 50), (76, 32, 38), (32, 33, 38)],
+    [(190, 74, 44), (70, 80, 62), (164, 142, 112), (58, 56, 82), (168, 132, 130), (32, 76, 88), (142, 142, 146), (152, 140, 84)],
+    [(118, 34, 44), (52, 92, 146), (172, 118, 84), (40, 66, 54), (106, 98, 90), (150, 146, 104), (88, 120, 124), (74, 48, 38)],
     [(28, 30, 36), (46, 50, 62), (70, 60, 50), (30, 44, 74), (92, 94, 98), (54, 34, 34), (40, 60, 52), (110, 96, 76)],
     [(36, 36, 40), (60, 66, 80), (24, 34, 54), (84, 74, 60), (44, 44, 44), (74, 40, 30), (56, 70, 60), (100, 100, 108)],
-    [(230, 60, 40), (240, 230, 214), (30, 50, 110), (246, 180, 40), (40, 40, 46), (30, 140, 130), (150, 60, 140), (120, 180, 220)],
+    [(150, 52, 42), (212, 204, 188), (38, 50, 82), (178, 138, 60), (40, 40, 46), (50, 98, 96), (96, 62, 92), (112, 140, 158)],
     [(236, 190, 160), (214, 160, 126), (180, 122, 88), (140, 90, 62), (104, 66, 46), (76, 48, 36), (226, 176, 140), (196, 140, 104)],
 ]
 
@@ -503,6 +507,8 @@ MATERIALS = {
     "VenueNet": ("net", 0.5, (1, 1, 1), 0.75, 0, 0),
     "VenuePrint": ("print", None, (1, 1, 1), 0.62, 0, 0),
     "VenueCrowd": ("crowd", None, (1, 1, 1), 0.88, 0, 0),
+    "VenueCloth": ("print", None, (1, 1, 1), 0.70, 0, 0),
+    **{f"VenuePerson{n[-1].upper()}": (n, None, (1, 1, 1), 0.86, 0, 0) for n in venue_people.PEOPLE},
     "VenueWindow": ("window", None, (1, 1, 1), 0.25, 0, 1.6),
     "VenueScreen": ("screen", None, (1, 1, 1), 0.40, 0, 2.2),
     "VenueLamp": (None, None, (1.0, 0.93, 0.80), 0.40, 0, 14.0),
@@ -510,10 +516,12 @@ MATERIALS = {
     "VenueGlass": (None, None, (0.018, 0.030, 0.040), 0.08, 0, 0),
     "VenueIce": (None, None, (0.62, 0.78, 0.88), 0.12, 0, 0),
 }
-TWO_SIDED = {"VenueNet", "VenuePrint"}
-NORMALS = {"wood": 1.0, "timber": 1.0, "snow": 0.8, "vinyl": 0.8, "stone": 1.0}
+TWO_SIDED = {"VenueNet", "VenuePrint", "VenueCloth"}
+MOVES = {"VenueCloth": "cloth", **{m: "people" for m in MATERIALS if m.startswith("VenuePerson")}}  # Scripts/import_venue.py reads this.
+NORMALS = {"wood": 1.0, "timber": 1.0, "snow": 0.8, "vinyl": 0.8, "stone": 1.0, **{n: 1.0 for n in venue_people.PEOPLE}}
 TEXTURES = {"wood": tex_wood, "timber": tex_timber, "paint": tex_paint, "steel": tex_steel, "snow": tex_snow, "vinyl": tex_vinyl, "stone": tex_stone,
             "net": tex_net, "print": tex_print, "window": tex_window, "screen": tex_screen, "crowd": tex_crowd}
+# main() makes the pictures of the people before all others.
 
 
 def picture(name):
@@ -542,6 +550,8 @@ def make_material(name, plain):
         put("Emission Color", (*tint, 1))
         put("Emission Strength", light)
     mat.use_backface_culling = name not in TWO_SIDED
+    if name in MOVES:
+        mat["move"] = MOVES[name]
     if plain or not tex:
         return mat
     image = tree.nodes.new("ShaderNodeTexImage")
@@ -598,7 +608,7 @@ def aim(a, b, up=(0, 0, 1)):
 
 class Model:
     def __init__(self, seed=1):
-        self.points, self.faces, self.uvs, self.mats = [], [], [], []
+        self.points, self.faces, self.uvs, self.mats, self.moves = [], [], [], [], []
         self.frames = [Matrix.Identity(4)]
         self.rng = random.Random(seed)
 
@@ -613,8 +623,8 @@ class Model:
     def __exit__(self, *_):
         self.frames.pop()
 
-    def add(self, points, faces, mat, uvs=None, grain=None):
-        """Without uvs, each face gets a flat picture in metres. grain = the axis (0, 1, 2) that the picture follows."""
+    def add(self, points, faces, mat, uvs=None, grain=None, moves=None):
+        """moves = (distance, delay) for each point. Without uvs, each face gets a flat picture in metres. grain = the axis (0, 1, 2) that the picture follows."""
         frame, first = self.frames[-1], len(self.points)
         points = [Vector(p) for p in points]
         size = MATERIALS[mat][1] or 1.0
@@ -623,6 +633,7 @@ class Model:
         for index, face in enumerate(faces):
             self.faces.append([first + i for i in face])
             self.mats.append(mat)
+            self.moves.append([moves[i] for i in face] if moves is not None else [(0.0, 0.0)] * len(face))
             if uvs:
                 self.uvs.append(uvs[index])
                 continue
@@ -736,18 +747,25 @@ class Model:
         if back and t > 0:
             self.add([(t, -w, -h), (t, w, -h), (t, w, h), (t, -w, h)], [(0, 1, 2, 3)], mat, [quad])
 
-    def cloth(self, part, wide, high, bend, columns=8, rows=4, mat="VenuePrint", outline=None):
-        """A print with waves. bend(u, v) gives the offset along X. outline(u, v) can change the place in the plane."""
+    def cloth(self, part, wide, high, bend, columns=8, rows=4, mat="VenuePrint", outline=None, loose=None):
+        """A print with waves. bend(u, v) gives the offset along X. outline(u, v) can change the place in the plane.
+        loose(u, v) = how far the wind moves a point, 0 to 1."""
         x0, y0, x1, y1 = PRINT[part]
-        points, uvs = [], []
+        points, uvs, moves = [], [], []
         for j in range(rows + 1):
             for i in range(columns + 1):
                 u, v = i / columns, j / rows
                 a, b = outline(u, v) if outline else (u, v)
                 points.append((bend(u, v), (0.5 - a) * wide, (b - 0.5) * high))
+                moves.append((loose(u, v) if loose else 0.0, 0.9 * u + 0.25 * v))
                 uvs.append(((x0 + 1 + (x1 - x0 - 2) * u) / 2048, 1 - (y1 - 1 - (y1 - y0 - 2) * v) / 2048))
         faces = [(j * (columns + 1) + i, j * (columns + 1) + i + 1, (j + 1) * (columns + 1) + i + 1, (j + 1) * (columns + 1) + i) for j in range(rows) for i in range(columns)]
-        self.add(points, faces, mat, [[uvs[i] for i in f] for f in faces])
+        self.add(points, faces, "VenueCloth" if loose else mat, [[uvs[i] for i in f] for f in faces], moves=moves)
+
+    def spectator(self, name, kind, delay=0.0):
+        """A person of Art/venue_people.py. kind = near, middle or small."""
+        data = venue_people.load(name, PICTURES)
+        self.add(data[kind + "_points"].tolist(), data[kind + "_faces"].tolist(), f"VenuePerson{name[-1].upper()}", data[kind + "_uvs"].tolist(), moves=[(float(w), delay) for w in data[kind + "_weight"]])
 
     def snow(self, x, y, z, thick=0.2, step=0.8, rough=0.35, hang=0.04):
         """A layer of snow on a flat top. The edge is round and not straight."""
@@ -894,11 +912,15 @@ class Model:
         mesh.polygons.foreach_set("material_index", [used.index(m) for m in self.mats])
         layer = mesh.uv_layers.new(name="UVMap")
         layer.data.foreach_set("uv", [c for face in self.uvs for uv in face for c in uv])
+        if any(m in MOVES for m in used):
+            layer = mesh.uv_layers.new(name="Move")
+            layer.data.foreach_set("uv", [c for face in self.moves for a, b in face for c in (a, 1 - b)])
+            mesh.uv_layers.active_index = 0
         mesh.polygons.foreach_set("use_smooth", [True] * len(self.faces))
         mesh.update()
         mesh.set_sharp_from_angle(angle=math.radians(50))
         # Snow, people and air tubes are round everywhere.
-        soft = {i for i, m in enumerate(used) if m in ("VenueSnow", "VenueCrowd")}
+        soft = {i for i, m in enumerate(used) if m in ("VenueSnow", "VenueCrowd") or m.startswith("VenuePerson")}
         edges = mesh.attributes.get("sharp_edge")
         if edges:
             keep = [d.value for d in edges.data]
@@ -1401,7 +1423,7 @@ def banner_fence(m):
     for k, part in enumerate(FENCE):
         y = -6.0 + 4.0 * k
         with m.move(at(0, y, 0.95)):
-            m.cloth(part, 3.86, 1.0, lambda u, v: 0.05 * math.sin(u * 9 + k * 2) * math.sin(v * 3.1), 12, 3)
+            m.cloth(part, 3.86, 1.0, lambda u, v: 0.05 * math.sin(u * 9 + k * 2) * math.sin(v * 3.1), 12, 3, loose=lambda u, v: 0.35 * math.sin(u * math.pi) * math.sin(v * math.pi))
         for z in (0.44, 1.46):
             m.tube([(0.03, y - 2, z), (0.03, y + 2, z)], 0.022, "VenueSteel", 5, False)
         m.snow_line((0.03, y - 1.9, 1.475), (0.03, y + 1.9, 1.475), 0.07, 0.05, 0.6)
@@ -1423,7 +1445,7 @@ def feather(m, part):
         top = 1.0 - 0.10 * u ** 2 if v > 0.8 else 1.0
         return u + 0.02, (0.06 * (1 - u)) + v * (0.90 + 0.10 * math.sin(min(u, 1) * math.pi / 2)) * top
     with m.move(at(0, -0.50, 2.78)):
-        m.cloth(part, 0.98, 4.2, lambda u, v: 0.16 * u * math.sin(u * 4.2 + v * 5.0) * (1.1 - 0.5 * v), 6, 14, outline=shape)
+        m.cloth(part, 0.98, 4.2, lambda u, v: 0.16 * u * math.sin(u * 4.2 + v * 5.0) * (1.1 - 0.5 * v), 6, 14, outline=shape, loose=lambda u, v: u * (1.0 - 0.55 * v))
     m.box((-0.45, 0.45), (-0.06, 0.06), (0.02, 0.07), "VenueSteelDark", 0.0)
     m.box((-0.06, 0.06), (-0.45, 0.45), (0.02, 0.07), "VenueSteelDark", 0.0)
     m.drift(0.55, 0.55, 0.22, 11)
@@ -1451,7 +1473,7 @@ def marker_pole(m):
         m.tube([(0, 0, z0), (0, 0, z1)], 0.032, mat, 8, z1 > 2)
     m.turned([(0.045, 2.38), (0.05, 2.43), (0.02, 2.48)], "VenueNavy", 8)
     with m.move(at(0, -0.40, 2.02)):
-        m.cloth("arrow", 0.74, 0.50, lambda u, v: 0.09 * u * math.sin(u * 5 + v), 6, 2, outline=lambda u, v: (u, 0.5 + (v - 0.5) * (1 - 0.35 * u)))
+        m.cloth("arrow", 0.74, 0.50, lambda u, v: 0.09 * u * math.sin(u * 5 + v), 6, 2, outline=lambda u, v: (u, 0.5 + (v - 0.5) * (1 - 0.35 * u)), loose=lambda u, v: 0.8 * u)
     m.turned([(0.085, 0.02), (0.075, 0.10), (0.035, 0.18)], "VenueRubber", 8, False)
     m.drift(0.42, 0.42, 0.13, 10)
 
@@ -1940,15 +1962,17 @@ def grandstand(m):
             m.panel(part, 3.94, 0.985, thick=0.03)
     with m.move(at(deep + 0.06, 0, top + 0.62, rz=180)):
         m.panel("main", 5.4, 1.0, thick=0.03)
-    # Spectators, with some free places.
+    # Spectators stand in front of the benches, with some free places.
     for r in range(rows):
-        for k in range(15):
-            if m.rng.random() < 0.20:
+        last = ""
+        for k in range(13):
+            if m.rng.random() < 0.16:
+                last = ""
                 continue
-            y = -half + 0.6 + 0.77 * k + m.rng.uniform(-0.10, 0.10)
-            stand = m.rng.random() < 0.45
-            arms = m.rng.choice(("up", "one", "front", "down")) if stand else m.rng.choice(("front", "front", "up"))
-            m.person(step * r + (0.36 if stand else 0.66), y, height(r), m.rng.uniform(-22, 22), m.rng.uniform(0.92, 1.06), not stand, arms, False)
+            last = m.rng.choice([n for n in ("person_a", "person_b", "person_c", "person_e", "person_f") if n != last])
+            y = -half + 0.7 + 0.88 * k + m.rng.uniform(-0.13, 0.13)
+            with m.move(at(step * r + 0.33, y, height(r) + 0.01, rz=m.rng.uniform(-24, 24)) @ Matrix.Scale(m.rng.uniform(0.93, 1.05), 4)):
+                m.spectator(last, "small", m.rng.random())
     m.snow_line((deep, -half, top + 1.13), (deep, half, top + 1.13), 0.09, 0.06)
     for y in (-half - 0.3, half + 0.3):
         with m.move(at(deep / 2, y, 0)):
@@ -1976,30 +2000,13 @@ def far_grandstand(m):
             m.add([(x, y + 0.45, z), (x, y - 0.45, z), (x, y - 0.40, z + 1.1), (x, y + 0.40, z + 1.1)], [(0, 1, 2, 3)], "VenueCrowd", [uv])
 
 
-def crowd(m, places):
-    """A few people near to each other, so that they can stand on a slope. They look to -X."""
-    for x, y, arms, tall in places:
-        m.person(x, y, -0.03, m.rng.uniform(-28, 28), tall, False, arms)
+def add_people():
+    for name in venue_people.PEOPLE:
+        MODELS[name] = lambda m, who=name: m.spectator(who, "near")
+        FAR[name] = lambda m, who=name: m.spectator(who, "middle")
 
 
-@model
-def crowd_a(m):
-    crowd(m, ((-0.1, -0.52, "up", 1.02), (0.05, 0.25, "front", 0.95), (0.75, -0.1, "one", 1.05)))
-
-
-@model
-def crowd_b(m):
-    crowd(m, ((0.0, -0.35, "down", 0.97), (-0.15, 0.4, "one", 1.04), (0.8, 0.5, "down", 1.0)))
-
-
-@model
-def crowd_c(m):
-    """One adult with a child, and a person with a small flag."""
-    crowd(m, ((0.1, -0.4, "front", 1.03), (-0.25, 0.05, "up", 0.66), (0.15, 0.55, "one", 0.98)))
-    hand = Vector((0.0, 0.88, 1.84))
-    m.beam(hand - Vector((0, 0, 0.12)), hand + Vector((0, 0.10, 0.75)), 0.018, 0.018, "VenueSteel", 0, (0, 1, 0))
-    with m.move(at(hand.x, hand.y - 0.24, hand.z + 0.55)):
-        m.cloth("arrow", 0.62, 0.42, lambda u, v: 0.06 * math.sin(u * 7 + v), 5, 2)
+add_people()
 
 
 @model
@@ -2135,7 +2142,7 @@ def trail_sign(m):
 
 @model
 def helicopter(m):
-    """Rescue helicopter on its skids. It looks uphill, to -X. The main rotor stands still. 10 m rotor."""
+    """Rescue helicopter on its skids. It looks uphill, to -X. The rotors are own models, so that they can turn."""
     # Sections of the body: x, half width, low, high.
     parts = [(-2.95, 0.10, 0.92, 1.10), (-2.75, 0.42, 0.72, 1.35), (-2.30, 0.70, 0.60, 1.70), (-1.60, 0.88, 0.54, 2.12), (-0.80, 0.93, 0.52, 2.30), (0.30, 0.93, 0.55, 2.32), (1.20, 0.80, 0.74, 2.24), (2.00, 0.48, 1.12, 2.08), (2.60, 0.28, 1.42, 1.95)]
     n, rings = 16, []
@@ -2184,11 +2191,6 @@ def helicopter(m):
     m.box((5.35, 5.80), (-1.05, 1.05), (1.93, 1.98), "VenueWhite", 0.015)
     for s in (-1, 1):
         m.box((5.25, 5.95), (s * 1.03, s * 1.08), (1.70, 2.35), "VenueRed", 0.015)
-    with m.move(at(6.75, -0.16, 2.55, rx=90)):
-        m.turned([(0.07, -0.02), (0.07, 0.12)], "VenueSteel", 8)
-        for k in range(2):
-            with m.move(at(rz=35 + 180 * k)):
-                m.box((0.05, 0.85), (-0.06, 0.06), (0.08, 0.10), "VenueSteelDark", 0)
     # Engine cover, mast and rotor.
     cover = []
     for x, w, h in ((-0.9, 0.25, 0.10), (-0.6, 0.48, 0.36), (0.3, 0.55, 0.48), (1.3, 0.46, 0.40), (2.0, 0.25, 0.12)):
@@ -2198,17 +2200,7 @@ def helicopter(m):
         m.tube([(1.0, s * 0.35, 2.42), (1.55, s * 0.55, 2.50)], 0.10, "VenueSteelDark", 8)
         m.box((-0.45, 0.0), (s * 0.46, s * 0.545), (2.30, 2.50), "VenueRubber", 0.01)
     with m.move(at(0.15, 0, 2.6)):
-        m.turned([(0.14, 0), (0.09, 0.12), (0.07, 0.55), (0.16, 0.57), (0.16, 0.68), (0.06, 0.76)], "VenueSteel", 12)
-        for k in range(4):
-            with m.move(at(rz=22 + 90 * k)):
-                m.box((0.1, 0.62), (-0.05, 0.05), (0.59, 0.67), "VenueSteelDark", 0.01)
-                pts, count = [], 6
-                for i in range(count + 1):
-                    x, z = 0.55 + 4.45 * i / count, 0.64 - 0.30 * (i / count) ** 2
-                    pts += [(x, -0.14, z), (x, 0.13, z + 0.015), (x, 0.13, z + 0.035), (x, -0.14, z + 0.02)]
-                quads = [(4 * i + a, 4 * i + 4 + a, 4 * i + 4 + (a + 1) % 4, 4 * i + (a + 1) % 4) for i in range(count) for a in range(4)]
-                m.add(pts, [q for q in quads[:-4]] + [(0, 1, 2, 3)], "VenueRubber")
-                m.add(pts, quads[-4:] + [(4 * count + 3, 4 * count + 2, 4 * count + 1, 4 * count)], "VenueYellow")
+        m.turned([(0.14, 0), (0.09, 0.12), (0.07, 0.55)], "VenueSteel", 12, False)
     # Skids.
     for s in (-1, 1):
         m.tube([(-2.35, s * 1.08, 0.24), (-2.15, s * 1.08, 0.09), (-1.8, s * 1.08, 0.04), (1.6, s * 1.08, 0.04)], 0.045, "VenueSteelDark", 8)
@@ -2231,19 +2223,42 @@ def far_helicopter(m):
     m.box((6.2, 7.0), (-0.05, 0.05), (1.3, 3.3), "VenueRed", 0)
     m.box((5.35, 5.80), (-1.05, 1.05), (1.93, 1.98), "VenueWhite", 0)
     m.tube([(0.15, 0, 2.5), (0.15, 0, 3.3)], 0.09, "VenueSteel", 5)
-    for k in range(4):
-        with m.move(at(0.15, 0, 3.12, rz=22 + 90 * k)):
-            m.box((0.1, 5.0), (-0.14, 0.14), (-0.02, 0.03), "VenueRubber", 0)
     for s in (-1, 1):
         m.box((-2.2, 1.6), (s * 1.04, s * 1.12), (0.0, 0.09), "VenueSteelDark", 0)
         for x in (-1.1, 0.75):
             m.beam((x, s * 1.08, 0.04), (x, s * 0.5, 0.6), 0.08, 0.08, "VenueSteelDark", 0)
 
 
+@model
+def helicopter_rotor(m):
+    """The main rotor. The game turns it. The origin is at (0.15, 0, 3.15) of the helicopter."""
+    with m.move(at(0, 0, -0.55)):
+        m.turned([(0.07, 0.50), (0.16, 0.57), (0.16, 0.68), (0.06, 0.76)], "VenueSteel", 12)
+        for k in range(4):
+            with m.move(at(rz=22 + 90 * k)):
+                m.box((0.1, 0.62), (-0.05, 0.05), (0.59, 0.67), "VenueSteelDark", 0.01)
+                pts, count = [], 6
+                for i in range(count + 1):
+                    x, z = 0.55 + 4.45 * i / count, 0.64 - 0.30 * (i / count) ** 2
+                    pts += [(x, -0.14, z), (x, 0.13, z + 0.015), (x, 0.13, z + 0.035), (x, -0.14, z + 0.02)]
+                quads = [(4 * i + a, 4 * i + 4 + a, 4 * i + 4 + (a + 1) % 4, 4 * i + (a + 1) % 4) for i in range(count) for a in range(4)]
+                m.add(pts, [q for q in quads[:-4]] + [(0, 1, 2, 3)], "VenueRubber")
+                m.add(pts, quads[-4:] + [(4 * count + 3, 4 * count + 2, 4 * count + 1, 4 * count)], "VenueYellow")
+
+
+@model
+def helicopter_tail(m):
+    """The small rotor. It turns around Z. The origin is at (6.75, -0.16, 2.55) of the helicopter, with Z to the outside."""
+    m.turned([(0.07, -0.02), (0.07, 0.12)], "VenueSteel", 8)
+    for k in range(2):
+        with m.move(at(rz=35 + 180 * k)):
+            m.box((0.05, 0.85), (-0.06, 0.06), (0.08, 0.10), "VenueSteelDark", 0)
+
+
 # ---------------------------------------------------------------- Main program
 
 # Models with random parts get their own number.
-SEEDS = {name: 100 + i for i, name in enumerate(("start_house", "finish_arch", "grandstand", "crowd_a", "crowd_b", "crowd_c", "chalet_a", "chalet_b"))}
+SEEDS = {"start_house": 100, "finish_arch": 101, "grandstand": 102, "chalet_a": 106, "chalet_b": 107}
 
 
 def write(name, function, plain, folder):
@@ -2253,7 +2268,7 @@ def write(name, function, plain, folder):
     thing = m.build(name, plain)
     path = os.path.join(folder, name + ".glb")
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_yup=True, export_apply=True, export_image_format="AUTO",
-                              export_tangents=False, export_animations=False, export_cameras=False, export_lights=False)
+                              export_tangents=False, export_animations=False, export_extras=True, export_cameras=False, export_lights=False)
     low = [min(p[k] for p in m.points) for k in range(3)]
     high = [max(p[k] for p in m.points) for k in range(3)]
     size = lambda v: [round(100 * a, 1) for a in v]
@@ -2277,6 +2292,10 @@ def main():
         sys.exit(f"Unknown model: {wrong}. Known: {' '.join(MODELS)}")
     table = os.path.join(folder, "venue.json")
     info = json.load(open(table, encoding="utf-8")) if arguments and os.path.exists(table) else {}
+    # The pictures of the people need an own scene, so make them first.
+    if any(n in ("grandstand", *venue_people.PEOPLE) for n in arguments or MODELS):
+        for name in venue_people.PEOPLE:
+            venue_people.load(name, PICTURES)
     for name in arguments or MODELS:
         info[name] = write(name, MODELS[name], False, folder)
         if name in FAR:

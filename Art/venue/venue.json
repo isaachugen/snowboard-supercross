@@ -231,7 +231,7 @@
   "slots": [
    "VenueSteel",
    "VenueSnow",
-   "VenuePrint"
+   "VenueCloth"
   ]
  },
  "flag_a": {
@@ -249,7 +249,7 @@
   "slots": [
    "VenueSteelDark",
    "VenueSnow",
-   "VenuePrint"
+   "VenueCloth"
   ]
  },
  "flag_b": {
@@ -267,7 +267,7 @@
   "slots": [
    "VenueSteelDark",
    "VenueSnow",
-   "VenuePrint"
+   "VenueCloth"
   ]
  },
  "flag_c": {
@@ -285,7 +285,7 @@
   "slots": [
    "VenueSteelDark",
    "VenueSnow",
-   "VenuePrint"
+   "VenueCloth"
   ]
  },
  "marker_pole": {
@@ -306,7 +306,7 @@
    "VenueNavy",
    "VenueRubber",
    "VenueSnow",
-   "VenuePrint"
+   "VenueCloth"
   ]
  },
  "marker_disc": {
@@ -650,16 +650,16 @@
   }
  },
  "grandstand": {
-  "triangles": 12116,
+  "triangles": 14490,
   "min": [
-   -28.5,
-   -704.1,
+   -49.3,
+   -706.0,
    -800.0
   ],
   "max": [
-   522.1,
-   713.2,
-   494.8
+   504.6,
+   713.8,
+   510.0
   ],
   "slots": [
    "VenueWood",
@@ -667,7 +667,11 @@
    "VenueSteel",
    "VenueSnow",
    "VenuePrint",
-   "VenueCrowd"
+   "VenuePersonA",
+   "VenuePersonB",
+   "VenuePersonC",
+   "VenuePersonE",
+   "VenuePersonF"
   ],
   "far": {
    "triangles": 216,
@@ -689,55 +693,261 @@
    ]
   }
  },
- "crowd_a": {
-  "triangles": 675,
+ "person_a": {
+  "triangles": 2400,
   "min": [
-   -45.6,
-   -58.7,
-   -3.3
+   -18.0,
+   -40.4,
+   -0.1
   ],
   "max": [
-   94.0,
-   102.8,
-   204.2
+   15.3,
+   34.9,
+   199.6
   ],
   "slots": [
-   "VenueCrowd"
-  ]
+   "VenuePersonA"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -17.5,
+    -39.4,
+    -0.2
+   ],
+   "max": [
+    14.9,
+    34.6,
+    199.5
+   ],
+   "slots": [
+    "VenuePersonA"
+   ]
+  }
  },
- "crowd_b": {
-  "triangles": 675,
+ "person_b": {
+  "triangles": 2400,
   "min": [
-   -36.7,
-   -89.5,
-   -3.3
+   -22.8,
+   -42.5,
+   -0.2
   ],
   "max": [
-   98.1,
-   69.5,
-   201.8
+   17.0,
+   41.4,
+   199.2
   ],
   "slots": [
-   "VenueCrowd"
-  ]
+   "VenuePersonB"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -21.5,
+    -42.3,
+    -0.1
+   ],
+   "max": [
+    16.8,
+    40.2,
+    198.6
+   ],
+   "slots": [
+    "VenuePersonB"
+   ]
+  }
  },
- "crowd_c": {
-  "triangles": 707,
+ "person_c": {
+  "triangles": 2400,
   "min": [
-   -43.3,
-   -98.9,
-   -3.3
+   -41.6,
+   -30.2,
+   -0.0
   ],
   "max": [
-   32.9,
-   76.0,
-   260.0
+   14.9,
+   29.0,
+   181.1
   ],
   "slots": [
-   "VenueSteel",
-   "VenuePrint",
-   "VenueCrowd"
-  ]
+   "VenuePersonC"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -41.6,
+    -30.2,
+    -0.2
+   ],
+   "max": [
+    14.7,
+    29.5,
+    181.0
+   ],
+   "slots": [
+    "VenuePersonC"
+   ]
+  }
+ },
+ "person_d": {
+  "triangles": 2400,
+  "min": [
+   -36.2,
+   -35.9,
+   -0.2
+  ],
+  "max": [
+   16.0,
+   34.2,
+   181.0
+  ],
+  "slots": [
+   "VenuePersonD"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -35.9,
+    -36.1,
+    -0.1
+   ],
+   "max": [
+    16.4,
+    34.1,
+    180.3
+   ],
+   "slots": [
+    "VenuePersonD"
+   ]
+  }
+ },
+ "person_e": {
+  "triangles": 2400,
+  "min": [
+   -23.3,
+   -37.3,
+   -0.1
+  ],
+  "max": [
+   16.5,
+   36.5,
+   180.9
+  ],
+  "slots": [
+   "VenuePersonE"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -22.8,
+    -35.8,
+    -0.1
+   ],
+   "max": [
+    16.6,
+    36.5,
+    181.1
+   ],
+   "slots": [
+    "VenuePersonE"
+   ]
+  }
+ },
+ "person_f": {
+  "triangles": 2400,
+  "min": [
+   -35.9,
+   -28.6,
+   -0.2
+  ],
+  "max": [
+   16.0,
+   28.5,
+   183.0
+  ],
+  "slots": [
+   "VenuePersonF"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -35.3,
+    -28.6,
+    -0.2
+   ],
+   "max": [
+    16.1,
+    27.2,
+    182.8
+   ],
+   "slots": [
+    "VenuePersonF"
+   ]
+  }
+ },
+ "person_g": {
+  "triangles": 2399,
+  "min": [
+   -15.0,
+   -72.9,
+   -0.2
+  ],
+  "max": [
+   16.3,
+   39.4,
+   237.8
+  ],
+  "slots": [
+   "VenuePersonG"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -14.6,
+    -76.9,
+    -0.2
+   ],
+   "max": [
+    16.2,
+    39.4,
+    238.4
+   ],
+   "slots": [
+    "VenuePersonG"
+   ]
+  }
+ },
+ "person_h": {
+  "triangles": 2400,
+  "min": [
+   -39.1,
+   -29.6,
+   -0.0
+  ],
+  "max": [
+   15.1,
+   29.6,
+   178.9
+  ],
+  "slots": [
+   "VenuePersonH"
+  ],
+  "far": {
+   "triangles": 560,
+   "min": [
+    -37.6,
+    -29.2,
+    -0.1
+   ],
+   "max": [
+    14.7,
+    28.9,
+    178.8
+   ],
+   "slots": [
+    "VenuePersonH"
+   ]
+  }
  },
  "light_tower": {
   "triangles": 2120,
@@ -848,16 +1058,16 @@
   ]
  },
  "helicopter": {
-  "triangles": 2100,
+  "triangles": 1572,
   "min": [
-   -453.8,
-   -468.8,
+   -295.0,
+   -116.0,
    -0.2
   ],
   "max": [
-   748.1,
-   468.8,
-   336.0
+   725.0,
+   116.0,
+   335.0
   ],
   "slots": [
    "VenueSteel",
@@ -865,7 +1075,6 @@
    "VenueWhite",
    "VenueNavy",
    "VenueRed",
-   "VenueYellow",
    "VenueRubber",
    "VenuePrint",
    "VenueLamp",
@@ -873,15 +1082,15 @@
    "VenueGlass"
   ],
   "far": {
-   "triangles": 250,
+   "triangles": 202,
    "min": [
-    -453.8,
-    -468.8,
+    -295.0,
+    -112.0,
     0.0
    ],
    "max": [
     700.0,
-    468.8,
+    112.0,
     330.0
    ],
    "slots": [
@@ -889,9 +1098,44 @@
     "VenueSteelDark",
     "VenueWhite",
     "VenueRed",
-    "VenueRubber",
     "VenueGlass"
    ]
   }
+ },
+ "helicopter_rotor": {
+  "triangles": 476,
+  "min": [
+   -468.8,
+   -468.8,
+   -21.0
+  ],
+  "max": [
+   468.8,
+   468.8,
+   21.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueYellow",
+   "VenueRubber"
+  ]
+ },
+ "helicopter_tail": {
+  "triangles": 52,
+  "min": [
+   -73.1,
+   -53.7,
+   -2.0
+  ],
+  "max": [
+   73.1,
+   53.7,
+   12.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark"
+  ]
  }
 }

@@ -47,11 +47,12 @@ int main(int Count, char** Values)
 	const std::set<std::string> Soft = {"flag_a", "flag_b", "flag_c", "marker_pole", "marker_disc"};
 	// Distance from the origin to the nearest side.
 	const std::map<std::string, double> Radius = {{"chalet_a", 2.4}, {"chalet_b", 7.0}, {"grandstand", 0.1}, {"light_tower", 1.0}, {"scoreboard", 0.6}, {"lift_tower", 3.5}, {"lift_station", 7.0},
-		{"groomer", 2.7}, {"helicopter", 4.0}};
+		{"groomer", 2.7}, {"helicopter", 4.0}, {"helicopter_rotor", 5.0}};
 	for (int Course = 0; Course < static_cast<int>(Slope::All().size()); ++Course)
 	{
 		Slope::Select(Course);
-		const std::vector<VenueLayout::Item> Items = VenueLayout::Make(), Again = VenueLayout::Make();
+		VenueLayout::ChairLoop Chairs;
+		const std::vector<VenueLayout::Item> Items = VenueLayout::Make(&Chairs), Again = VenueLayout::Make();
 		Check(Items.size() == Again.size(), "the same number of objects each time");
 		std::map<std::string, int> Kinds;
 		for (size_t K = 0; K < Items.size() && K < Again.size(); ++K)
@@ -77,6 +78,20 @@ int main(int Count, char** Values)
 			if (Name.rfind("jump_", 0) == 0) Check(I.Z + 0.3 < Slope::Height(I.X - 0.9, I.Y) || I.Pitch == 0 || I.Z < Slope::Height(I.X - 4, I.Y), "a frame below the lip: " + Where);
 			if (Name == "lift_chair") Check(I.Z - 3.4 > Slope::Height(I.X, I.Y) || I.X < 60 || I.X > Slope::Active().Finish - 170, "a chair above the snow: " + Where);
 		}
+		// The way of the chairs: closed, above the snow, never through the rideable part, and with no jumps.
+		size_t Hint = 0, Hint2 = 0;
+		VenueLayout::Item Before = Chairs.Chair(-0.5, Hint);
+		for (double S = 0; S < Chairs.Length(); S += 0.5)
+		{
+			const VenueLayout::Item I = Chairs.Chair(S, Hint);
+			const std::string Where = std::to_string(I.X) + " " + std::to_string(I.Y);
+			Check(std::hypot(std::hypot(I.X - Before.X, I.Y - Before.Y), I.Z - Before.Z) < 0.55, "a chair moves without jumps at " + Where);
+			Check(std::abs(std::remainder(I.Yaw - Before.Yaw, 360.0)) < 16, "a chair turns without jumps at " + Where + " by " + std::to_string(std::remainder(I.Yaw - Before.Yaw, 360.0)));
+			Check(I.Z - 3.4 > Slope::Height(I.X, I.Y) || I.X < 60 || I.X > Slope::Active().Finish - 170, "the moving chair is above the snow at " + Where);
+			Before = I;
+		}
+		const VenueLayout::Item End = Chairs.Chair(Chairs.Length() * 3 + 5, Hint), First = Chairs.Chair(5, Hint2);
+		Check(std::hypot(End.X - First.X, End.Y - First.Y) < 0.01, "the lift repeats");
 		// The feet of the finish arch: off the riding lines, and not above the snow.
 		for (const VenueLayout::Item& I : Items)
 		{
