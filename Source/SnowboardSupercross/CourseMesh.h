@@ -56,6 +56,59 @@ inline Vec WindShape(double X, double Y)
 	return {Saw * Tall * 0.80, Saw * Tall * 0.60, 0};
 }
 
+/** Prepared snow. Packed: 1 = groomed, 0 = deep. Lane: metres from the middle of the main line, in widths of the machine. */
+struct Piste { double Packed = 0, Lane = 0; };
+
+constexpr double LaneWidth = 5.5;
+
+inline Piste PisteAt(double X, double Y)
+{
+	const Slope::Course& C = Slope::Active();
+	const Slope::Route& Main = C.Routes.front();
+	// The machine follows the main line with soft bends.
+	double Line = 0;
+	bool bInside = false;
+	for (const double Ahead : {-36.0, -18.0, 0.0, 18.0, 36.0}) Line += Slope::RouteAt(Main, X + Ahead, bInside) / 5;
+	const double Off = Y - Slope::Center(X), Side = std::abs(Off - Line);
+	const double Finish = Slope::Smooth((X - C.Finish + 160) / 120);
+	const double Wide = std::min(C.Edge - 8, 17.0) + Finish * 45 + 25 * Slope::Smooth((90 - X) / 60);
+	// Riders and wind make the edge uneven.
+	const double Edge = Wide + 7 * (Slope::Patches(X / 26 + 700, Off > Line ? 3.5 : 8.5) - 0.5) + 2.5 * (Slope::Patches(X / 5 + 800, Off > Line ? 3.5 : 8.5) - 0.5);
+	return {Slope::Smooth((Edge - Side) / 3.0 + 0.5) * Slope::Smooth((C.Finish + 260 - X) / 80), (Off - Line) / LaneWidth};
+}
+
+/** Slope of the small shapes of the machine: a low ridge between two lanes, and a step down to the prepared snow. Only for light. */
+inline Vec PisteShape(double X, double Y, const Piste& P)
+{
+	const double Part = P.Lane + 0.5 - std::floor(P.Lane + 0.5) - 0.5; // -0.5 to 0.5, 0 in the middle of a lane.
+	const double Near = std::max(0.0, 1 - (0.5 - std::abs(Part)) * LaneWidth / 1.2);
+	const double Ridge = (Part > 0 ? 1 : -1) * 0.13 * Near * P.Packed * (0.4 + 0.9 * Slope::Patches(X / 14 + 900, std::floor(P.Lane + 0.5) + 900));
+	const double Step = (P.Lane > 0 ? 1 : -1) * 0.75 * P.Packed * (1 - P.Packed);
+	(void)Y;
+	return {0, Ridge + Step, 0};
+}
+
+/** Prepared snow is a little darker, and each lane has another tone, because the machine goes up and down. Deep snow is bright with blue hollows. */
+inline Color SnowDetail(double X, double Y, const Color& In)
+{
+	const double Off = std::abs(Y - Slope::Center(X));
+	const double Use = Slope::Smooth((100 - Off) / 20);
+	if (Use <= 0) return In;
+	const Piste P = PisteAt(X, Y);
+	const int Lane = static_cast<int>(std::floor(P.Lane + 0.5));
+	const double Tone = ((Lane & 1) ? 0.035 : -0.035) + 0.03 * (Slope::Patches(X / 60 + 40, Lane * 3.0) - 0.5);
+	const double Packed = 0.925 + Tone;
+	const double Hollow = Slope::Smooth((Slope::Patches(X / 9 + 300, Y / 6 + 700) * 0.6 + Slope::Patches(X / 31 + 300, Y / 19 + 700) * 0.4 - 0.45) / 0.25);
+	const auto Part = [&](double PackedValue, double Low, double High) {
+		return static_cast<float>(1 + Use * (PackedValue * P.Packed + (Low + (High - Low) * Hollow) * (1 - P.Packed) - 1));
+	};
+	return {In.R * Part(Packed * 0.985, 0.88, 1.05), In.G * Part(Packed, 0.93, 1.05), In.B * Part(Packed * 1.02, 0.99, 1.04), In.A};
+}
+
+/** Colour of the visible snow: tint, rock and the details of the course. */
+inline Color SnowColor(double X, double Y, const Vec& Normal);
+inline Color ShownColor(double X, double Y, const Vec& Normal) { return SnowDetail(X, Y, SnowColor(X, Y, Normal)); }
+
 /** Slope normal for display. It does not mix the ramp and the drop at a lip. */
 inline Vec ShadeNormal(double X, double Y)
 {
@@ -67,7 +120,9 @@ inline Vec ShadeNormal(double X, double Y)
 	}
 	const Vec N = Slope::Normal(X, Y);
 	if (!Slope::Active().Land) return N;
-	const Vec W = WindShape(X, Y);
+	const Piste P = PisteAt(X, Y);
+	// The wind shapes the deep snow, and the machine makes the course smooth.
+	const Vec W = WindShape(X, Y) * (1.9 - 1.5 * P.Packed) + PisteShape(X, Y, P);
 	return Vec{N.X - W.X * N.Z, N.Y - W.Y * N.Z, N.Z}.Unit();
 }
 
@@ -109,7 +164,7 @@ inline void AddPoint(Mesh& M, double X, double Y)
 {
 	M.Points.push_back({X, Y, Slope::Height(X, Y)});
 	M.Normals.push_back(ShadeNormal(X, Y));
-	M.Colors.push_back(SnowColor(X, Y, M.Normals.back()));
+	M.Colors.push_back(ShownColor(X, Y, M.Normals.back()));
 }
 
 /** All points of one band, row by row. It has no triangles, because holes for tiles change them. */
@@ -279,7 +334,7 @@ inline Mesh MakeFar()
 		const Vec& P = M.Points[K];
 		Vec& N = M.Normals[K];
 		N = static_cast<int>(K) >= FarPoints ? ShadeNormal(P.X, P.Y) : N.Size() > 0 ? N.Unit() : Vec{0, 0, 1};
-		M.Colors.push_back(SnowColor(P.X, P.Y, N));
+		M.Colors.push_back(ShownColor(P.X, P.Y, N));
 	}
 	return M;
 }
@@ -308,5 +363,61 @@ inline std::vector<FarTree> FarTrees()
 		}
 	}
 	return Out;
+}
+
+/** Light of a low sun on a cloud, 0 to 1. Light goes through the cloud, so the dark side is soft. */
+inline double CloudLight(const Vec& Normal, const Vec& ToSun)
+{
+	return std::clamp(0.10 + 1.5 * Normal.Dot(ToSun), 0.0, 1.0);
+}
+
+/**
+ * The top of the cloud in the valley, if the course has one: soft hills of cloud. The alpha of the colour is the opacity:
+ * it goes to 0 where the land comes out, and at the far end. R is a random tone. The far triangles come first, as seen from
+ * the course, because a translucent mesh has no other order.
+ */
+inline Mesh MakeCloudSea()
+{
+	Mesh M;
+	const Slope::Course& C = Slope::Active();
+	if (C.CloudSea >= 0) return M;
+	constexpr int Rings = 110, Spokes = 200;
+	std::vector<int> Cells;
+	const double MiddleX = C.Finish * 0.6, MiddleY = Slope::Center(MiddleX) + 1400;
+	const auto Puff = [](double X, double Y, double Size, double Seed) {
+		const double N = 2 * Slope::Patches(X / Size + Seed, Y / Size + Seed) - 1;
+		return 1 - N * N; // Round tops with narrow valleys between them.
+	};
+	const auto Top = [&](double X, double Y) {
+		const double Turned = 0.8 * X + 0.6 * Y, Other = 0.8 * Y - 0.6 * X;
+		return C.CloudSea + 75 * (Slope::Patches(X / 1700 + 5, Y / 1300 + 5) - 0.5) + 34 * Puff(Turned, Other, 430, 20) + 20 * Puff(X, Y, 210, 40)
+			+ 9 * Puff(Turned, Other, 95, 60) - 40;
+	};
+	for (int I = 0; I <= Rings; ++I)
+	{
+		const double Part = static_cast<double>(Rings - I) / Rings, Away = 9500 * Part * (0.30 + 0.70 * Part);
+		for (int J = 0; J <= Spokes; ++J)
+		{
+			const double Turn = 2 * RiderSim::Pi * (J % Spokes) / Spokes;
+			const double X = MiddleX + Away * std::cos(Turn), Y = MiddleY + Away * std::sin(Turn), Z = Top(X, Y);
+			const double E = 20 + Away / 200;
+			M.Points.push_back({X, Y, Z});
+			M.Normals.push_back(Vec{(Top(X - E, Y) - Top(X + E, Y)) / (2 * E), (Top(X, Y - E) - Top(X, Y + E)) / (2 * E), 1}.Unit());
+			const double Over = Slope::Smooth((Z - Slope::Height(X, Y)) / 70) * Slope::Smooth((1 - Part) / 0.15);
+			const float Tone = static_cast<float>(Slope::Patches(X / 600 + 90, Y / 450 + 90));
+			M.Colors.push_back({Tone, Tone, Tone, static_cast<float>(Over)});
+			if (I == Rings || J == Spokes) continue;
+			Cells.push_back(I * (Spokes + 1) + J);
+		}
+	}
+	// The valley is ahead and on the right.
+	const auto Far = [&M](int K) { const Vec& P = M.Points[static_cast<size_t>(K)]; return 0.6 * P.X + 0.8 * P.Y; };
+	std::sort(Cells.begin(), Cells.end(), [&Far](int A, int B) { return Far(A) > Far(B); });
+	for (const int A : Cells)
+	{
+		const int In = A + Spokes + 1;
+		M.Triangles.insert(M.Triangles.end(), {A, In, A + 1, A + 1, In, In + 1});
+	}
+	return M;
 }
 }

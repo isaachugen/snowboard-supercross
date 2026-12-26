@@ -70,6 +70,7 @@ namespace Slope
 		std::vector<Grove> Groves;
 		std::vector<Route> Routes; // The first one is the main line.
 		std::shared_ptr<const Terrain> Land; // Always set.
+		double CloudSea = 0;                 // Height of a sea of cloud below the course. 0 = none.
 		double Length() const { return Finish + Runout; }
 	};
 
@@ -127,11 +128,19 @@ namespace RiderSim
 {
 namespace Slope
 {
+	inline void AddSnowShapes(Course& C);
+	inline void OpenValley(Course& C);
+
 	inline const std::vector<Course>& All()
 	{
 		static const std::vector<Course> Courses = [] {
 			std::vector<Course> List;
 			AddMountains(List);
+			for (Course& C : List)
+			{
+				OpenValley(C);
+				AddSnowShapes(C);
+			}
 			return List;
 		}();
 		return Courses;
@@ -307,6 +316,129 @@ namespace Slope
 		};
 		const double U = Smooth(X - IX), V = Smooth(Y - IY);
 		return (At(0, 0) * (1 - V) + At(0, 1) * V) * (1 - U) + (At(1, 0) * (1 - V) + At(1, 1) * V) * U;
+	}
+
+	/** The side of a route at X. bInside is false before its start and after its end. */
+	inline double RouteAt(const Route& R, double X, bool& bInside)
+	{
+		bInside = X >= R.Points.front().X && X <= R.Points.back().X;
+		for (size_t I = 1; I < R.Points.size(); ++I)
+		{
+			const Point& A = R.Points[I - 1];
+			const Point& B = R.Points[I];
+			if (X <= B.X || I + 1 == R.Points.size()) return A.Y + (B.Y - A.Y) * std::clamp((X - A.X) / (B.X - A.X), 0.0, 1.0);
+		}
+		return 0;
+	}
+
+	/**
+	 * How much the snow can have its own shape, 0 to 1. It is 0 on all routes, ramps, landings and rails, so these keep
+	 * their exact form. The free distances have 8 m more than the board needs, because a spline mixes 4 points of the grid.
+	 */
+	inline double FreeSnow(const Course& C, double X, double Off)
+	{
+		double Free = Smooth((X - 50) / 60) * Smooth((C.Finish - 140 - X) / 60) * Smooth((94 - std::abs(Off)) / 12);
+		// Fades in and out over 40 m along the course, so that no shape starts with a step.
+		const auto Keep = [&Free, X, Off](double From, double To, double Middle, double Half) {
+			const double Part = Smooth(std::min(X - From, To - X) / 40 + 1);
+			if (Part > 0) Free *= 1 - Part * (1 - Smooth((std::abs(Off - Middle) - Half) / 9));
+		};
+		for (const Route& R : C.Routes)
+		{
+			// Looks a little to both ends, because a route can go across the slope.
+			for (const double Ahead : {-12.0, 0.0, 12.0})
+			{
+				bool bInside = false;
+				Keep(R.Points.front().X - 12, R.Points.back().X + 12, RouteAt(R, X + Ahead, bInside), 15);
+			}
+		}
+		for (const Ramp& R : C.Ramps)
+		{
+			// The longest jumps are 400 m. Far jumps land near the main line.
+			const double Later = Smooth((X - R.Lip() - 200) / 150);
+			Keep(R.X - 70, R.Lip() + 430, R.Y * (1 - Later), R.HalfWidth + RampFade + 8 + (17 - R.HalfWidth - RampFade - 8) * Later);
+		}
+		for (const Rail& R : C.Rails)
+		{
+			Keep(R.X0 - 60, R.X1 + 80, R.Y0 + (R.Y1 - R.Y0) * std::clamp((X - R.X0) / (R.X1 - R.X0), 0.0, 1.0), 15);
+		}
+		return Free;
+	}
+
+	/** Height of the snow shapes beside the routes: rollers, wind drifts, small side banks and natural hits. */
+	inline double SnowShape(const Course& C, double X, double Off)
+	{
+		const double Seed = C.Finish; // Each course is different.
+		const double Side = std::abs(Off), Way = Off > 0 ? 1 : -1;
+		// Soft rollers across the slope. They come in groups.
+		const double Group = Smooth((Patches(X / 170 + Seed, Way * 2.5 + 7) - 0.35) / 0.3);
+		double Z = 0.55 * Group * std::sin(2 * Pi * (X / 47 + 0.6 * Patches(X / 90 + 31, Off / 40 + Seed)));
+		// Wind drifts: long backs with a steep side away from the wind.
+		const double T = (Off * 0.85 + X * 0.35) / 27 + 1.6 * Patches(X / 60 + 11, Off / 45 + Seed);
+		const double F = T - std::floor(T);
+		Z += 1.1 * Smooth((Patches(X / 75 + 61, Off / 50 + Seed) - 0.35) / 0.35) * (F < 0.68 ? Smooth(F / 0.68) : Smooth((1 - F) / 0.32));
+		// A low bank where the prepared snow ends.
+		const double Bank = (Side - (C.Edge - 7) - 5 * Patches(X / 50 + Seed, Way + 5)) / 5.5;
+		Z += 1.0 * std::exp(-Bank * Bank) * Smooth((Patches(X / 110 + 21, Way * 3 + Seed) - 0.3) / 0.3);
+		// Natural hits: a long way up and a round top.
+		for (int K = static_cast<int>(std::floor(X / 120)) - 1; K <= static_cast<int>(std::floor(X / 120)) + 1; ++K)
+		{
+			const double At = (K + 0.2 + 0.6 * Patches(K * 3.0, Way * 5 + Seed)) * 120;
+			const double Where = Way * (C.Edge - 12 + 22 * Patches(K * 5.0, Way * 9 + Seed));
+			const double Along = (X - At) / (X < At ? 15.0 : 8.0), Across = (Off - Where) / 8;
+			Z += 1.9 * std::exp(-Along * Along - Across * Across);
+		}
+		return Z;
+	}
+
+	/** Puts the shapes into the grid at the start of the game, so Height() needs no more time. */
+	inline void AddSnowShapes(Course& C)
+	{
+		if (C.Bank > 0) return; // The Test Slope stays flat.
+		const std::shared_ptr<Terrain> T = std::make_shared<Terrain>(*C.Land);
+		for (int I = 0; I < T->Rows; ++I)
+		{
+			for (int J = 0; J < T->Columns; ++J)
+			{
+				const double X = Terrain::X0 + I * Terrain::Cell, Off = J * Terrain::Cell - Terrain::Half;
+				const double Free = FreeSnow(C, X, Off);
+				if (Free > 0) T->Near[static_cast<size_t>(I * T->Columns + J)] += static_cast<float>(Free * SnowShape(C, X, Off));
+			}
+		}
+		C.Land = T;
+	}
+
+	/**
+	 * Hammer Ridge is a crest, so its right side and the land behind the finish fall into a deep valley. The far mountains
+	 * stay as the horizon. Only the far mesh changes: the nearest point is 170 m from the centre line.
+	 */
+	inline void OpenValley(Course& C)
+	{
+		if (C.CloudSea >= 0) return;
+		const std::shared_ptr<Terrain> T = std::make_shared<Terrain>(*C.Land);
+		const double End = C.Length() + 160;
+		for (size_t I = 0; I < T->FarX.size(); ++I)
+		{
+			const double X = T->FarX[I], Row = std::clamp((X - Terrain::X0) / Terrain::Cell, 1.0, T->Rows - 3.0);
+			const double Middle = CenterOf(*T, Spline(Row, T->Rows));
+			const size_t Near = static_cast<size_t>(std::clamp((std::min(X, End) - Terrain::X0) / Terrain::Cell, 0.0, T->Rows - 1.0));
+			const double Crest = T->Near[Near * static_cast<size_t>(T->Columns) + static_cast<size_t>(T->Columns / 2)] - T->Grade * (Terrain::X0 + static_cast<double>(Near) * Terrain::Cell);
+			for (size_t J = 0; J < T->FarY.size(); ++J)
+			{
+				const double Y = FarLine(*T, X, Middle, J), Right = Y - Middle - 170;
+				const double Down = std::max(0.0, X - End) * Smooth((Y - Middle + 1500) / 900);
+				const double Away = std::hypot(std::max(0.0, Right), Down);
+				if (Away <= 0) continue;
+				// Ribs and gullies, larger with the distance, then the floor below the cloud, then the far mountains.
+				const double Rib = std::abs(2 * Patches((X + 0.3 * Y) / 210 + 70, Away / 700 + 70) - 1) + 0.5 * std::abs(2 * Patches(X / 90 + 170, Away / 260 + 70) - 1);
+				const double Fall = Crest - 0.72 * Away * (0.75 + 0.35 * Rib) - 60 * Smooth(Away / 200) * Rib;
+				float& Z = T->Far[I * T->FarY.size() + J];
+				const double Wall = std::max(0.0, Z - Crest) * (1 - Smooth(Away / 320)); // No step where the side is higher than the course.
+				const double Open = std::max(Fall + Wall, C.CloudSea - 260) + 2600 * Smooth((Away - 5200) / 3200);
+				Z = static_cast<float>(std::min<double>(Z, Open));
+			}
+		}
+		C.Land = T;
 	}
 
 	/** True near a line that riders use. Scenery and buildings stay away from it. */

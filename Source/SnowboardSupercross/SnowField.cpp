@@ -194,7 +194,7 @@ void ASnowField::UpdateTile(FTile& Tile, bool bCreate)
 
 			// Pressed snow is a little darker and more blue.
 			const float Pressed = FMath::Clamp(static_cast<float>(-Offset / 0.16), 0.0f, 1.0f);
-			Colors.Add(FMath::Lerp(ToSnowColor(Shape::SnowColor(X, Y, Base)), FLinearColor(0.42f, 0.53f, 0.68f, 0.0f), 0.6f * Pressed));
+			Colors.Add(FMath::Lerp(ToSnowColor(Shape::ShownColor(X, Y, Base)), FLinearColor(0.42f, 0.53f, 0.68f, 0.0f), 0.6f * Pressed));
 
 			if (bCreate && I < Cells && J < Cells && !Slope::IsDrop(X + CellSize * 0.5, Y + CellSize * 0.5))
 			{
@@ -339,7 +339,7 @@ void ASnowField::BuildIce()
 				const double Y = RampY - Half + Column;
 				Floor.Add(FVector(X, Y, Slope::BaseHeight(X, Y)) * 100.0);
 				FloorNormals.Add(FVector(Slope::Active().Grade, 0.0, 1.0).GetSafeNormal());
-				FloorColors.Add(ToSnowColor(Shape::SnowColor(X, Y, Slope::Normal(X, Y))));
+				FloorColors.Add(ToSnowColor(Shape::ShownColor(X, Y, Slope::Normal(X, Y))));
 				if (Side == 0 && Column < Columns)
 				{
 					const int32 Next = Column + Columns + 1;

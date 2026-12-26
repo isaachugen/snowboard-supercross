@@ -33,11 +33,11 @@ def options():
     p.add_argument("--assets", nargs="*", default=[os.path.join(ROOT, "Art")], help="folders with .glb files and textures")
     p.add_argument("--course", default="0,1,2,3,4", help="numbers, with commas")
     p.add_argument("--view", default="start,jump,bend,finish", help="these names or metres from the start, with commas")
-    p.add_argument("--snow", default="auto", choices=["auto", "plain", "textured", "proposed"])
+    p.add_argument("--snow", default="auto", choices=["auto", "plain", "textured"])
     p.add_argument("--swap", default="", help="use another model: tree_a=fir_01,rock_a=cliff_02")
     p.add_argument("--place", action="append", default=[], help="one more model: name,metres,side,turn,scale")
     p.add_argument("--exposure", type=float, help="stops, instead of the value from CourseSky.cpp")
-    p.add_argument("--camera", help="eye,target: other heights above the rider than 3,1 metres")
+    p.add_argument("--camera", help="eye,target: other heights above the rider than 2.5,3.4 metres")
     p.add_argument("--no-clouds", action="store_true", help="the sky when M_ThinCloud does not exist")
     p.add_argument("--samples", type=int, default=8)
     p.add_argument("--size", default="960x540")
@@ -289,47 +289,90 @@ def far_mean(s, value, mean, size):
     return s.mix(value, mean, s.step(s.node("CameraData").outputs["View Distance"], size * 25, size * 160))
 
 
-def two_walls(s, image, size):
-    """A picture on steep surfaces, from the X or the Y direction. size: metres."""
-    place = s.node("NewGeometry")
-    x, y, z = s.split(s.vec("SCALE", place.outputs["Position"], 1.0 / size))
-    y = s.math("MULTIPLY", y, -1.0)  # Unreal has Y on the other side.
-    side = s.math("ABSOLUTE", s.split(place.outputs["Normal"])[0])
-    return s.mix(s.picture(image, s.join(x, s.math("MULTIPLY", z, -1.0), 0.0)), s.picture(image, s.join(y, s.math("MULTIPLY", z, -1.0), 0.0)),
-                 limited(s, side, 5.0, -2.9))
-
-
 def limited(s, value, gain, shift):
     return s.math("MINIMUM", s.math("MAXIMUM", s.math("ADD", s.math("MULTIPLY", value, gain), shift), 0.0), 1.0)
 
 
-def rock_picture(s, textures):
-    """The rock colour of M_Snow: one size of picture, and ROCK_TINT."""
-    stone = far_mean(s, two_walls(s, load(textures["rock_color"], False), 9.0), (0.17, 0.155, 0.155), 9.0)
-    return stone, s.vec("MULTIPLY", stone, (0.76, 0.74, 0.76))
+class Walls:
+    """The class Walls of Scripts/make_materials.py: pictures on steep surfaces, with bent rock layers. Metres."""
+
+    def __init__(self, s, bent=False):
+        self.s = s
+        place = s.node("NewGeometry")
+        x, y, z = s.split(place.outputs["Position"])
+        self.x, self.y = x, s.math("MULTIPLY", y, -1.0)
+        self.height = self.bent_height(z) if bent else z
+        nx, _, self.up = s.split(place.outputs["Normal"])
+        self.face = limited(s, s.math("ABSOLUTE", nx), 5.0, -2.9)
+
+    def bent_height(self, z):
+        s = self.s
+        wave = lambda v: s.math("SINE", s.math("MULTIPLY", v, 2 * math.pi))
+        total = lambda *v: v[0] if len(v) == 1 else s.math("ADD", v[0], total(*v[1:]))
+        times = lambda v, k: s.math("MULTIPLY", v, k)
+        first = wave(total(times(self.x, 1 / 520), times(wave(times(self.y, 1 / 370)), 0.3)))
+        second = wave(times(self.y, 1 / 290))
+        block = total(times(self.x, 1 / 90), times(self.y, 1 / 140), times(wave(times(z, 1 / 200)), 0.2))
+        jump = wave(times(s.math("FLOOR", block), 0.37))
+        return total(z, times(first, 17.0), times(second, 10.0), times(jump, 14.0))
+
+    def both(self, image, size, tall=None):
+        v = self.s.math("MULTIPLY", self.height, 1.0 / (tall or size))
+        return [self.s.picture(image, self.s.join(self.s.math("MULTIPLY", u, 1.0 / size), v, 0.0)) for u in (self.y, self.x)]
+
+    def color(self, image, size, mean, tall=None):
+        a, b = self.both(image, size, tall)
+        return self.s.split(far_mean(self.s, self.s.mix(b, a, self.face), mean, size))
+
+    def slope(self, image, size):
+        """The normal picture as a change of the world normal, in Unreal axes."""
+        s = self.s
+        a, b = (s.split(far_mean(s, v, (0.5, 0.5, 1.0), size)) for v in self.both(image, size))
+        full = lambda v: s.math("SUBTRACT", s.math("MULTIPLY", v, 2.0), 1.0)
+        other = s.math("SUBTRACT", 1.0, self.face)
+        up = s.math("MULTIPLY", s.lerp(full(b[1]), full(a[1]), self.face), -1.0)
+        return s.math("MULTIPLY", full(b[0]), other), s.math("MULTIPLY", full(a[0]), self.face), up
 
 
-def snow_textured(textures, rock_colors=rock_picture):
+CLIFF_MEAN, MASK_MEAN = (0.5, 0.5, 0.5), (0.1, 0.5, 0.1)
+
+
+def turned(s, slope):
+    """The normal of the mesh + a slope in Unreal axes."""
+    return s.vec("NORMALIZE", s.vec("ADD", s.node("NewGeometry").outputs["Normal"], s.join(slope[0], s.math("MULTIPLY", slope[1], -1.0), slope[2])))
+
+
+def snow_textured(textures):
     """snow_with_textures() of Scripts/make_materials.py, with the same constants. Without the sparkle: it needs many frames."""
     def build(s):
         at = s.node("NewGeometry").outputs["Position"]
         x, y, _ = s.split(at)
         flat = lambda size: s.vec("SCALE", s.join(x, y, 0.0), 1.0 / size)
+        total = lambda *v: v[0] if len(v) == 1 else s.math("ADD", v[0], total(*v[1:]))
+        times = lambda *v: s.math("MULTIPLY", *v)
         pack = load(textures["snow_pack"], True)
         near = s.split(far_mean(s, s.picture(pack, flat(2.5)), (0.5, 0.5, 0.0), 2.5))
         far = s.split(far_mean(s, s.picture(pack, flat(17.3)), (0.5, 0.5, 0.0), 17.3))[0]
-        grain = limited(s, s.math("MULTIPLY", near[0], far), 4.0, -0.5)
+        grain = limited(s, times(near[0], far), 4.0, -0.5)
         vertex = s.node("VertexColor", layer_name="Color")
         white = s.vec("MULTIPLY", vertex.outputs[0], s.mix((0.80, 0.87, 0.97), (1.08, 1.08, 1.08), grain))
-        stone, dark = rock_colors(s, textures)
-        push = s.math("ADD", s.math("MULTIPLY", s.split(stone)[0], 4.0), 2.0)
-        rock = limited(s, s.math("MULTIPLY", vertex.outputs["Alpha"], push), 1.4, -0.7)
-        slope = [0.0, 0.0]
+
+        walls = Walls(s, bent=True)
+        cliff = load(textures["cliff"], True)
+        small, large = walls.color(cliff, 8.0, CLIFF_MEAN), walls.color(cliff, 140.0, CLIFF_MEAN)
+        gully = walls.color(load(textures["ice_mask"], True), 110.0, MASK_MEAN, 240.0)
+        dark = s.vec("SCALE", (0.104, 0.106, 0.120), times(times(small[0], large[0]), 4.0))
+        cover = limited(s, total(times(walls.up, 8.0), times(gully[1], 2.3), times(small[1], 0.35), times(large[1], 0.9)), 1.0, -3.65)
+        rock = limited(s, total(times(vertex.outputs["Alpha"], 1.1), times(cover, -1.2)), 5.0, 0.0)
+
+        slope = [0.0, 0.0, 0.0]
         for name, size, strength in (("snow_ripple", 5.0, 1.0), ("snow_normal", 1.7, 0.45)):
             n = s.split(far_mean(s, s.picture(load(textures[name], True), flat(size)), (0.5, 0.5, 1.0), size))
-            slope = [s.math("ADD", slope[k], s.math("MULTIPLY", s.math("SUBTRACT", n[k], 0.5), 2 * strength)) for k in (0, 1)]
+            slope = [*(s.math("ADD", slope[k], times(s.math("SUBTRACT", n[k], 0.5), 2 * strength)) for k in (0, 1)), 0.0]
+        stone = walls.slope(load(textures["cliff_normal"], True), 8.0)
+        slope = [s.lerp(slope[k], stone[k], rock) for k in range(3)]
         rough = s.lerp(s.lerp(0.50, 0.85, near[1]), 0.88, rock)
-        return dict(color=s.mix(white, dark, rock), rough=rough, specular=0.35, normal=bent(s, *slope))
+        return dict(color=s.mix(white, dark, rock), rough=rough, specular=0.35, normal=turned(s, slope))
     return build
 
 
@@ -341,12 +384,17 @@ def ice_plain(s):
 def ice_textured(textures):
     """ice_with_textures() without the light that goes into the ice."""
     def build(s):
-        mask = s.split(two_walls(s, load(textures["ice_mask"], True), 2.6))
+        walls = Walls(s)
+        image = load(textures["ice_mask"], True)
+        top, deep = walls.color(image, 5.2, MASK_MEAN), walls.color(image, 6.4, MASK_MEAN)
         place = s.node("NewGeometry")
         edge = s.math("SUBTRACT", 1.0, s.math("ABSOLUTE", s.vec("DOT_PRODUCT", place.outputs["Normal"], place.outputs["Incoming"])))
-        rim = s.math("ADD", s.math("MULTIPLY", s.math("POWER", edge, 2.5), 0.97), 0.03)
-        pale = s.math("ADD", s.math("MULTIPLY", rim, 0.8), s.math("ADD", s.math("MULTIPLY", mask[0], 0.55), s.math("MULTIPLY", mask[1], 0.22)))
-        return dict(color=s.mix((0.05, 0.17, 0.27), (0.66, 0.82, 0.90), limited(s, pale, 1.0, 0.0)), rough=s.lerp(0.05, 0.27, mask[1]), specular=0.6)
+        rim = s.math("POWER", edge, 2.5)
+        pale = s.math("ADD", s.math("MULTIPLY", rim, 0.55), s.math("ADD", s.math("MULTIPLY", top[0], 0.34), s.math("MULTIPLY", deep[0], 0.16)))
+        inner = s.mix((0.055, 0.125, 0.165), (0.190, 0.320, 0.370), deep[1])
+        frost = limited(s, s.math("ADD", limited(s, walls.up, 2.6, -0.95), s.math("MULTIPLY", top[1], 0.7)), 2.6, -1.35)
+        color = s.mix(s.mix(inner, (0.70, 0.84, 0.88), limited(s, pale, 1.0, 0.0)), (0.82, 0.88, 0.95), frost)
+        return dict(color=color, rough=s.lerp(s.lerp(0.04, 0.24, top[1]), 0.75, frost), specular=0.7)
     return build
 
 
@@ -382,9 +430,6 @@ class Stage:
             style = "textured" if "snow_pack" in self.textures else "plain"
         if style == "textured" and "snow_pack" not in self.textures:
             raise SystemExit("--snow textured needs textures/snow_pack.jpg in an asset folder")
-        if style == "proposed":
-            import proposed
-            return proposed.snow(self.textures)
         return {"plain": snow_plain, "textured": snow_textured}[style](self.textures)
 
     def material(self, kind, color=None):
@@ -468,13 +513,14 @@ class Stage:
             return
         read = lambda pin: pin.links[0].from_socket if pin.is_linked else tuple(pin.default_value)[:3] if pin.type == "RGBA" else pin.default_value
         color, rough = read(old.inputs["Base Color"]), read(old.inputs["Roughness"])
-        if material.name.split(".")[0] == "Rock" and "rock_color" in self.textures:
-            uv = s.vec("SCALE", s.node("TexCoord").outputs["UV"], 0.30)
-            paint = s.node("VertexColor").outputs[0]
-            stone = s.picture(load(self.textures["rock_color"], False), uv)
-            up = s.split(s.node("NewGeometry").outputs["Normal"])[2]
-            lies = limited(s, s.math("ADD", up, s.math("MULTIPLY", s.split(stone)[0], -1.1)), 7.0, -2.52)
-            color = s.mix(s.vec("MULTIPLY", stone, paint), (0.80, 0.85, 0.92), lies)
+        if material.name.split(".")[0] == "Rock" and "cliff" in self.textures:
+            walls = Walls(s)
+            layers = walls.color(load(self.textures["cliff"], True), 4.2, CLIFF_MEAN)
+            stone = s.vec("MULTIPLY", s.vec("SCALE", (0.104, 0.106, 0.120), s.math("MULTIPLY", layers[0], 2.0)), s.node("VertexColor").outputs[0])
+            lies = s.math("ADD", s.math("MULTIPLY", layers[1], 0.9), limited(s, walls.up, 3.0, -1.65))
+            lies = limited(s, s.math("ADD", lies, s.math("MULTIPLY", layers[0], -0.5)), 5.0, -1.0)
+            color = s.mix(stone, (0.80, 0.85, 0.92), lies)
+            rough = 0.86
         elif material.name.split(".")[0] == "Ice" and "ice_mask" in self.textures:
             built = ice_textured(self.textures)(s)
             color, rough = built["color"], built["rough"]

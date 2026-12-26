@@ -7,9 +7,11 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Course.h"
+#include "CourseMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -29,6 +31,10 @@ namespace
 		FLinearColor FogColor;
 		FLinearColor CloudColor; // Thin clouds far from the sun. They are brighter near the sun.
 	};
+
+	// The sea of cloud in the valley: the side to the sun, and the side away from it.
+	const FLinearColor CloudSeaLit(0.60f, 0.52f, 0.46f);
+	const FLinearColor CloudSeaShade(0.20f, 0.23f, 0.31f);
 
 	const FSkyLook SkyLooks[] = {
 		// Test Slope: clear day.
@@ -90,6 +96,12 @@ ACourseSky::ACourseSky()
 	Clouds->SetRelativeLocation(FVector(150000.0, 0.0, 320000.0)); // 3200 m above the start.
 	Clouds->SetRelativeScale3D(FVector(60000.0, 60000.0, 1.0));    // 60 km. The material hides the far edge.
 
+	CloudSea = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("CloudSea"));
+	CloudSea->SetupAttachment(RootComponent);
+	CloudSea->SetMobility(EComponentMobility::Movable);
+	CloudSea->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CloudSea->SetCastShadow(false);
+
 	Grade = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Grade"));
 	Grade->SetupAttachment(RootComponent);
 	Grade->bUnbound = true;
@@ -140,10 +152,18 @@ void ACourseSky::Apply()
 	Fog->SecondFogData.FogDensity = 0.06f;
 	Fog->SecondFogData.FogHeightFalloff = 0.5f;
 	Fog->SecondFogData.FogHeightOffset = -6000.0f;
+	if (C.CloudSea < 0)
+	{
+		// With a real sea of cloud, the fog stays under its top.
+		const double Finish = RiderSim::Slope::BaseHeight(C.Finish, RiderSim::Slope::Center(C.Finish));
+		Fog->SecondFogData.FogHeightOffset = static_cast<float>(100.0 * (C.CloudSea - 40.0 - Finish));
+	}
 	Fog->SetDirectionalInscatteringColor(FLinearColor(0.32f, 0.25f, 0.18f)); // Warm, like the sun after the air.
 	Fog->SetDirectionalInscatteringExponent(8.0f);
 	Fog->SetDirectionalInscatteringStartDistance(30000.0f);
 	Fog->MarkRenderStateDirty();
+
+	BuildCloudSea(-Sun->GetComponentRotation().Vector());
 
 	// Scripts/make_sky_materials.py makes this material.
 	if (UMaterialInterface* Thin = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_ThinCloud.M_ThinCloud"), nullptr, LOAD_NoWarn | LOAD_Quiet))
@@ -155,4 +175,33 @@ void ACourseSky::Apply()
 		Clouds->SetMaterial(0, Lit);
 		Clouds->SetVisibility(true);
 	}
+}
+
+void ACourseSky::BuildCloudSea(const FVector& ToSun)
+{
+	CloudSea->ClearAllMeshSections();
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Generated/M_CloudSea.M_CloudSea"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	const CourseMesh::Mesh Top = CourseMesh::MakeCloudSea();
+	if (!Material || Top.Triangles.empty())
+	{
+		return; // Only the fog fills the valley.
+	}
+	TArray<FVector> Vertices, Normals;
+	TArray<FLinearColor> Colors;
+	for (size_t Index = 0; Index < Top.Points.size(); ++Index)
+	{
+		const RiderSim::Vec& P = Top.Points[Index];
+		const RiderSim::Vec& N = Top.Normals[Index];
+		Vertices.Add(FVector(P.X, P.Y, P.Z) * 100.0);
+		Normals.Add(FVector(N.X, N.Y, N.Z));
+		// Red is the light of the sun on the cloud, 0 to 1. The material makes the colours from it.
+		const float Light = static_cast<float>(CourseMesh::CloudLight(N, {ToSun.X, ToSun.Y, ToSun.Z})) * (0.85f + 0.3f * Top.Colors[Index].R);
+		Colors.Add(FLinearColor(FMath::Min(Light, 1.0f), 0.0f, 0.0f, Top.Colors[Index].A));
+	}
+	const TArray<int32> Triangles(Top.Triangles.data(), static_cast<int32>(Top.Triangles.size()));
+	CloudSea->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, TArray<FVector2D>(), Colors, TArray<FProcMeshTangent>(), false);
+	UMaterialInstanceDynamic* Lit = UMaterialInstanceDynamic::Create(Material, this);
+	Lit->SetVectorParameterValue(TEXT("LitColor"), CloudSeaLit);
+	Lit->SetVectorParameterValue(TEXT("ShadeColor"), CloudSeaShade);
+	CloudSea->SetMaterial(0, Lit);
 }

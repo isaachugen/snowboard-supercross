@@ -452,6 +452,7 @@ def main():
                  f"\t\tC.Bank = {course.get('bank', 0)};",
                  f"\t\tC.Props = Scenery::{course['props']};",
                  f"\t\tC.Density = {course['density']};",
+                 *([f"\t\tC.CloudSea = {course['cloud_sea']};"] if "cloud_sea" in course else []),
                  "\t\tC.Red = %g; C.Green = %g; C.Blue = %g;" % course["tint"],
                  f"\t\tC.Ramps = {numbers(course['ramps'])};",
                  f"\t\tC.Rails = {numbers(course['rails'])};",

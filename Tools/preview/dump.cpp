@@ -405,7 +405,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 				const double X = Snow::StartX + CellX, Y = Snow::StartY + CellY;
 				M.Points.push_back({X, Y, Slope::Height(X, Y)});
 				M.Normals.push_back(Snow::ShadeNormal(X, Y));
-				M.Colors.push_back(Snow::SnowColor(X, Y, M.Normals.back()));
+				M.Colors.push_back(Snow::ShownColor(X, Y, M.Normals.back()));
 				if (I == Snow::BandCells || J == Snow::Across || Slope::IsDrop(X + 0.5, Y + 0.5)
 					|| Fine.count({CellX / Snow::TileCells, CellY / Snow::TileCells})) continue;
 				const int A = I * (Snow::Across + 1) + J, Down = A + Snow::Across + 1;
@@ -429,7 +429,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 				M.Points.push_back({X, Y, Slope::Height(X, Y) + Offset});
 				M.Normals.push_back(Vec{N.X / N.Z - (T.Offset(I1, J) - T.Offset(I0, J)) / ((I1 - I0) * CellSize),
 					N.Y / N.Z - (T.Offset(I, J1) - T.Offset(I, J0)) / ((J1 - J0) * CellSize), 1}.Unit());
-				Snow::Color C = Snow::SnowColor(X, Y, N);
+				Snow::Color C = Snow::ShownColor(X, Y, N);
 				const float P = static_cast<float>(0.6 * std::clamp(-Offset / 0.16, 0.0, 1.0));
 				C = {C.R + (0.42f - C.R) * P, C.G + (0.53f - C.G) * P, C.B + (0.68f - C.B) * P, C.A * (1 - P)};
 				M.Colors.push_back(C);
@@ -441,6 +441,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 	}
 	WriteMesh("track", "snow", M, true);
 	WriteMesh("far", "snow", Snow::MakeFar(), false);
+	WriteMesh("cloudsea", "cloud", Snow::MakeCloudSea(), false);
 }
 
 static void WriteIce()
@@ -476,7 +477,7 @@ static void WriteIce()
 				const double X = Side == 0 ? LipX - Undercut - 0.5 : LipX + Slope::DropLength, Y = RampY - Half + Column;
 				Floor.Points.push_back({X, Y, Slope::BaseHeight(X, Y)});
 				Floor.Normals.push_back(Vec{Slope::Active().Grade, 0, 1}.Unit());
-				Floor.Colors.push_back(Snow::SnowColor(X, Y, Floor.Normals.back()));
+				Floor.Colors.push_back(Snow::ShownColor(X, Y, Floor.Normals.back()));
 				const int K = FloorBase + Column, After = K + Columns + 1;
 				if (Side == 0 && Column < Columns) Floor.Triangles.insert(Floor.Triangles.end(), {K, K + 1, After, K + 1, After + 1, After});
 			}
@@ -596,7 +597,8 @@ int main(int Count, char** Args)
 		if (bNow)
 		{
 			const double Carve = std::abs(In.Steer);
-			if (!bOnSnow && V.Rider.Impact > 0.15) Press(V.Track, V.Rider.Pos, V.Rider.Pos, 0.4 + 0.6 * V.Rider.Impact, 0.16 + 0.16 * V.Rider.Impact);
+			const Vec Along = Vec{V.Rider.Vel.X, V.Rider.Vel.Y, 0}.Unit() * 0.75;
+			if (!bOnSnow && V.Rider.Impact > 0.15) Press(V.Track, V.Rider.Pos - Along, V.Rider.Pos + Along, 0.4 + 0.6 * V.Rider.Impact, 0.16 + 0.16 * V.Rider.Impact);
 			Press(V.Track, bOnSnow ? Last : V.Rider.Pos, V.Rider.Pos, 0.20 + 0.10 * Carve, 0.14 + 0.08 * Carve);
 		}
 		bOnSnow = bNow;
@@ -614,8 +616,8 @@ int main(int Count, char** Args)
 	V.Steer = In.Steer;
 
 	const RiderSim::Rider& R = V.Rider;
-	// PREVIEW_CAMERA="eye,target": other heights than 3 m and 1 m above the rider, to try another view angle.
-	double EyeUp = 3, TargetUp = 1;
+	// PREVIEW_CAMERA="eye,target": other heights than 2.5 m and 3.4 m above the rider, to try another view angle.
+	double EyeUp = 2.5, TargetUp = 3.4;
 	if (const char* Try = std::getenv("PREVIEW_CAMERA")) std::sscanf(Try, "%lf,%lf", &EyeUp, &TargetUp);
 	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, EyeUp};
 	Eye.Z = std::max(Eye.Z, Slope::Height(Eye.X, Eye.Y) + 0.9);

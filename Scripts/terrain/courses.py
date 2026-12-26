@@ -10,6 +10,7 @@ shrink   Real metres for one game metre. tall: height scale.
 form     'valley' follows the lowest line of the real ground, 'ridge' the highest line.
 grade    Steepness along the centre line: (x, grade).
 floor    Half width of the rideable floor: (x, left, right).
+cloud_sea  Height of a sea of cloud. OpenValley() in Course.h opens the mountains around it. Default: none.
 ramps    x, off, length, height, half width. The lip is at x + length. Whole metres only.
 rails    x0, off0, x1, off1.
 groves   Scenery between two routes: x0, x1, off, half width.
@@ -40,7 +41,7 @@ COURSES = [
         idea="A fast forest valley. The creek divides it two times: the creek bed is smooth and fast, the bank has jumps.",
         place=(46.87873, 12.40356, 0), shrink=1.20, tall=1.0, form="valley",
         finish=3050, follow=0.75, seed=11,
-        props="Trees", density=0.62, tint=(0.98, 0.97, 0.95), edge=45,
+        props="Trees", density=0.62, tint=(0.98, 0.98, 0.97), edge=45,
         grade=[(0, .46), (250, .43), (560, .40), (1050, .42), (1250, .36), (1650, .45), (2100, .39), (2350, .43), (2700, .40), (2910, .39), (3050, .17)],
         floor=[(0, 50, 50), (300, 42, 46), (560, 52, 50), (1000, 50, 52), (1250, 32, 40), (1450, 42, 30), (1750, 50, 50), (2230, 50, 52),
                (2400, 40, 40), (2650, 46, 30), (2850, 40, 46), (3000, 64, 64), (3700, 70, 70)],
@@ -70,7 +71,7 @@ COURSES = [
         idea="A narrow glacier canyon. The floor is the fast line. Two ledges climb the walls and end high above it.",
         place=(46.75421, 12.83100, 40), shrink=1.32, tall=0.92, form="valley",
         finish=2900, follow=0.8, seed=23,
-        props="IceSpires", density=0.34, tint=(0.78, 0.90, 1.0), edge=22,
+        props="IceSpires", density=0.34, tint=(0.88, 0.95, 1.0), edge=22,
         grade=[(0, .44), (300, .42), (700, .38), (1150, .44), (1500, .40), (2000, .42), (2350, .44), (2760, .42), (2900, .17)],
         floor=[(0, 34, 34), (250, 24, 24), (520, 20, 20), (900, 17, 24), (1250, 22, 20), (1420, 26, 26), (1750, 22, 16), (2100, 20, 20),
                (2320, 26, 26), (2620, 22, 22), (2810, 68, 68), (3550, 72, 72)],
@@ -100,7 +101,7 @@ COURSES = [
         idea="The crest of a high ridge with open air on both sides. Cornice drops, a rock horn, and the largest jumps.",
         place=(37.66426, -107.62207, 280), begin=380, shrink=1.10, tall=1.36, form="ridge",
         finish=3400, follow=0.8, seed=37,
-        props="Rocks", density=0.42, tint=(1.0, 0.94, 0.88), edge=50,
+        props="Rocks", density=0.42, tint=(0.98, 0.97, 0.97), edge=50, cloud_sea=-1760,
         grade=[(0, .46), (400, .42), (1000, .44), (1250, .40), (1700, .42), (2150, .44), (2600, .40), (3000, .46), (3250, .43), (3400, .17)],
         floor=[(0, 60, 60), (500, 56, 60), (1200, 60, 60), (1700, 62, 60), (2000, 52, 52), (2300, 58, 60), (2800, 60, 58), (3350, 66, 66), (4000, 70, 70)],
         wall=dict(gain=1.0, least=0.0, most=1.3), rough=1.3,
@@ -133,7 +134,7 @@ COURSES = [
         idea="A stair of four wide snow bowls at dusk. Each bowl is a rest, and ends at a headwall with three gates.",
         place=(37.87919, -107.82257, 20), shrink=1.15, tall=1.1, form="valley",
         finish=3250, follow=0.5, seed=53,
-        props="Rocks", density=0.30, tint=(0.90, 0.87, 1.0), edge=52,
+        props="Rocks", density=0.30, tint=(0.95, 0.95, 1.0), edge=52,
         grade=[(0, .46), (260, .36), (480, .30), (640, .42), (960, .30), (1230, .30), (1400, .42), (1700, .30), (1950, .31), (2120, .42),
                (2420, .30), (2680, .32), (2850, .44), (3100, .42), (3250, .17)],
         floor=[(0, 44, 44), (300, 58, 60), (560, 46, 46), (700, 40, 40), (1000, 62, 60), (1280, 50, 50), (1420, 38, 42), (1700, 60, 64),
