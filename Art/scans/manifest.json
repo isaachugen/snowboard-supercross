@@ -1,0 +1,1053 @@
+{
+ "units": "metres",
+ "up": "Z after import (the glb files use Y up)",
+ "assets": [
+  {
+   "name": "cliff_blocks",
+   "file": "cliff_blocks.glb",
+   "triangles": 11999,
+   "size_m": [
+    8.28,
+    4.39,
+    5.04
+   ],
+   "below_ground_m": 0.19,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_cliff_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Rico Cilliers",
+   "far": "cliff_blocks_far",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_blocks_far",
+   "file": "cliff_blocks_far.glb",
+   "triangles": 450,
+   "size_m": [
+    8.27,
+    4.41,
+    4.98
+   ],
+   "below_ground_m": 0.17,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_cliff_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Rico Cilliers",
+   "far_of": "cliff_blocks",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_ledge",
+   "file": "cliff_ledge.glb",
+   "triangles": 8999,
+   "size_m": [
+    4.95,
+    3.83,
+    3.66
+   ],
+   "below_ground_m": 0.14,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/rock_face_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi",
+   "far": "cliff_ledge_far",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_ledge_far",
+   "file": "cliff_ledge_far.glb",
+   "triangles": 449,
+   "size_m": [
+    4.94,
+    3.8,
+    3.66
+   ],
+   "below_ground_m": 0.14,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/rock_face_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi",
+   "far_of": "cliff_ledge",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_long",
+   "file": "cliff_long.glb",
+   "triangles": 14999,
+   "size_m": [
+    40.96,
+    8.63,
+    10.39
+   ],
+   "below_ground_m": 0.4,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/coastal_cliff_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "far": "cliff_long_far",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_long_far",
+   "file": "cliff_long_far.glb",
+   "triangles": 450,
+   "size_m": [
+    40.85,
+    8.72,
+    10.21
+   ],
+   "below_ground_m": 0.37,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/coastal_cliff_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "far_of": "cliff_long",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_tower",
+   "file": "cliff_tower.glb",
+   "triangles": 15000,
+   "size_m": [
+    10.21,
+    5.25,
+    10.57
+   ],
+   "below_ground_m": 0.39,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/mountainside"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi, Rico Cilliers",
+   "far": "cliff_tower_far",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_tower_far",
+   "file": "cliff_tower_far.glb",
+   "triangles": 450,
+   "size_m": [
+    10.17,
+    5.21,
+    10.46
+   ],
+   "below_ground_m": 0.35,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/mountainside"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi, Rico Cilliers",
+   "far_of": "cliff_tower",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_wall",
+   "file": "cliff_wall.glb",
+   "triangles": 14999,
+   "size_m": [
+    20.22,
+    6.6,
+    7.35
+   ],
+   "below_ground_m": 0.29,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_cliff_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi, Rico Cilliers",
+   "far": "cliff_wall_far",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "cliff_wall_far",
+   "file": "cliff_wall_far.glb",
+   "triangles": 448,
+   "size_m": [
+    20.2,
+    6.44,
+    7.27
+   ],
+   "below_ground_m": 0.23,
+   "category": "cliff",
+   "suggested_scale": [
+    1,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_cliff_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi, Rico Cilliers",
+   "far_of": "cliff_wall",
+   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+  },
+  {
+   "name": "fir_mid",
+   "file": "fir_mid.glb",
+   "triangles": 4232,
+   "size_m": [
+    4.77,
+    4.42,
+    10.5
+   ],
+   "below_ground_m": 1.66,
+   "category": "tree",
+   "suggested_scale": [
+    0.8,
+    1.35
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/fir_sapling_medium",
+    "https://polyhaven.com/a/pine_bark"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel, Rico Cilliers; Dimitrios Savva",
+   "far": "fir_mid_far",
+   "note": "Alpha-cut cards."
+  },
+  {
+   "name": "fir_mid_far",
+   "file": "fir_mid_far.glb",
+   "triangles": 8,
+   "size_m": [
+    4.71,
+    4.71,
+    9.41
+   ],
+   "below_ground_m": 0,
+   "category": "tree",
+   "suggested_scale": [
+    0.8,
+    1.35
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/fir_sapling_medium",
+    "https://polyhaven.com/a/pine_bark"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel, Rico Cilliers; Dimitrios Savva",
+   "far_of": "fir_mid",
+   "note": "Alpha-cut cards."
+  },
+  {
+   "name": "fir_tall",
+   "file": "fir_tall.glb",
+   "triangles": 4952,
+   "size_m": [
+    6.53,
+    6.09,
+    14.98
+   ],
+   "below_ground_m": 1.46,
+   "category": "tree",
+   "suggested_scale": [
+    0.8,
+    1.35
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/fir_sapling_medium",
+    "https://polyhaven.com/a/pine_bark"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel, Rico Cilliers; Dimitrios Savva",
+   "far": "fir_tall_far",
+   "note": "Alpha-cut cards."
+  },
+  {
+   "name": "fir_tall_far",
+   "file": "fir_tall_far.glb",
+   "triangles": 8,
+   "size_m": [
+    6.76,
+    6.76,
+    13.52
+   ],
+   "below_ground_m": 0,
+   "category": "tree",
+   "suggested_scale": [
+    0.8,
+    1.35
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/fir_sapling_medium",
+    "https://polyhaven.com/a/pine_bark"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel, Rico Cilliers; Dimitrios Savva",
+   "far_of": "fir_tall",
+   "note": "Alpha-cut cards."
+  },
+  {
+   "name": "fir_young",
+   "file": "fir_young.glb",
+   "triangles": 2552,
+   "size_m": [
+    1.97,
+    2.19,
+    4.06
+   ],
+   "below_ground_m": 0.73,
+   "category": "tree",
+   "suggested_scale": [
+    0.8,
+    1.35
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/fir_sapling_medium",
+    "https://polyhaven.com/a/pine_bark"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel, Rico Cilliers; Dimitrios Savva",
+   "note": "Alpha-cut cards."
+  },
+  {
+   "name": "log_fallen",
+   "file": "log_fallen.glb",
+   "triangles": 6000,
+   "size_m": [
+    4.06,
+    1.06,
+    1.06
+   ],
+   "below_ground_m": 0.13,
+   "category": "dead wood",
+   "suggested_scale": [
+    0.8,
+    1.4
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/dead_tree_trunk_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Rico Cilliers",
+   "far": "log_fallen_far"
+  },
+  {
+   "name": "log_fallen_far",
+   "file": "log_fallen_far.glb",
+   "triangles": 450,
+   "size_m": [
+    4.03,
+    0.83,
+    1.03
+   ],
+   "below_ground_m": 0.1,
+   "category": "dead wood",
+   "suggested_scale": [
+    0.8,
+    1.4
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/dead_tree_trunk_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Rico Cilliers",
+   "far_of": "log_fallen"
+  },
+  {
+   "name": "log_straight",
+   "file": "log_straight.glb",
+   "triangles": 4000,
+   "size_m": [
+    3.05,
+    0.28,
+    0.3
+   ],
+   "below_ground_m": 0.04,
+   "category": "dead wood",
+   "suggested_scale": [
+    0.8,
+    1.4
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/dead_tree_trunk"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "far": "log_straight_far"
+  },
+  {
+   "name": "log_straight_far",
+   "file": "log_straight_far.glb",
+   "triangles": 448,
+   "size_m": [
+    3.04,
+    0.27,
+    0.3
+   ],
+   "below_ground_m": 0.04,
+   "category": "dead wood",
+   "suggested_scale": [
+    0.8,
+    1.4
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/dead_tree_trunk"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "far_of": "log_straight"
+  },
+  {
+   "name": "mat_fabric_tech",
+   "file": "mat_fabric_tech.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/scuba_suede"
+   ],
+   "licence": "CC0 1.0",
+   "author": "colormass, Rico Cilliers",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_ice",
+   "file": "mat_ice.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/marble_cliff_05"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Amal Kumar",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_metal_plate",
+   "file": "mat_metal_plate.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/blue_metal_plate"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_metal_roof",
+   "file": "mat_metal_roof.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/box_profile_metal_sheet"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Amal Kumar",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_rock_cliff",
+   "file": "mat_rock_cliff.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/marble_cliff_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Amal Kumar",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_rock_grey",
+   "file": "mat_rock_grey.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/marble_cliff_05"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Amal Kumar",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_snow_clean",
+   "file": "mat_snow_clean.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_snow_packed",
+   "file": "mat_snow_packed.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "mat_wood_planks",
+   "file": "mat_wood_planks.glb",
+   "triangles": 2,
+   "size_m": [
+    2,
+    2,
+    0
+   ],
+   "below_ground_m": 0,
+   "category": "material",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "any",
+   "source_urls": [
+    "https://polyhaven.com/a/weathered_planks"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi, Dimitrios Savva",
+   "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "rock_block",
+   "file": "rock_block.glb",
+   "triangles": 6000,
+   "size_m": [
+    2.4,
+    3.06,
+    1.51
+   ],
+   "below_ground_m": 0.12,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_03"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Dario Barresi",
+   "far": "rock_block_far",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_block_far",
+   "file": "rock_block_far.glb",
+   "triangles": 450,
+   "size_m": [
+    2.39,
+    3.05,
+    1.48
+   ],
+   "below_ground_m": 0.11,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_03"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Dario Barresi",
+   "far_of": "rock_block",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_boulder_a",
+   "file": "rock_boulder_a.glb",
+   "triangles": 6000,
+   "size_m": [
+    1.28,
+    1.83,
+    1.01
+   ],
+   "below_ground_m": 0.1,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/boulder_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rico Cilliers",
+   "far": "rock_boulder_a_far",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_boulder_a_far",
+   "file": "rock_boulder_a_far.glb",
+   "triangles": 450,
+   "size_m": [
+    1.24,
+    1.79,
+    1.0
+   ],
+   "below_ground_m": 0.09,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/boulder_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rico Cilliers",
+   "far_of": "rock_boulder_a",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_cluster",
+   "file": "rock_cluster.glb",
+   "triangles": 8000,
+   "size_m": [
+    2.53,
+    1.23,
+    0.92
+   ],
+   "below_ground_m": 0.11,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Greg Zaal, Rico Cilliers",
+   "far": "rock_cluster_far",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_cluster_far",
+   "file": "rock_cluster_far.glb",
+   "triangles": 450,
+   "size_m": [
+    2.52,
+    1.23,
+    0.88
+   ],
+   "below_ground_m": 0.09,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Greg Zaal, Rico Cilliers",
+   "far_of": "rock_cluster",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_dome",
+   "file": "rock_dome.glb",
+   "triangles": 6000,
+   "size_m": [
+    2.52,
+    2.5,
+    1.96
+   ],
+   "below_ground_m": 0.14,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_04"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden",
+   "far": "rock_dome_far",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_dome_far",
+   "file": "rock_dome_far.glb",
+   "triangles": 450,
+   "size_m": [
+    2.5,
+    2.5,
+    1.93
+   ],
+   "below_ground_m": 0.13,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_04"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden",
+   "far_of": "rock_dome",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_mossy_b",
+   "file": "rock_mossy_b.glb",
+   "triangles": 5999,
+   "size_m": [
+    2.13,
+    1.96,
+    1.78
+   ],
+   "below_ground_m": 0.21,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/rock_moss_set_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Kless Gyzen",
+   "far": "rock_mossy_b_far",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_mossy_b_far",
+   "file": "rock_mossy_b_far.glb",
+   "triangles": 449,
+   "size_m": [
+    2.13,
+    1.96,
+    1.76
+   ],
+   "below_ground_m": 0.2,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/rock_moss_set_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Kless Gyzen",
+   "far_of": "rock_mossy_b",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_shard",
+   "file": "rock_shard.glb",
+   "triangles": 5000,
+   "size_m": [
+    0.67,
+    1.21,
+    0.68
+   ],
+   "below_ground_m": 0.09,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_06"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Greg Zaal, Jenelle van Heerden",
+   "far": "rock_shard_far",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_shard_far",
+   "file": "rock_shard_far.glb",
+   "triangles": 448,
+   "size_m": [
+    0.66,
+    1.21,
+    0.67
+   ],
+   "below_ground_m": 0.09,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_06"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Greg Zaal, Jenelle van Heerden",
+   "far_of": "rock_shard",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_slab",
+   "file": "rock_slab.glb",
+   "triangles": 5000,
+   "size_m": [
+    1.36,
+    0.75,
+    0.56
+   ],
+   "below_ground_m": 0.09,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_05"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Dario Barresi",
+   "far": "rock_slab_far",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "rock_slab_far",
+   "file": "rock_slab_far.glb",
+   "triangles": 450,
+   "size_m": [
+    1.36,
+    0.74,
+    0.56
+   ],
+   "below_ground_m": 0.09,
+   "category": "rock",
+   "suggested_scale": [
+    0.7,
+    3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/namaqualand_boulder_05"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Jenelle van Heerden, Dario Barresi",
+   "far_of": "rock_slab",
+   "note": "Sink it 5 to 20 cm. The base can be open."
+  },
+  {
+   "name": "stump_a",
+   "file": "stump_a.glb",
+   "triangles": 5999,
+   "size_m": [
+    1.42,
+    1.59,
+    0.57
+   ],
+   "below_ground_m": 0.08,
+   "category": "dead wood",
+   "suggested_scale": [
+    0.7,
+    1.3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/tree_stump_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "far": "stump_a_far",
+   "note": "Has a snow mound. Sink the edge."
+  },
+  {
+   "name": "stump_a_far",
+   "file": "stump_a_far.glb",
+   "triangles": 449,
+   "size_m": [
+    1.42,
+    1.59,
+    0.57
+   ],
+   "below_ground_m": 0.08,
+   "category": "dead wood",
+   "suggested_scale": [
+    0.7,
+    1.3
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/tree_stump_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "far_of": "stump_a",
+   "note": "Has a snow mound. Sink the edge."
+  }
+ ]
+}
