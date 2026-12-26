@@ -512,7 +512,7 @@ private:
 		{
 			const double Scale = std::clamp(Tall * Size / (0.72 * HeightOf(Model)), 1.0, 6.4);
 			const Fit F = FitCliff(Model, X, Side, Distance + 0.3 * Model.Radius * Scale, Scale, How);
-			if (F.Part <= 0 || F.Tall < 0.5 * Tall || AboveCourse(F.Best) < Above) continue;
+			if (F.Part <= 0 || F.Tall < 0.5 * Tall || AboveCourse(F.Best) < Above || std::min(F.Tall, AboveCourse(F.Best)) > 42) continue;
 			Items.push_back(F.Best);
 			return &Items.back();
 		}
@@ -522,7 +522,7 @@ private:
 	/** Several cliffs that grow into each other: one summit, lower parts at its sides, broken rock below. */
 	bool Massif(double X, double Side, double Distance, double Tall, int Parts, bool bWide)
 	{
-		static const char* const Summits[] = {"cliff_tower", "cliff_wall", "cliff_tower", "cliff_wall"};
+		static const char* const Summits[] = {"cliff_wall", "cliff_blocks", "cliff_wall", "cliff_long"};
 		static const char* const Flanks[] = {"cliff_wall", "cliff_blocks", "cliff_tower", "cliff_wall", "cliff_ledge"};
 		const Style Close{true, 0.36, 0.68, 0.035, 41};
 		const Shape* Before = bWide ? &Find("cliff_long") : &Pick(Summits);
