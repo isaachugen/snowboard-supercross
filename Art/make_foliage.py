@@ -6,6 +6,8 @@
 
 Needs bpy, numpy and pillow. The mask is a second JPG, because JPG has no alpha.
 """
+import io
+import json
 import math
 import os
 import random
@@ -274,47 +276,53 @@ def blur(a, wide):
     return np.fft.ifft2(np.fft.fft2(a) * keep).real.astype(np.float32)
 
 
+def scan_pictures(name):
+    """The pictures inside one file of Art/scans, by name."""
+    with open(os.path.join(HERE, "scans", name + ".glb"), "rb") as file:
+        data = file.read()
+    long = int.from_bytes(data[12:16], "little")
+    info, rest = json.loads(data[20:20 + long]), data[28 + long:]
+    found = {}
+    for image in info["images"]:
+        view = info["bufferViews"][image["bufferView"]]
+        start = view.get("byteOffset", 0)
+        found[image["name"]] = Image.open(io.BytesIO(rest[start:start + view["byteLength"]])).convert("RGB")
+    return found
+
+
 def cliff(size):
-    """Dark rock with horizontal layers, blocks and cracks. The picture repeats, up is up, and it covers 8 m or more.
-    cliff.jpg: red = brightness (middle 0.5), green = ledges where snow lies, blue = cracks."""
-    rng = np.random.default_rng(51)
-    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
-    down = y + 62 * tile_noise(size, 2, 52, 3) + 7 * tile_noise(size, 9, 53, 3)
-    along = x + 9 * tile_noise(size, 6, 54, 3)
-    height, tone, crack = (np.zeros((size, size), np.float32) for _ in range(3))
-    for layers, deep, blocks in ((17, 1.0, True), (31, 0.16, False)):
-        thick = rng.uniform(0.35, 1.8, layers) ** 1.3
-        edges = np.concatenate([[0], np.cumsum(thick) / thick.sum() * size])
-        inside = down % size
-        index = np.clip(np.searchsorted(edges, inside, side="right") - 1, 0, layers - 1)
-        height += deep * rng.uniform(-1, 1, layers)[index]
-        tone += (deep if blocks else 0.05) * rng.uniform(-1, 1, layers)[index]
-        near = np.minimum(inside - edges[index], edges[index + 1] - inside)
-        crack = np.maximum(crack, (0.75 if blocks else 0.09) * np.exp(-near / 2.0))
-        if not blocks:
-            continue
-        for layer in range(layers):
-            mask = index == layer
-            cuts = np.sort(rng.uniform(0, size, rng.integers(4, 11)))
-            place = (along + (inside - edges[layer]) * rng.uniform(-0.5, 0.5)) % size
-            k = np.searchsorted(cuts, place) % len(cuts)
-            gap = np.min(np.abs((place[..., None] - cuts + size / 2) % size - size / 2), axis=2)
-            height += mask * 0.55 * rng.uniform(-1, 1, len(cuts))[k]
-            tone += mask * 0.35 * rng.uniform(-1, 1, len(cuts))[k]
-            crack = np.maximum(crack, mask * 0.8 * np.exp(-gap / 1.8))
-    height += 0.45 * tile_noise(size, 7, 55, 4) - 0.9 * crack
-    height = blur(height, 0.9)
-    # The fine detail is from the CC0 cliff photo.
-    photo = np.asarray(Image.open(os.path.join(OUT, "rock_color.jpg")).convert("L"), np.float32) / 255
-    detail = photo - blur(photo, 40)
-    bright = 0.52 + 0.17 * tone + 0.10 * tile_noise(size, 3, 57, 4) + 1.05 * detail - 0.30 * crack + 0.12 * (height - blur(height, 14))
-    slope = blur(np.roll(height, -3, 0) - np.roll(height, 3, 0), 3.2)  # More height further down: the surface looks up.
-    ledge = np.clip((slope - 0.13) * 6.0, 0, 1) * np.clip(0.60 + 1.5 * tile_noise(size, 4, 56, 4), 0, 1)
-    save("cliff.jpg", np.dstack([bright, blur(ledge, 0.8), crack]), 84, True)
-    normal = to_normal(height * 7, 0.5) * 2 - 1
-    small = np.asarray(Image.open(os.path.join(OUT, "rock_normal.jpg")).convert("RGB"), np.float32) / 127.5 - 1
-    normal[..., :2] = normal[..., :2] * 0.75 + small[..., :2] * 0.6
-    save("cliff_normal.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 86, True)
+    """Dark cliff: a few thick layers with torn edges, blocks and strong upright cracks. The picture repeats, and up is up.
+    The material uses it at 8 m and at 140 m.
+    cliff.jpg: red = brightness (middle 0.5), green = ledges where snow lies, blue = soft clouds for snow in gullies."""
+    rng = np.random.default_rng(53)
+    y = np.mgrid[0:size, 0:size][0].astype(np.float32)
+    down = y + 45 * tile_noise(size, 2, 52, 3) + 16 * tile_noise(size, 7, 53, 5, power=1.4)
+    layers = 9
+    thick = rng.uniform(0.25, 1.6, layers) ** 1.5
+    edges = np.concatenate([[0], np.cumsum(thick) / thick.sum() * size])
+    inside = down % size
+    index = np.clip(np.searchsorted(edges, inside, side="right") - 1, 0, layers - 1)
+    step, tone = rng.uniform(-1, 1, layers)[index], rng.uniform(-1, 1, layers)[index]
+    # The line between two layers is open in some places and closed in others.
+    gap = np.minimum(inside - edges[index], edges[index + 1] - inside)
+    line = np.exp(-gap / 3.0) * np.clip(0.35 + 1.1 * tile_noise(size, 4, 58, 4), 0, 1)
+    # Blocks, cracks and stains are from the CC0 cliff photo of mat_rock_cliff.
+    photos = scan_pictures("mat_rock_cliff")
+    photo = np.asarray(photos["T_rock_cliff_color"].resize((size, size), Image.LANCZOS).convert("L"), np.float32) / 255
+    photo = photo / blur(photo, 160)
+    crack = np.clip((0.80 - photo) * 2.2, 0, 1)
+    broad = tile_noise(size, 1, 57, 3)  # Large light and dark areas.
+    bright = 0.50 + 0.55 * (photo - 1) + 0.07 * tone + 0.13 * broad - 0.22 * line - 0.15 * crack
+    height = blur(1.0 * step + 0.9 * (photo - 1) - 0.7 * line - 0.8 * crack + 0.25 * tile_noise(size, 7, 55, 4), 0.9)
+    slope = blur(np.roll(height, -3, 0) - np.roll(height, 3, 0), 3.0)  # More height further down: the surface looks up.
+    ledge = np.clip((slope - 0.12) * 5.0, 0, 1) * np.clip(0.55 + 1.6 * tile_noise(size, 4, 56, 4), 0, 1)
+    clouds = np.clip(0.5 + 0.5 * tile_noise(size, 2, 3), 0, 1)
+    save("cliff.jpg", np.dstack([bright, blur(ledge, 0.8), clouds]), 84, True)
+    normal = to_normal(height * 6, 0.5) * 2 - 1
+    small = np.asarray(photos["T_rock_cliff_normal"].resize((size, size), Image.LANCZOS), np.float32) / 127.5 - 1
+    normal[..., 0] = normal[..., 0] * 0.6 + small[..., 0] * 0.9
+    normal[..., 1] = normal[..., 1] * 0.6 - small[..., 1] * 0.9  # In the scans, green is up.
+    save("cliff_normal.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 84, True)
 
 
 def surfaces():
@@ -371,7 +379,13 @@ def surfaces():
         wave = row * count + 0.45 * tile_noise(n, 3, seed, 3)
         height += size_cm * (np.sin(2 * np.pi * wave) + 0.35 * np.sin(4 * np.pi * wave + 0.9)) * np.clip(0.45 + 0.6 * tile_noise(n, 2, seed + 5, 3), 0.05, 1)
     height += tile_noise(n, 5, 34, 4) * 1.6 + tile_noise(n, 60, 35, 2, power=0.8) * 0.18
-    save("snow_ripple.jpg", to_normal(height, 0.5), 88, True)
+    # The small bumps of the CC0 snow (1.7 m) are in the same picture, so the material needs one read less.
+    ripple = Image.fromarray((to_normal(height, 0.5) * 255).astype(np.uint8)).resize((size, size), Image.BICUBIC)
+    normal = np.asarray(ripple, np.float32) / 127.5 - 1
+    fine = Image.open(os.path.join(OUT, "snow_normal.jpg")).convert("RGB").resize((400, 400), Image.LANCZOS)
+    fine = Image.fromarray(np.tile(np.asarray(fine), (3, 3, 1))).resize((size, size), Image.LANCZOS)
+    normal[..., :2] += 0.45 * (np.asarray(fine, np.float32)[..., :2] / 127.5 - 1)
+    save("snow_ripple.jpg", normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5, 84, True)
 
 
 # ---------------------------------------------------------------- Far trees

@@ -14,7 +14,7 @@ Downloaded files, from `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/
 `marble_cliff_03/marble_cliff_03_diff_1k.jpg`, `marble_cliff_03/marble_cliff_03_nor_dx_1k.jpg`, `marble_cliff_03/marble_cliff_03_rough_1k.jpg`.
 
 Changes: `Art/make_textures.py` removed the footprints and the large shapes from the snow, and most of the orange colour from the rock.
-`Art/make_foliage.py` makes `snow_pack.jpg`, `cliff.jpg` and `cliff_normal.jpg` from these pictures and our own patterns. The tree, ice and cloth pictures are completely our own.
+`Art/make_foliage.py` makes `snow_pack.jpg`, `snow_ripple.jpg`, `cliff.jpg` and `cliff_normal.jpg` from these pictures, from the CC0 cliff of `mat_rock_cliff` (Poly Haven "marble_cliff_01", see the list of scans below) and from our own patterns. The tree, ice and cloth pictures are completely our own.
 Poly Haven publishes all its assets as CC0. The licence page itself was not reachable from the cloud session, so it was not read there.
 
 Pose reference only (no file or picture is in this repository): The Camp of Champions Snowboard & Ski Summer Camp, Flickr, CC BY 2.0.
