@@ -114,9 +114,9 @@ def cloud_sea(material):
     bright = sky_node(material, clamp, -300, 100)
     sky_link(light, bright)
     lit = sky_node(material, unreal.MaterialExpressionVectorParameter, -450, -250, parameter_name="LitColor",
-                   default_value=unreal.LinearColor(0.60, 0.52, 0.46, 1.0))
+                   default_value=unreal.LinearColor(0.56, 0.49, 0.43, 1.0))
     shade = sky_node(material, unreal.MaterialExpressionVectorParameter, -450, -450, parameter_name="ShadeColor",
-                     default_value=unreal.LinearColor(0.20, 0.23, 0.31, 1.0))
+                     default_value=unreal.LinearColor(0.13, 0.16, 0.25, 1.0))
     color = sky_node(material, unreal.MaterialExpressionLinearInterpolate, -100, -200)
     sky_link(shade, color, "A")
     sky_link(lit, color, "B")
