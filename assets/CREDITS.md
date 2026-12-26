@@ -40,15 +40,24 @@ branches. `mat_snow_packed` has our own groomed ridges, and `mat_ice` is a marbl
 
 | Asset | Source | Author | Licence |
 |---|---|---|---|
+| barrel_wood | https://polyhaven.com/a/wine_barrel_01, https://polyhaven.com/a/snow_02 | James Ray Cock; Rob Tuytel | CC0 1.0 |
+| bench_log | https://polyhaven.com/a/wood_planks_grey, https://polyhaven.com/a/pine_bark, https://polyhaven.com/a/snow_02 | Rob Tuytel; Dimitrios Savva | CC0 1.0 |
+| cabin | https://polyhaven.com/a/wood_planks_grey, https://polyhaven.com/a/weathered_planks, https://polyhaven.com/a/pine_bark, https://polyhaven.com/a/marble_cliff_01, https://polyhaven.com/a/snow_02 | Rob Tuytel; Dario Barresi, Dimitrios Savva; Dimitrios Savva; Amal Kumar | CC0 1.0 |
 | cliff_blocks | https://polyhaven.com/a/namaqualand_cliff_01 | Jenelle van Heerden, Rico Cilliers | CC0 1.0 |
 | cliff_ledge | https://polyhaven.com/a/rock_face_01 | Dario Barresi | CC0 1.0 |
 | cliff_long | https://polyhaven.com/a/coastal_cliff_02 | Rob Tuytel | CC0 1.0 |
 | cliff_tower | https://polyhaven.com/a/mountainside | Dario Barresi, Rico Cilliers | CC0 1.0 |
 | cliff_wall | https://polyhaven.com/a/namaqualand_cliff_02 | Dario Barresi, Rico Cilliers | CC0 1.0 |
+| crate_wood | https://polyhaven.com/a/wooden_crate_01, https://polyhaven.com/a/snow_02 | James Ray Cock; Rob Tuytel | CC0 1.0 |
+| fence_rail | https://polyhaven.com/a/wood_planks_grey, https://polyhaven.com/a/pine_bark, https://polyhaven.com/a/snow_02 | Rob Tuytel; Dimitrios Savva | CC0 1.0 |
+| fence_snow | https://polyhaven.com/a/wood_planks_grey, https://polyhaven.com/a/snow_02 | Rob Tuytel | CC0 1.0 |
 | fir_mid | https://polyhaven.com/a/fir_sapling_medium, https://polyhaven.com/a/pine_bark | Rob Tuytel, Rico Cilliers; Dimitrios Savva | CC0 1.0 |
 | fir_tall | https://polyhaven.com/a/fir_sapling_medium, https://polyhaven.com/a/pine_bark | Rob Tuytel, Rico Cilliers; Dimitrios Savva | CC0 1.0 |
 | fir_young | https://polyhaven.com/a/fir_sapling_medium, https://polyhaven.com/a/pine_bark | Rob Tuytel, Rico Cilliers; Dimitrios Savva | CC0 1.0 |
+| lamp_post | https://polyhaven.com/a/street_lamp_01 | Josh Dean | CC0 1.0 |
+| lantern_wood | https://polyhaven.com/a/wooden_lantern_01 | James Ray Cock | CC0 1.0 |
 | log_fallen | https://polyhaven.com/a/dead_tree_trunk_02 | Jenelle van Heerden, Rico Cilliers | CC0 1.0 |
+| log_pile | https://polyhaven.com/a/weathered_planks, https://polyhaven.com/a/pine_bark, https://polyhaven.com/a/snow_02 | Dario Barresi, Dimitrios Savva; Dimitrios Savva; Rob Tuytel | CC0 1.0 |
 | log_straight | https://polyhaven.com/a/dead_tree_trunk | Rob Tuytel | CC0 1.0 |
 | mat_fabric_tech | https://polyhaven.com/a/scuba_suede | colormass, Rico Cilliers | CC0 1.0 |
 | mat_ice | https://polyhaven.com/a/marble_cliff_05 | Amal Kumar | CC0 1.0 |
@@ -59,6 +68,7 @@ branches. `mat_snow_packed` has our own groomed ridges, and `mat_ice` is a marbl
 | mat_snow_clean | https://polyhaven.com/a/snow_02 | Rob Tuytel | CC0 1.0 |
 | mat_snow_packed | https://polyhaven.com/a/snow_02 | Rob Tuytel | CC0 1.0 |
 | mat_wood_planks | https://polyhaven.com/a/weathered_planks | Dario Barresi, Dimitrios Savva | CC0 1.0 |
+| picnic_table | https://polyhaven.com/a/wooden_picnic_table, https://polyhaven.com/a/snow_02 | Ulan Cabanilla; Rob Tuytel | CC0 1.0 |
 | rock_block | https://polyhaven.com/a/namaqualand_boulder_03 | Jenelle van Heerden, Dario Barresi | CC0 1.0 |
 | rock_boulder_a | https://polyhaven.com/a/boulder_01 | Rico Cilliers | CC0 1.0 |
 | rock_cluster | https://polyhaven.com/a/namaqualand_boulder_02 | Greg Zaal, Rico Cilliers | CC0 1.0 |
@@ -67,3 +77,4 @@ branches. `mat_snow_packed` has our own groomed ridges, and `mat_ice` is a marbl
 | rock_shard | https://polyhaven.com/a/namaqualand_boulder_06 | Greg Zaal, Jenelle van Heerden | CC0 1.0 |
 | rock_slab | https://polyhaven.com/a/namaqualand_boulder_05 | Jenelle van Heerden, Dario Barresi | CC0 1.0 |
 | stump_a | https://polyhaven.com/a/tree_stump_01 | Rob Tuytel | CC0 1.0 |
+| trail_sign | https://polyhaven.com/a/wood_planks_grey, https://polyhaven.com/a/pine_bark, https://polyhaven.com/a/snow_02 | Rob Tuytel; Dimitrios Savva | CC0 1.0 |

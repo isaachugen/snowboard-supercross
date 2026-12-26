@@ -3,6 +3,79 @@
  "up": "Z after import (the glb files use Y up)",
  "assets": [
   {
+   "name": "barrel_wood",
+   "file": "barrel_wood.glb",
+   "triangles": 11150,
+   "size_m": [
+    0.74,
+    0.76,
+    0.91
+   ],
+   "below_ground_m": 0,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wine_barrel_01",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "James Ray Cock; Rob Tuytel"
+  },
+  {
+   "name": "bench_log",
+   "file": "bench_log.glb",
+   "triangles": 1004,
+   "size_m": [
+    1.9,
+    0.64,
+    0.99
+   ],
+   "below_ground_m": 0.01,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wood_planks_grey",
+    "https://polyhaven.com/a/pine_bark",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel; Dimitrios Savva"
+  },
+  {
+   "name": "cabin",
+   "file": "cabin.glb",
+   "triangles": 5936,
+   "size_m": [
+    7.59,
+    6.4,
+    5.6
+   ],
+   "below_ground_m": 0.0,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wood_planks_grey",
+    "https://polyhaven.com/a/weathered_planks",
+    "https://polyhaven.com/a/pine_bark",
+    "https://polyhaven.com/a/marble_cliff_01",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel; Dario Barresi, Dimitrios Savva; Dimitrios Savva; Amal Kumar"
+  },
+  {
    "name": "cliff_blocks",
    "file": "cliff_blocks.glb",
    "triangles": 11999,
@@ -243,6 +316,78 @@
    "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
   },
   {
+   "name": "crate_wood",
+   "file": "crate_wood.glb",
+   "triangles": 5261,
+   "size_m": [
+    0.83,
+    0.41,
+    0.39
+   ],
+   "below_ground_m": 0,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wooden_crate_01",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "James Ray Cock; Rob Tuytel"
+  },
+  {
+   "name": "fence_rail",
+   "file": "fence_rail.glb",
+   "triangles": 860,
+   "size_m": [
+    3.24,
+    0.3,
+    1.54
+   ],
+   "below_ground_m": 0.35,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wood_planks_grey",
+    "https://polyhaven.com/a/pine_bark",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel; Dimitrios Savva",
+   "note": "fence_rail has one post: repeat it every 3 m along X, then add a post at the end."
+  },
+  {
+   "name": "fence_snow",
+   "file": "fence_snow.glb",
+   "triangles": 168,
+   "size_m": [
+    2.54,
+    1.3,
+    2.07
+   ],
+   "below_ground_m": 0.31,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wood_planks_grey",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel",
+   "note": "fence_rail has one post: repeat it every 3 m along X, then add a post at the end."
+  },
+  {
    "name": "fir_mid",
    "file": "fir_mid.glb",
    "triangles": 4232,
@@ -367,6 +512,50 @@
    "note": "Alpha-cut cards."
   },
   {
+   "name": "lamp_post",
+   "file": "lamp_post.glb",
+   "triangles": 8000,
+   "size_m": [
+    0.7,
+    0.39,
+    3.87
+   ],
+   "below_ground_m": 0.0,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/street_lamp_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Josh Dean"
+  },
+  {
+   "name": "lantern_wood",
+   "file": "lantern_wood.glb",
+   "triangles": 4000,
+   "size_m": [
+    0.22,
+    0.23,
+    0.53
+   ],
+   "below_ground_m": 0,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wooden_lantern_01"
+   ],
+   "licence": "CC0 1.0",
+   "author": "James Ray Cock"
+  },
+  {
    "name": "log_fallen",
    "file": "log_fallen.glb",
    "triangles": 6000,
@@ -411,6 +600,30 @@
    "licence": "CC0 1.0",
    "author": "Jenelle van Heerden, Rico Cilliers",
    "far_of": "log_fallen"
+  },
+  {
+   "name": "log_pile",
+   "file": "log_pile.glb",
+   "triangles": 3406,
+   "size_m": [
+    2.23,
+    2.17,
+    1.46
+   ],
+   "below_ground_m": 0.3,
+   "category": "dead wood",
+   "suggested_scale": [
+    0.8,
+    1.4
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/weathered_planks",
+    "https://polyhaven.com/a/pine_bark",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Dario Barresi, Dimitrios Savva; Dimitrios Savva; Rob Tuytel"
   },
   {
    "name": "log_straight",
@@ -664,6 +877,29 @@
    "licence": "CC0 1.0",
    "author": "Dario Barresi, Dimitrios Savva",
    "note": "2 m square that carries a tiling material."
+  },
+  {
+   "name": "picnic_table",
+   "file": "picnic_table.glb",
+   "triangles": 7238,
+   "size_m": [
+    2.24,
+    3.02,
+    0.84
+   ],
+   "below_ground_m": 0,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wooden_picnic_table",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Ulan Cabanilla; Rob Tuytel"
   },
   {
    "name": "rock_block",
@@ -1048,6 +1284,30 @@
    "author": "Rob Tuytel",
    "far_of": "stump_a",
    "note": "Has a snow mound. Sink the edge."
+  },
+  {
+   "name": "trail_sign",
+   "file": "trail_sign.glb",
+   "triangles": 214,
+   "size_m": [
+    1.3,
+    0.34,
+    2.79
+   ],
+   "below_ground_m": 0.4,
+   "category": "prop",
+   "suggested_scale": [
+    1,
+    1
+   ],
+   "rotate": "yaw only (snow is on top)",
+   "source_urls": [
+    "https://polyhaven.com/a/wood_planks_grey",
+    "https://polyhaven.com/a/pine_bark",
+    "https://polyhaven.com/a/snow_02"
+   ],
+   "licence": "CC0 1.0",
+   "author": "Rob Tuytel; Dimitrios Savva"
   }
  ]
 }
