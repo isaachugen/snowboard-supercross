@@ -459,7 +459,7 @@ def rock(name, seed, lumps, faces):
         cuts = []
         for k in range(20):
             wild = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized()
-            d = (grain[k % 3] * rng.choice((-1, 1)) + wild * (0.45 if k < 14 else 2.5)).normalized()
+            d = (grain[k % 3] * rng.choice((-1, 1)) + wild * (0.60 if k < 11 else 2.5)).normalized()
             cuts.append((d, rng.uniform(0.60, 0.90)))
         shift = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
         shade = {}

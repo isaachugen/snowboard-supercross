@@ -234,7 +234,7 @@ def make(name, *builds):
 
 def stone_color(material, bright, gain, x, y):
     """Dark grey-brown. Bright: a number with the middle 1 / gain."""
-    return multiply(material, scaled(material, bright, gain, x, y), tint(material, 0.170, 0.155, 0.155, x, y + 100), x + 150, y)
+    return multiply(material, scaled(material, bright, gain, x, y), tint(material, 0.130, 0.119, 0.118, x, y + 100), x + 150, y)
 
 
 def snow_with_textures(material):
@@ -258,10 +258,10 @@ def snow_with_textures(material):
     course = node(material, unreal.MaterialExpressionVertexColor, -1300, -200)
     snow = multiply(material, course, white, -800, 0)
 
-    # Rock layers at two sizes: 8 m for near rocks and 90 m for mountains.
+    # Rock layers at two sizes: 8 m for near rocks and 140 m for mountains.
     walls = Walls(material, -3200, 1300)
     linear_near = walls.color(Textures["cliff"], 800.0, linear, 1300)
-    linear_far = walls.color(Textures["cliff"], 9000.0, linear, 1900)
+    linear_far = walls.color(Textures["cliff"], 14000.0, linear, 1900)
     dark = stone_color(material, multiply(material, pick(material, linear_near, "x", -1900, 1300), pick(material, linear_far, "x", -1900, 1900), -1700, 1400), 4.0, -1500, 1400)
     # Snow lies on the ledges and where the surface looks up.
     cover = add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.9, -1700, 1550), pick(material, linear_far, "y", -1900, 2050), -1500, 1600)
@@ -305,9 +305,9 @@ def ice_with_textures(material):
     need("ice_mask")
     material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
     linear = Sampler.SAMPLERTYPE_LINEAR_COLOR
-    top = Walls(material, -3200, 0).color(Textures["ice_mask"], 260.0, linear, 0)
+    top = Walls(material, -3200, 0).color(Textures["ice_mask"], 520.0, linear, 0)
     # The second layer is 35 cm behind the surface: soft dark clouds, cracks and trapped air.
-    deep = Walls(material, -3200, 900, 35.0).color(Textures["ice_mask"], 330.0, linear, 900)
+    deep = Walls(material, -3200, 900, 35.0).color(Textures["ice_mask"], 640.0, linear, 900)
     shade = node(material, unreal.MaterialExpressionVertexColor, -1900, 1700)
 
     size = limited(material, node(material, unreal.MaterialExpressionObjectRadius, -1900, 1900), 1.0 / 220.0, 0.0, -1700, 1900)
@@ -318,9 +318,9 @@ def ice_with_textures(material):
     thin = limited(material, add(material, thin, scaled(material, rim, 0.45, -1300, 2100), -1000, 1900), 1.0, 0.0, -850, 1900)
 
     # Surface: white cracks and a pale rim. Inside: darker clouds, soft cracks and bubbles.
-    pale = add(material, scaled(material, rim, 0.55, -1300, 400), scaled(material, pick(material, top, "x", -1450, 0), 0.50, -1300, 0), -1100, 200)
-    pale = add(material, pale, scaled(material, pick(material, deep, "x", -1450, 900), 0.28, -1300, 900), -1000, 300)
-    pale = add(material, pale, scaled(material, pick(material, deep, "z", -1450, 1000), 0.40, -1300, 1000), -900, 400)
+    pale = add(material, scaled(material, rim, 0.55, -1300, 400), scaled(material, pick(material, top, "x", -1450, 0), 0.34, -1300, 0), -1100, 200)
+    pale = add(material, pale, scaled(material, pick(material, deep, "x", -1450, 900), 0.16, -1300, 900), -1000, 300)
+    pale = add(material, pale, scaled(material, pick(material, deep, "z", -1450, 1000), 0.12, -1300, 1000), -900, 400)
     pale = limited(material, add(material, pale, scaled(material, thin, 0.30, -900, 550), -800, 400), 1.0, 0.0, -700, 400)
     inner = mix(material, tint(material, 0.015, 0.075, 0.150, -800, -350), tint(material, 0.070, 0.230, 0.350, -800, -200),
                 pick(material, deep, "y", -1450, 1100), -600, -250)

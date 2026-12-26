@@ -1,6 +1,6 @@
 """Makes two pictures to check the models: all models, and the rider poses from the C++ code.
 
-    python Art/render_sheets.py OUTPUT_FOLDER [contact] [poses] [grabs]
+    python Art/render_sheets.py OUTPUT_FOLDER [contact] [poses] [grabs] [signature] [game] [mountain] [levels] [ice-front] [ice-back]
 
 It loads the exported .glb files, so it also tests the export. It needs a C++ compiler for the poses.
 """
@@ -232,7 +232,7 @@ def grey(tree, value, color):
     return made.outputs[0]
 
 
-STONE = (0.170, 0.155, 0.155)
+STONE = (0.130, 0.119, 0.118)
 
 
 def stone(tree, shader, shade):
@@ -251,7 +251,7 @@ def stone(tree, shader, shade):
 def frozen(tree, shader, shade):
     """M_Ice. Cycles has no Subsurface model of Unreal, so a translucent layer shows the light from behind."""
     walls = Walls(tree)
-    top, deep = walls.color("ice_mask", 2.6), Walls(tree, 0.35).color("ice_mask", 3.3)
+    top, deep = walls.color("ice_mask", 5.2), Walls(tree, 0.35).color("ice_mask", 6.4)
     tint = tree.nodes.new("ShaderNodeVertexColor")
     tint.layer_name = shade
     layer = tree.nodes.new("ShaderNodeLayerWeight")
@@ -259,7 +259,7 @@ def frozen(tree, shader, shade):
     rim = math_node(tree, "POWER", layer.outputs["Facing"], 2.5)
     thin = total(tree, math_node(tree, "SUBTRACT", 1.0, tint.outputs["Alpha"]), times(tree, rim, 0.45))
     thin = limited(tree, thin, 1.0, 0.0)
-    pale = total(tree, times(tree, rim, 0.55), times(tree, top[0], 0.50), times(tree, deep[0], 0.28), times(tree, deep[2], 0.40), times(tree, thin, 0.30))
+    pale = total(tree, times(tree, rim, 0.55), times(tree, top[0], 0.34), times(tree, deep[0], 0.16), times(tree, deep[2], 0.12), times(tree, thin, 0.30))
     inner = mix_color(tree, deep[1], (0.015, 0.075, 0.150, 1), (0.070, 0.230, 0.350, 1))
     color = mix_color(tree, limited(tree, pale, 1.0, 0.0), inner, (0.62, 0.82, 0.90, 1))
     color = mix_color(tree, 1.0, color, tint.outputs[0], "MULTIPLY")
@@ -295,7 +295,7 @@ def snow_ground(tree, shader, rock=None):
     slope, color = slope.outputs[0], white
     if rock:
         walls = Walls(tree)
-        small, large = walls.color("cliff", 8.0), walls.color("cliff", 90.0)
+        small, large = walls.color("cliff", 8.0), walls.color("cliff", 140.0)
         dark = grey(tree, times(tree, small[0], large[0], 4.0), STONE)
         cover = total(tree, times(tree, small[1], 0.9), large[1], limited(tree, walls.normal[2], 1.5, -0.75))
         amount = tree.nodes.new("ShaderNodeVertexColor")
@@ -436,8 +436,9 @@ def mountain():
 
     def shade(p, n):
         steep = math.hypot(n.x, n.y) / max(n.z, 0.05)
-        chute = noise.noise(Vector((p.y / 16, p.z / 110, 1.0)))
-        return (1, 1, 1, min(1, max(0, (steep - 1.05 + 0.75 * chute) / 0.35)))
+        part = lambda *at: min(1, max(0, 0.5 + 0.9 * noise.noise(Vector(at))))
+        gaps = 0.42 * part(p.y / 31, p.x / 150, 1) + 0.30 * part(p.y / 160, p.z / 13, 5) + 0.28 * part(p.y / 9, p.z / 6, 9)
+        return (1, 1, 1, min(1, max(0, (steep - 1.75 + 1.6 * gaps) / 0.35)))
     grid("Mountain", 420, 260, point, lambda tree, shader, name: snow_ground(tree, shader, name), shade)
 
 
@@ -562,17 +563,62 @@ def contact(path):
     shoot(path.replace(".png", "-rider.png"), (-6, 0.15, 2.3), (0.6, 0.15, 0.72), 38, 2000, 1050)
 
 
+WARM = (1.0, 0.93, 0.84)
+
+
+def look(kind, path):
+    """The materials in a low sun, from the height of the game camera."""
+    samples = 16
+    if kind == "game":
+        scene(0.7, 22, 4.2, WARM)
+        everything = {p["name"]: p for p in poses()}
+        for name, base in (("ride", at(0, 0, 0, 0)), ("carve right", at(1.5, 2.6, 0, -20)), ("Indy", at(2, -2.8, 0.8, -40))):
+            rider(everything[name], base)
+        for name, x, y, yaw in (("tree_a", 14, -8, 30), ("tree_d", 18, 8, 80), ("tree_c", 26, 14, 0), ("tree_b", 34, -14, 0),
+                                ("rock_a", 9, 5.5, 40), ("rock_c", 12, -5, 0), ("ice_a", 24, 2.5, 10), ("ice_c", 22, -3, 50)):
+            place(name, at(x, y, 0, yaw))
+        view = (-5.0, 0, 2.3), (3, 0, 1.0), 24
+    elif kind == "mountain":
+        scene(0.6, 22, 4.2, WARM)
+        mountain()
+        for name, x, y, yaw in (("rock_a", 10, 3.2, 40), ("rock_c", 11, -4, 0), ("tree_a", 30, -16, 0), ("tree_b", 45, 16, 0)):
+            place(name, at(x, y, 0, yaw))
+        view = (0, 0, 2.6), (30, 0, 5.6), 26
+    elif kind == "levels":
+        # Each tree at three detail levels, at the distance where the level starts.
+        scene(0.7, 22, 4.2, WARM)
+        for k, name in enumerate(("tree_a", "tree_b", "tree_c", "tree_d")):
+            for part, far in (("", 14), ("_lod1", 30), ("_lod2", 70)):
+                place(name + part, at(far, (k - 1.5) * far * 0.36 + far * 0.06, 0, 30))
+        view = (0, 0, 2.6), (30, 0, 5.4), 26
+    else:
+        scene(0.6, 20, 4.4, WARM, 20 if kind == "ice-front" else 165)
+        ice_wall(11, 1.5, 12, 5.2)
+        for name, x, y, yaw in (("ice_a", 13, -3.2, 10), ("ice_c", 9, -7.2, 50), ("ice_b", 20, -10, 0)):
+            place(name, at(x, y, 0, yaw))
+        view = (0, 0, 2.2), (11, 0, 3.3), 24
+    bpy.context.scene.cycles.samples = samples
+    shoot(path, *view, 1400, 788)
+
+
 def main():
     out = os.path.abspath(sys.argv[1])
-    what = sys.argv[2:] or ["contact", "poses", "grabs"]
+    looks = ("game", "mountain", "levels", "ice-front", "ice-back")
+    what = sys.argv[2:] or ["contact", "poses", "grabs", *looks]
     os.makedirs(out, exist_ok=True)
+    for kind in looks:
+        if kind in what:
+            look(kind, os.path.join(out, f"look-{kind}.png"))
     if "contact" in what:
         contact(os.path.join(out, "contact-sheet.png"))
     if "poses" in what:
         pose_sheet(os.path.join(out, "poses.png"), ["ride", "carve right", "carve left", "tuck", "crouch", "charge right", "charge left", "charge flip",
-                   "air", "spin right", "spin left", "flip", "before landing", "landing", "rail", "crash"], 8, 2.1)
+                   "air", "spin right", "spin left", "flip", "before landing", "landing", "switch", "crash"], 8, 2.1)
     if "grabs" in what:
-        pose_sheet(os.path.join(out, "poses-grabs.png"), ["Mute", "Indy", "Melon", "Stalefish", "Nose", "Tail", "Method"], 4, 2.2)
+        pose_sheet(os.path.join(out, "poses-grabs.png"), ["Mute", "Indy", "Melon", "Stalefish", "Nose Grab", "Tail Grab", "Method", "rail",
+                   "boardslide right", "boardslide left", "nose press", "tail press"], 6, 2.2)
+    if "signature" in what:
+        pose_sheet(os.path.join(out, "poses-signature.png"), ["CORNICE BREAKER", "WHITEOUT", "POLAR TWIST"], 3, 3.8)
 
 
 if __name__ == "__main__":
