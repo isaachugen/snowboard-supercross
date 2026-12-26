@@ -242,14 +242,22 @@ strs = memo(lambda note, seconds, vel: ms.strings(note, seconds, vel))
 section = memo(lambda notes, seconds, vel, fall: ms.horn_section(notes, seconds, vel, fall))
 
 
-def brass(song, bus, bar, text, below, gain, fall_last=0.0, key="horns"):
-    """A tune for the horn section. below: the other players, in semitones under each note, or a dict for each note."""
+def under(note, voicing):
+    """The tones of the chord below a note, for the other players of the section. So the section always fits the chord."""
+    tones, found = {v % 12 for v in voicing}, []
+    for low in range(note - 3, note - 17, -1):
+        if low % 12 in tones and (not found or found[-1] - low >= 3) and (note - low) % 12 not in (1, 11):
+            found.append(low)
+    return tuple(found[:3])
+
+
+def brass(song, bus, bar, text, voicing, gain, fall_last=0.0, key="horns"):
+    """A tune for the horn section, with the tones of a chord below it."""
     notes = line(text)
     for i, (step, length, note, vel, slide) in enumerate(notes):
-        under = below[note] if isinstance(below, dict) else below
         fall = fall_last if i == len(notes) - 1 else 0.0
         seconds = length * song.step / SR * (0.92 if length < 1 or length > 2 else 0.8)
-        bus.put(song.at(bar, step, 0.003, key), section(tuple([note] + [note - u for u in under]), seconds, vel, fall), gain)
+        bus.put(song.at(bar, step, 0.003, key), section((note, *under(note, voicing)), seconds, vel, fall), gain)
 
 
 def power(notes, seconds, mute=0.0, gain=11.0, seed=0, bend=None):
@@ -330,7 +338,8 @@ def timber(song):
             drums(song, kit, {"": dry}, bar, {"C": "5"})
         root = {"Gm9": "G", "C13": "C", "Eb9": "Eb", "D7": "D", "Cm9": "C", "F13": "F", "Bbmaj": "Bb", "Ebmaj": "Eb", "Dm7": "D"}[chord]
         for step, length, note, vel, slide in line(low[root][bar % 2]):
-            note = {"E2": note - 1}.get("E2" if chord == "Cm9" and note == 40 else "", note)
+            if (chord, note) in (("Cm9", 40), ("Dm7", 30)):
+                note -= 1  # The third of a minor chord.
             a = int(song.at(bar, step))
             bass_notes.append((a, int(length * song.step * 1.02), note, vel, slide))
     beat = drum_glue(dry.x, True)
@@ -347,12 +356,11 @@ def timber(song):
         if 8 <= bar < 16 or bar >= 24:
             chords(song, organs, bar, [n + 12 for n in v[1:]], ((2, 0.8, 0.8), (7, 0.7, 0.7), (10, 0.8, 0.8)), org, 0.16, key="org")
             if bar % 8 < 4:
-                under = {74: (4, 9, 14), 77: (5, 8, 12), 72: (3, 7, 12), 70: (3, 8, 12), 67: (5, 9, 12), 69: (5, 7, 12), 76: (4, 6, 12)}
-                brass(song, horns, bar, tune_a[bar % 4], under, 0.34, 2.5 if bar % 4 == 3 else 0.0)
+                brass(song, horns, bar, tune_a[bar % 4], v, 0.34, 2.5 if bar % 4 == 3 else 0.0)
             elif bar % 8 == 6:
-                brass(song, horns, bar, "Db5, . . Db5, . . . . . . . . . . . .", (4, 6, 10), 0.32)
+                brass(song, horns, bar, "Db5, . . Db5, . . . . . . . . . . . .", v, 0.32)
             elif bar % 8 == 7:
-                brass(song, horns, bar, ". . . . C5, . C5, . . . F5! - - - . .", (4, 8, 12), 0.32, 4.0)
+                brass(song, horns, bar, ". . . . C5, . C5, . . . F5! - - - . .", v, 0.32, 4.0)
         if bar < 8 or 16 <= bar < 24:
             base = {"Gm9": "G3, . . Bb3, . C4 . G3, . . F3, . G3, . . .", "C13": "G3, . . Bb3, . C4 . G3, . . E3, . G3, . Bb3, .",
                     "Eb9": "G3, . . Bb3, . Db4 . G3, . . Eb3, . G3, . . .", "D7": "F#3, . . A3, . C4 . F#3, . . D3, . F#3, . A3, .",
@@ -379,15 +387,14 @@ def timber(song):
         wah_chop(song, chop, bar, ("8.2282.2 8.22.28.", "8.22.28. 2282.2.2")[bar % 2], [n + 5 for n in v[:3]] if chord == "Gm9" else v[1:], 0.27, 0.30)
         if bar % 4 == 3 or 16 <= bar < 24:
             brass(song, stabs, bar, ("D5!, . . . . . D5, . . . . . . . . ." if bar % 4 != 3 else ". . . . . . D5, . . D5, . . D5! - . .").replace(
-                "D5", {"Gm9": "D5", "C13": "E5", "Eb9": "Db5", "D7": "C5", "Cm9": "Eb5", "F13": "D5", "Bbmaj": "D5", "Ebmaj": "D5", "Dm7": "F5"}[chord]),
-                  (4, 8, 12) if chord not in ("C13", "Dm7") else (4, 7, 12), 0.30, 3.0 if bar % 4 == 3 else 0.0)
+                "D5", {"Gm9": "D5", "C13": "E5", "Eb9": "Db5", "D7": "C5", "Cm9": "Eb5", "F13": "D5", "Bbmaj": "D5", "Ebmaj": "D5", "Dm7": "F5"}[chord]), v, 0.30, 3.0 if bar % 4 == 3 else 0.0)
     energy = blend((perc.x, 0), (ms.highpass(chop.x, 300), 0.5), (stabs.x, 1))
     energy += ms.convolve(ms.highpass(energy, 300), ms.room(0.6, 0.6, 0.01, 7), True) * 0.08
 
     heavy, high, more = song.bus(), song.bus(), song.bus()
     roots = {"Gm9": 43, "C13": 48, "Eb9": 39, "D7": 38, "Cm9": 48, "F13": 41, "Bbmaj": 46, "Ebmaj": 39, "Dm7": 38}
     for bar, chord in enumerate(form):
-        r0 = roots[chord]
+        v, r0 = voicing[chord], roots[chord]
         five = (r0, r0 + 7, r0 + 12)
         for step, length, mute in ((0, 2.6, 0), (3, 0.9, 0.8), (4, 0.9, 0.8), (6, 1.6, 0), (10, 2.2, 0), (13, 0.9, 0.8), (14, 1.8, 0)) if bar % 2 == 0 else (
                 (0, 3.6, 0), (4, 0.9, 0.8), (5, 0.9, 0.8), (7, 2.6, 0), (10, 0.9, 0.8), (11, 0.9, 0.8), (12, 3.6, 0)):
@@ -397,7 +404,7 @@ def timber(song):
         if bar % 4 in (0, 1):
             brass(song, high, bar, ("G5! - . F5, G5 - . D5, . F5, . D5 - - . .", ". . Bb5, . G5 - . F5, . D5, . F5 ~G5 - - .")[bar % 2] if chord in ("Gm9", "Eb9") else
                   ("G5! - . E5, G5 - . D5, . E5, . D5 - - . .", ". . A5, . G5 - . E5, . D5, . E5 ~G5 - - .")[bar % 2] if chord == "C13" else
-                  "G5! - . . F5 - . . D5 - . . C5 - . .", (12, 5), 0.24, 2.0 if bar % 2 else 0.0)
+                  "G5! - . . F5 - . . D5 - . . C5 - . .", v, 0.24, 2.0 if bar % 2 else 0.0)
     rush = blend((heavy.x, -1.5), (high.x, 1), (drum_glue(more.x, True, 1.6, 0.5, 0.14), -1))
     rush += ms.convolve(ms.highpass(rush, 400), ms.room(0.8, 0.6, 0.012, 2), True) * 0.08
     return {"base": (beat, 1.0, bass, 0.52, dust, 0.8), "melody": (melody,), "energy": (energy,), "rush": (rush,)}, kit
@@ -463,7 +470,7 @@ def vault(song):
         chords(song, silk, bar, [n + 12 for n in v], ((0, 1.7, 0.8), (3, 0.8, 0.7), (6, 1.8, 0.8), (10, 5.0, 0.7)) if bar % 2 == 0 else ((2, 1.0, 0.7), (4, 1.0, 0.7), (7, 8.5, 0.75),), strs, 0.62, key="silk")
         if bar % 4 == 3 or 16 <= bar < 24:
             top = {"Cm9": "Eb5", "Abmaj": "Eb5", "Fm9": "C5", "Dm7b5": "D5", "G7b9": "D5", "Bb13": "D5", "Ebmaj": "D5", "G7#5": "Eb5"}[chord]
-            brass(song, mute, bar, f". . {top}, . . {top}, . . . . {top} - - . . .", {75: (3, 8, 12), 72: (4, 7, 12), 74: (3, 6, 9)}, 0.36, 2.0)
+            brass(song, mute, bar, f". . {top}, . . {top}, . . . . {top} - - . . .", v, 0.36, 2.0)
     energy = blend((perc.x, 0.5), (silk.x, -0.5), (mute.x, 0))
     energy += 0.10 * ms.convolve(ms.highpass(energy, 300), ms.room(1.6, 0.6, 0.02, 5), True)
 
@@ -477,8 +484,7 @@ def vault(song):
             deep.append((int(song.at(bar, step)), int(length * song.step), note + 12, vel, slide))
         chords(song, roll, bar, [n + 12 for n in v[1:]], ((0, 3.6, 0.8), (6, 1.0, 0.8), (8, 2.6, 0.7), (14, 1.6, 0.9)), org, 0.17, key="roll")
         top = {"Cm9": "G5", "Abmaj": "G5", "Fm9": "Ab5", "Dm7b5": "F5", "G7b9": "F5", "Bb13": "F5", "Ebmaj": "G5", "G7#5": "G5"}[chord]
-        brass(song, big, bar, f"{top}! - - . . {top}, . {top} - . . . {top}, . . ." if bar % 2 == 0 else f". . {top}, . {top} - - - . . {top}, . {top} - - .",
-              {79: (4, 9, 12), 80: (5, 8, 12), 77: (3, 9, 12)}, 0.33, 1.5 if bar % 2 else 0.0)
+        brass(song, big, bar, f"{top}! - - . . {top}, . {top} - . . . {top}, . . ." if bar % 2 == 0 else f". . {top}, . {top} - - - . . {top}, . {top} - - .", v, 0.33, 1.5 if bar % 2 else 0.0)
     growl = ms.highpass(ms.bass_line(deep, song.n, "acid"), 130)
     turning = ms.rotor(roll.x.mean(1), round(6.6 * song.n / SR) * SR / song.n) * 0.5
     rush = blend((drum_glue(break_.x, True, 1.7, 0.6, 0.12), 0), (big.x, 1.5), (turning, -1.5), (np.stack([growl, growl], 1), -5))
@@ -536,7 +542,7 @@ def stone(song):
             chords(song, organs, bar, [n + 12 for n in minor[chord]], ((0, 1.0, 0.8), (3, 1.0, 0.7), (6, 2.6, 0.85), (11, 1.0, 0.7), (14, 1.0, 0.8)) if bar < 16 or 24 <= bar < 32
                    else ((0, 7.0, 0.7), (8, 5.5, 0.75), (14, 1.5, 0.85)), org, 0.15, key="org")
         if bar % 8 in (1, 5) and 8 <= bar < 32:
-            brass(song, slide, bar, ". . . . . . . . . . G5, . ~A5 . B5, .", (3, 7, 12), 0.27)
+            brass(song, slide, bar, ". . . . . . . . . . G5, . ~A5 . B5, .", minor[chord], 0.27)
     turning = ms.rotor(organs.x.mean(1), round(6.8 * song.n / SR) * SR / song.n, 3.0) * 0.6
     solo = song.bus()
     # The solo guitar in the last part. A tune in the scale of E minor.
@@ -557,8 +563,7 @@ def stone(song):
         wah_chop(song, chop, bar, ("82.282.2 82.28.28", ".282.28. 2.82.282")[bar % 2], [n + 7 for n in (52, 55, 59)] if chord == "E" else minor[chord][1:], 0.27, 0.72)
         top = {"E": "G5", "G": "G5", "A": "A5", "C": "G5", "D": "F#5", "B": "F#5"}[chord]
         if bar % 8 in (2, 3, 6, 7) or 16 <= bar < 24:
-            brass(song, horns, bar, f"{top}!, . . {top}, . . {top} - - . . . . . . ." if bar % 2 == 0 else f". . {top}, . . {top}, . . . . {top} - - - . .",
-                  {79: (3, 8, 12) if chord != "E" else (3, 8, 15), 81: (5, 9, 12), 78: (4, 9, 12) if chord == "D" else (3, 7, 12)}, 0.30, 3.0 if bar % 2 else 0.0)
+            brass(song, horns, bar, f"{top}!, . . {top}, . . {top} - - . . . . . . ." if bar % 2 == 0 else f". . {top}, . . {top}, . . . . {top} - - - . .", minor[chord], 0.30, 3.0 if bar % 2 else 0.0)
     energy = blend((perc.x, 0), (ms.highpass(chop.x, 300), 0), (horns.x, 1.5))
     energy += ms.convolve(ms.highpass(energy, 300), ms.room(0.8, 0.6, 0.012, 7), True) * 0.08
 
@@ -630,7 +635,7 @@ def lantern(song):
         wah_chop(song, chop, bar, ("2.822.82 2.82.282", "2.82.282 82.2.82.")[bar % 2], v[1:], 0.22, 0.26)
         if bar % 4 == 3 or 16 <= bar < 24:
             top = {"Am": "E5", "F": "F5", "G": "D5", "Dm": "F5", "E7": "D5", "Em": "D5"}[chord]
-            brass(song, horns, bar, f". . . . . . {top}, . . {top}, . . {top}! - . .", {76: (4, 7, 12), 77: (5, 8, 12), 74: (3, 7, 12) if chord != "E7" else (3, 6, 10)}, 0.33, 3.0)
+            brass(song, horns, bar, f". . . . . . {top}, . . {top}, . . {top}! - . .", v, 0.33, 3.0)
     energy = blend((perc.x, 0), (short.x, -0.5), (ms.highpass(chop.x, 300), -2), (horns.x, 0.5))
     energy += 0.10 * ms.convolve(ms.highpass(energy, 300), ms.room(1.2, 0.6, 0.015, 12), True)
 
@@ -672,10 +677,16 @@ def tone_curve(x):
     want = np.array([db for _, db in BANDS])
     miss = (want - want.mean()) - (now - now.mean())
     miss = np.clip(0.75 * miss, -5, 5)
-    smooth = np.interp(np.log(np.maximum(f, 20)), np.log([c for c, _ in BANDS]), miss)
-    width = 0.35  # The curve has no corners: a mean over a third of an octave to each side.
-    smooth = sum(np.interp(np.log(np.maximum(f, 20)) + d, np.log(np.maximum(f, 20) + 1e-9 * np.arange(len(f))), smooth) for d in (-width, -width / 2, 0, width / 2, width)) / 5
-    return 10 ** (smooth / 20)
+    return miss
+
+
+def tone(x, curve, wrap=True):
+    """Applies tone_curve. Without wrap, there is silence at the end, so that nothing comes back at the start."""
+    n = len(x) if wrap else len(x) + SR // 4
+    f = np.log(np.maximum(np.fft.rfftfreq(n, 1 / SR), 20))
+    # The curve has no corners: a mean over a third of an octave to each side.
+    smooth = sum(np.interp(f + d, np.log([c for c, _ in BANDS]), curve) for d in (-0.35, -0.17, 0, 0.17, 0.35)) / 5
+    return np.fft.irfft(np.fft.rfft(x, n, axis=0) * 10 ** (smooth / 20)[:, None], n, axis=0)[: len(x)]
 
 
 def master(parts):
@@ -702,17 +713,17 @@ def master(parts):
         stems[name] = stems[name] * pump[:, None]
     # One equaliser for all stems. The kick, snare and bass are heard the most, so they count as in the normal game.
     curve = tone_curve(stems["base"] + 0.8 * stems["melody"] + 0.5 * (stems["energy"] + stems["rush"]))
-    stems = {name: np.fft.irfft(np.fft.rfft(x, axis=0) * curve[:, None], len(x), axis=0) for name, x in stems.items()}
+    stems = {name: tone(x, curve) for name, x in stems.items()}
     full = sum(stems.values())
     glue = ms.compress_gain(ms.highpass(full, 90), -13, 2.0, 0.02, 0.2, wrap=True)
     # The loudness is measured with the limiter, and the gain moves until it is right.
     gain = 1.0
     for _ in range(5):
         hot = full * glue[:, None] * gain
-        curve = ms.limit_gain(hot, 0.84, True)
-        gain *= 10 ** ((-13.5 - loudness(hot * curve[:, None])) / 20)
-    curve = ms.limit_gain(full * glue[:, None] * gain, 0.84, True)
-    return {name: x * (glue * gain * curve)[:, None] for name, x in stems.items()}
+        held = ms.limit_gain(hot, 0.84, True)
+        gain *= 10 ** ((-13.5 - loudness(hot * held[:, None])) / 20)
+    held = ms.limit_gain(full * glue[:, None] * gain, 0.84, True)
+    return {name: x * (glue * gain * held)[:, None] for name, x in stems.items()}, curve
 
 
 # Short sounds -----------------------------------------------------------------------------------------------------------------
@@ -773,20 +784,20 @@ RAIL = [
 ]
 
 
-def shots(song, kit, base, melody):
+def shots(song, kit, base, melody, curve):
     """All short sounds of a track. Returns {name: (sound, length in beats)}. The sound can ring after its length."""
     out, step, sec = {}, song.step, song.step / SR
     minor = {"timber": 55, "vault": 60, "stone": 52, "lantern": 57}[song.name]  # The key tone.
-    tone = minor % 12
+    home = minor % 12
     hall = ms.room(0.55, 0.6, 0.008, 21)
 
     def beats(text):
         return len(text.replace(" ", "").replace("|", "")) / 4
 
-    def play(pattern, count, tail=0.6, last=True):
+    def play(pattern, count, tail):
         bus = Bus(int(count * song.beat + tail * SR), False)
         drums(song, kit, {"": bus}, 0, pattern, 1.0, 0.001)
-        return drum_glue(bus.x, False, 1.8, 0.7, 0.16, 0.45)
+        return tone(drum_glue(bus.x, False, 1.3, 0.35, 0.13, 0.42), curve, False)
 
     def wet(x, part=0.14):
         x = x if x.ndim == 2 else np.stack([x, x], 1)
@@ -794,10 +805,15 @@ def shots(song, kit, base, melody):
         return x + part * ms.convolve(x, hall, False)[: len(x)]
 
     def key(x, count, level):
-        return ms.peak(ms.fade(ms.highpass(x, 32), 0.0003, 0.03), level), count
+        """Sets the loudness in LUFS, so that the sound fits on the stems. A limiter holds the peaks."""
+        x = ms.fade(ms.highpass(x, 32), 0.0003, 0.03)
+        for _ in range(3):
+            x = x * 10 ** ((level - loudness(x)) / 20)
+            x = x * ms.limit_gain(x, 0.88)[:, None]
+        return x, count
 
     for name, (pattern, count) in FILLS.items():
-        out[name] = key(play(pattern, count, 0.35), count, 0.86)
+        out[name] = key(play(pattern, count, 0.35), count, -13.0)
     feel = "break" if song.name == "stone" else "swing"
     hit = tuple(minor + k for k in (24, 19, 15, 12, 7))
     for name, count in (("solo2", 8), ("solo4", 16)):
@@ -811,11 +827,11 @@ def shots(song, kit, base, melody):
             r = ms.scratch(ms.voice("ia", 45, 0.8, 0.07, song.name), SHORT[1], step, seed=song.name)
             accents.put(song.at(1, 12), ms.peak(r), 0.30)
         accents.put(0, ms.string_bass(minor - 12 if minor - 12 > 38 else minor, 5 * sec, 1.0, "pick"), 0.30)
-        out[name] = key(ms.drive(x + wet(accents.x)[: len(x)], 1.2), count, 0.88)
+        out[name] = key(ms.drive(x + wet(accents.x)[: len(x)], 1.1), count, -12.0)
 
     chord = section(tuple(minor + k for k in (22, 19, 15, 12)), 0.7, 0.9, 0.0).mean(1)
-    records = [ms.voice("ia", 45 + tone % 5, 1.0, 0.08, song.name), ms.voice("eo", 50 + tone % 4, 1.0, 0.0, song.name),
-               ms.peak(np.concatenate([chord, np.zeros(2400)])), ms.voice("oa", 41 + tone % 5, 1.0, 0.11, song.name)]
+    records = [ms.voice("ia", 45 + home % 5, 1.0, 0.08, song.name), ms.voice("eo", 50 + home % 4, 1.0, 0.0, song.name),
+               ms.peak(np.concatenate([chord, np.zeros(2400)])), ms.voice("oa", 41 + home % 5, 1.0, 0.11, song.name)]
     noise = rand("noise", song.name).standard_normal(int(0.8 * SR))
     records.append(ms.peak(ms.sweep(noise, 900 + 2600 * np.abs(np.sin(ms.times(0.8) * 9)), 1.6, "band") * np.exp(-ms.times(0.8) * 2) + 0.3 * np.resize(kit["S"][0], len(noise)) * np.exp(-ms.times(0.8) * 4)))
     order = {"timber": (0, 2, 1, 3, 0, 1, 2, 3, 4, 0), "vault": (1, 0, 3, 2, 1, 0, 3, 1, 4, 2), "stone": (3, 0, 4, 0, 2, 3, 1, 0, 2, 4), "lantern": (0, 1, 2, 0, 3, 1, 4, 2, 0, 3)}[song.name]
@@ -828,21 +844,21 @@ def shots(song, kit, base, melody):
 
     for i, moves in enumerate(SHORT):
         count = 1 if max(m[0] + m[1] for m in moves) <= 4 else 2
-        out[f"scratch_{i}"] = key(cut(order[i], moves, 0.35, i), count, 0.74)
+        out[f"scratch_{i}"] = key(cut(order[i], moves, 0.35, i), count, -14.5)
     for i, moves in enumerate(LONG):
-        out[f"long_{i}"] = key(cut((order[0], order[2], order[1])[i], moves, 0.5, 20 + i), 4, 0.76)
+        out[f"long_{i}"] = key(cut((order[0], order[2], order[1])[i], moves, 0.5, 20 + i), 4, -14.0)
     for i, moves in enumerate(RAIL):
         x = cut(4 if i == 0 else order[1], moves, 0.0, 40 + i)[: song.bar]
         grind = Bus(song.bar, False)
         drums(song, kit, {"": grind}, 0, {"H": ("86868686 868686rr", "8688r688 8688r68r")[i], "E" if song.name == "stone" else "Y": "..6...6. ..6...6."}, 1.6)
         x = ms.peak(x, 0.55) + ms.peak(ms.highpass(grind.x, 2500), 0.42)
-        out[f"rail_{i}"] = (ms.fade(ms.peak(x, 0.62), 0.0005, 0.004), 4)
+        out[f"rail_{i}"] = (ms.fade(ms.peak(x, 0.5), 0.0005, 0.004), 4)
 
     # Answers of the horns, the organ and the guitar. All tones are in the scale of the key.
     scale = {"timber": (0, 3, 5, 7, 10), "vault": (0, 3, 5, 7, 10), "stone": (0, 3, 5, 7, 10), "lantern": (0, 3, 5, 7, 10)}[song.name]
 
-    def degree(k):
-        return minor + 12 + 12 * (k // 5) + scale[k % 5]
+    def degree(k):  # Not too high for the players in the higher keys.
+        return minor + (12 if minor < 57 else 0) + 12 * (k // 5) + scale[k % 5]
 
     def answer(moves, player, tail, gain=1.0):
         bus = Bus(int(max(s + d for s, d, *_ in moves) * step + tail * SR), False)
@@ -859,49 +875,50 @@ def shots(song, kit, base, melody):
                   "lantern": (((0, .8, 5), (3, .8, 4), (4, .8, 5), (6, 2, 3, 0.9, 3.0)), ((0, .8, 2), (1.5, .8, 3), (3, .8, 4), (4.5, .8, 5), (6, 5, 7, 1.0, 5.0)))}[song.name]
     for letter, moves in zip("ab", horn_tunes):
         count = 2 if max(m[0] + m[1] for m in moves) <= 8 else 3
-        out[f"horn_{letter}"] = key(wet(answer(moves, blow, 0.1)), count, 0.80)
-    out["horn_hit"] = key(wet(section(hit, 1.5 * sec, 1.0, 1.0), 0.2), 1, 0.82)
+        out[f"horn_{letter}"] = key(wet(answer(moves, blow, 0.1)), count, -14.0)
+    out["horn_hit"] = key(wet(section(hit, 1.5 * sec, 1.0, 1.0), 0.2), 1, -14.0)
 
     run = [(k * 0.5, 0.55, 9 - k) for k in range(8)] + [(4, 3.2, 2), (4, 3.2, 4), (4, 3.2, 5)]
     if song.name in ("vault", "lantern"):
         run = [(0, 1, 5), (1, 1, 7), (2, 1, 6), (3, 1, 8), (4, .5, 7), (4.5, .5, 6), (5, .5, 5), (5.5, .5, 4), (6, 1.8, 3), (6, 1.8, 5), (6, 1.8, 7)]
     keys = answer(run, lambda k, s, *_: ms.organ(degree(k), s, "bright" if song.name != "vault" else "full"), 0.3).mean(1)
-    out["organ"] = key(wet(ms.rotor(keys, 6.9, 2.8)), 2, 0.72)
+    out["organ"] = key(wet(ms.rotor(keys, 6.9, 2.8)), 2, -15.0)
     licks = {"timber": ((0, 1.5, 5, -2, 0), (1.5, .5, 6, 0, 0), (2, 1, 5, 0, 0), (3, 1, 4, 0, 0), (4, 3.6, 3, -2, 1)), "vault": ((0, 2, 7, -2, 0), (2, 1, 6, 0, 0), (3, 1, 5, 0, 0), (4, 1, 4, 0, 0), (5, 2.8, 5, -2, 1)),
              "stone": ((0, 1, 5, -2, 0), (1, 1, 5, -2, 0), (2, 1, 7, 0, 0), (3, 1, 6, 0, 0), (4, .5, 5, 0, 0), (4.5, .5, 4, 0, 0), (5, 2.9, 5, -2, 1)), "lantern": ((0, 1, 7, 0, 0), (1, 1, 6, 0, 0), (2, 2, 7, -2, 0), (4, 1, 5, 0, 0), (5, 2.8, 4, -2, 1))}[song.name]
     solo = lead([(s, d, degree(k), b, v) for s, d, k, b, v in licks], song, 15)
     x = np.concatenate([solo, np.zeros(int(0.4 * SR))])
-    out["guitar"] = key(np.stack([x, np.roll(x, 520)], 1) + 0.2 * ms.echo(x, song.beat * 0.75 / SR, 0.35, False)[: len(x)] + 0.1 * ms.convolve(x, hall, False)[: len(x)], 2, 0.70)
+    out["guitar"] = key(np.stack([x, np.roll(x, 520)], 1) + 0.2 * ms.echo(x, song.beat * 0.75 / SR, 0.35, False)[: len(x)] + 0.1 * ms.convolve(x, hall, False)[: len(x)], 2, -14.0)
 
-    out["riser"] = key(ms.riser(song.bar / SR, minor, song.name), 4, 0.60)
+    out["riser"] = key(ms.riser(song.bar / SR, minor, song.name), 4, -20.0)
     # The record stops, or runs back: this is the music of the track itself.
     first = (base + melody)[: song.bar * 2]
-    out["backspin"] = key(np.concatenate([ms.spin(first[::-1].copy(), 2 * song.beat / SR, lambda u: 5.5 * (1 - u) ** 1.4 * np.minimum(1, u / 0.06) + 0.02), np.zeros((2400, 2))]), 2, 0.74)
+    out["backspin"] = key(np.concatenate([ms.spin(first[::-1].copy(), 2 * song.beat / SR, lambda u: 5.5 * (1 - u) ** 1.4 * np.minimum(1, u / 0.06) + 0.02), np.zeros((2400, 2))]), 2, -15.0)
     stop = ms.spin(first, 1.15, lambda u: np.maximum(0.0, 1 - u ** 0.8) ** 1.25)
     thud = Bus(int(1.6 * SR), False)
     thud.put(0, stop, 0.85)
     thud.put(0, ms.boom(1.2, 36), 0.45)
     r = ms.scratch(records[0], ((0, .8, .30, "push", "open"),), step, seed="stop")
     thud.put(int(0.02 * SR), ms.peak(r), 0.35)
-    out["powerdown"] = key(thud.x, 4, 0.86)
+    out["powerdown"] = key(thud.x, 4, -15.0)
     big = Bus(int(2.6 * SR), False)
-    big.put(0, ms.boom(1.6, ms.hz(tone + 24) if tone >= 4 else ms.hz(tone + 36)), 0.95)
+    big.put(0, ms.boom(1.6, ms.hz(home + 24) if home >= 4 else ms.hz(home + 36)), 0.95)
     big.put(0, kit["K"][0], 0.55)
     big.put(0, kit["C"][0], 0.42, 0.45)
     big.put(int(0.002 * SR), kit["S"][1], 0.30)
-    out["impact"] = key(big.x + 0.1 * ms.convolve(big.x, ms.room(1.2, 0.5, 0.01, 31), False)[: len(big.x)], 4, 0.90)
+    out["impact"] = key(big.x + 0.1 * ms.convolve(big.x, ms.room(1.2, 0.5, 0.01, 31), False)[: len(big.x)], 4, -15.0)
     land = Bus(int(1.0 * SR), False)
     land.put(0, kit["K"][1], 0.8)
     land.put(0, ms.boom(0.7, 44), 0.5)
-    out["thump"] = key(land.x, 1, 0.75)
+    out["thump"] = key(land.x, 1, -18.0)
     last = Bus(int(4.5 * SR), False)  # The finish: a last chord that rings.
-    last.put(0, section(hit, 2.6, 1.0, 0.0), 0.5)
+    ring = section(hit, 3.6, 1.0, 0.0)
+    last.put(0, ring * np.exp(-ms.times(4.5)[: len(ring)] / 1.1)[:, None], 0.55)
     last.put(0, power((minor - 12 if minor > 52 else minor, minor + 7 - (12 if minor > 52 else 0), minor), 4.0, 0, 9, 3), 0.42)
     last.put(0, kit["C"][1], 0.45)
     last.put(0, kit["K"][0], 0.9)
     last.put(0, ms.string_bass(minor - 12 if minor > 52 else minor - 12 + 12 * (minor - 12 < 40), 3.0, 1.0, "pick"), 0.5)
     x = last.x * np.minimum(1, (4.5 - ms.times(4.5)) / 2.5)[:, None]
-    out["finish"] = key(ms.drive(x + 0.16 * ms.convolve(x, ms.room(1.9, 0.6, 0.02, 33), False)[: len(x)], 1.2), 8, 0.88)
+    out["finish"] = key(ms.drive(x + 0.16 * ms.convolve(x, ms.room(1.9, 0.6, 0.02, 33), False)[: len(x)], 1.1), 8, -13.0)
     return out
 
 
@@ -927,7 +944,7 @@ def make(song, compose, wav=None):
     folder = os.path.join(OUT, song.name)
     os.makedirs(folder, exist_ok=True)
     parts, kit = compose(song)
-    stems = master(parts)
+    stems, curve = master(parts)
     entry = {"name": song.name, "title": song.title, "bpm": song.bpm, "key": song.key, "bars": song.bars, "samples": song.n, "stems": {}, "shots": {}}
     keep = set()
     for name in STEMS:
@@ -940,7 +957,7 @@ def make(song, compose, wav=None):
             raise RuntimeError(f"{song.name}/{name}: a click at the seam ({jump:.3f}, usual {usual:.3f})")
         entry["stems"][name] = {"file": f"{song.name}/{name}.ogg", "samples": song.n, "lufs": round(float(loudness(back)), 1)}
         keep.add(f"{name}.ogg")
-    for name, (x, beats) in shots(song, kit, stems["base"], stems["melody"]).items():
+    for name, (x, beats) in shots(song, kit, stems["base"], stems["melody"], curve).items():
         save(os.path.join(folder, f"{name}.ogg"), x, 4)
         entry["shots"][name] = {"file": f"{song.name}/{name}.ogg", "samples": len(x), "beats": beats}
         keep.add(f"{name}.ogg")
@@ -960,9 +977,12 @@ def main():
     wav = words[words.index("--wav") + 1] if "--wav" in words else None
     wanted = [w for w in words if w in [s.name for s, _ in SONGS]]
     path = os.path.join(OUT, "manifest.json")
-    old = {t["name"]: t for t in json.load(open(path, encoding="utf-8"))["tracks"]} if os.path.exists(path) else {}
-    tracks = [make(song, compose, wav) if not wanted or song.name in wanted else old[song.name]
-              for song, compose in SONGS if not wanted or song.name in wanted or song.name in old]
+    new = {song.name: make(song, compose, wav) for song, compose in SONGS if not wanted or song.name in wanted}
+    old = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as file:
+            old = {track["name"]: track for track in json.load(file)["tracks"]}
+    tracks = [{**old, **new}[song.name] for song, _ in SONGS if song.name in {**old, **new}]
     with open(path, "w", encoding="utf-8") as file:
         json.dump({"rate": SR, "stems": list(STEMS), "tracks": tracks}, file, indent=1)
         file.write("\n")

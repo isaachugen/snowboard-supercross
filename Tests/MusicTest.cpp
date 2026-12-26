@@ -353,7 +353,7 @@ static void Rides()
 			Bench B(static_cast<std::uint32_t>(Course * 3 + Strand), Tracks[static_cast<size_t>(TrackOfCourse(Course))].Bpm);
 			for (int I = 0; I < 60 * 100 && !(Rider.bFinished && B.Last(Shot::Finish, Shot::Finish)); ++I)
 			{
-				for (int K = 0; K < 2; ++K) Rider.Step(MusicRide::Play(Rider, Strand), 1 / 120.0);
+				for (int K = 0; K < 2; ++K) Rider.Step(MusicRide::Play(Rider, Strand, Strand * 24 + 1), 1 / 120.0);
 				B.Riders[0] = Read(Rider);
 				B.Tick();
 			}
@@ -421,7 +421,7 @@ static void Sound()
 	// Too loud: the limiter holds it.
 	std::vector<Command> Many;
 	for (int I = 0; I < 12; ++I) { Hit.From = 1 + I * 0.25; Many.push_back(Hit); }
-	for (std::int16_t X : Render(Many, 6, {1, 1, 1, 1}, 512, 1.5)) CHECK(X <= 29200);
+	for (std::int16_t X : Render(Many, 6, {1, 1, 1, 1}, 512, 1.5)) CHECK(X <= 27900);
 	// The stop order ends all, also a sound that did not start.
 	Command End;
 	End.Do = Kind::StopAll;

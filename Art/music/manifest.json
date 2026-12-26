@@ -18,7 +18,7 @@
     "base": {
      "file": "timber/base.ogg",
      "samples": 3840000,
-     "lufs": -16.4
+     "lufs": -16.5
     },
     "melody": {
      "file": "timber/melody.ogg",
@@ -28,7 +28,7 @@
     "energy": {
      "file": "timber/energy.ogg",
      "samples": 3840000,
-     "lufs": -22.8
+     "lufs": -22.9
     },
     "rush": {
      "file": "timber/rush.ogg",
@@ -230,12 +230,12 @@
     "melody": {
      "file": "vault/melody.ogg",
      "samples": 4096000,
-     "lufs": -21.6
+     "lufs": -21.4
     },
     "energy": {
      "file": "vault/energy.ogg",
      "samples": 4096000,
-     "lufs": -21.9
+     "lufs": -22.1
     },
     "rush": {
      "file": "vault/rush.ogg",
@@ -442,12 +442,12 @@
     "energy": {
      "file": "stone/energy.ogg",
      "samples": 4096000,
-     "lufs": -23.2
+     "lufs": -23.1
     },
     "rush": {
      "file": "stone/rush.ogg",
      "samples": 4096000,
-     "lufs": -21.9
+     "lufs": -22.0
     }
    },
    "shots": {

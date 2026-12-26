@@ -1,5 +1,5 @@
 // Rides a course and writes the music of that ride. Tools/music_demo.py compiles and starts it.
-// Arguments: folder with WAV files, track, course, strand, seed, output (raw, 16 bit, stereo, 48 kHz).
+// Arguments: folder with WAV files, track, course, strand, style of the rider, seed, output (raw, 16 bit, stereo, 48 kHz).
 
 #include "../Source/SnowboardSupercross/MusicMixer.h"
 #include "MusicRide.h"
@@ -21,7 +21,7 @@ static bool Load(const std::string& Path, MusicMix::Clip& Out)
 
 int main(int Count, char** Words)
 {
-	if (Count < 7) return 1;
+	if (Count < 8) return 1;
 	const std::string Folder = std::string(Words[1]) + "/";
 	const MusicMix::Track& Song = MusicMix::Tracks[static_cast<size_t>(std::atoi(Words[2]))];
 	const auto Sounds = std::make_unique<MusicMix::Bank>();
@@ -35,8 +35,8 @@ int main(int Count, char** Words)
 	RiderSim::Slope::Select(std::atoi(Words[3]));
 	RiderSim::Rider Rider;
 	MusicMix::Mixer Mixer(*Sounds);
-	MusicMix::Director Director(static_cast<std::uint32_t>(std::atoi(Words[5])));
-	std::ofstream Out(Words[6], std::ios::binary);
+	MusicMix::Director Director(static_cast<std::uint32_t>(std::atoi(Words[6])));
+	std::ofstream Out(Words[7], std::ios::binary);
 	std::vector<std::int16_t> Sound(2 * MusicMix::Rate / 60);
 	std::vector<MusicMix::Command> Orders;
 	double After = 0;
@@ -45,7 +45,7 @@ int main(int Count, char** Words)
 	{
 		const double Seconds = Frame / 60.0;
 		if (Seconds > 5.0 && !Rider.bFinished) // The music starts a little before the run.
-			for (int I = 0; I < 2; ++I) Rider.Step(MusicRide::Play(Rider, std::atoi(Words[4])), 1 / 120.0);
+			for (int I = 0; I < 2; ++I) Rider.Step(MusicRide::Play(Rider, std::atoi(Words[4]), std::atoi(Words[5])), 1 / 120.0);
 		if (Rider.bFinished) After += 1 / 60.0;
 		if (Rider.TrickCount > Tricks) std::printf("%6.2f s         trick %-34s %5d points, combo %d\n", Seconds, Rider.LastTrick.c_str(), Rider.LastPoints, Rider.Combo);
 		if (Rider.Crashes > Falls) std::printf("%6.2f s         crash\n", Seconds);

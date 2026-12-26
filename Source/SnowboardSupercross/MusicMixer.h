@@ -136,7 +136,7 @@ public:
 
 private:
 	static constexpr size_t Size = 64;            // Samples in one step of the limiter.
-	static constexpr double Ceiling = 0.89;       // -1 dB.
+	static constexpr double Ceiling = 0.83;       // -1.6 dB, so that the wave between two samples also stays below -1 dB.
 	static constexpr double Edge = 0.004 * Rate;  // Length of a cut, so that it does not click.
 
 	struct Voice { Shot What; std::int64_t From; std::int64_t Skip; std::int64_t End; double Gain; };

@@ -258,7 +258,7 @@ def kick(low=50, punch=1.0, length=0.32, click=1.0, seed=0):
 def snare(tone=188, wires=1.0, length=0.17, crack=1.0, ghost=False, seed=0):
     r, t = rand("snare", seed), times(length * 3 + 0.1)
     tone = tone * r.uniform(0.985, 1.015)
-    head = modes(t, tone, (1, 1.59, 2.14, 2.30, 2.65, 3.4), np.array((0.075, 0.05, 0.035, 0.032, 0.03, 0.02)) * (length / 0.17),
+    head = modes(t, tone, (1, 1.59, 2.14, 2.30, 2.65, 3.4), np.array((0.052, 0.034, 0.026, 0.024, 0.022, 0.016)) * (length / 0.17),
                  (1.0, 0.6, 0.32, 0.25, 0.2, 0.12), r, 0.22)
     # The wires jump on the skin: noise, shaped by the movement of the skin, with a longer tail.
     noise = r.standard_normal(len(t))
@@ -762,7 +762,8 @@ def scratch(source, strokes, step, tail=0.0, seed=0, start=0.0):
     out *= np.minimum(1.35, fast ** 0.55)
     needle = bandpass(r.standard_normal(n), 900, 7500) * np.minimum(1.5, fast) * 0.035
     out = (out + needle) * gate
-    out = drive(bell(bell(highpass(out, 170), 1500, 3, 0.8), 3200, 2.5, 1.0), 1.7, 0.06)
+    out = drive(bell(bell(highpass(out, 170), 1500, 3, 0.8), 3000, 1.5, 1.0), 1.7, 0.06)
+    out = shelf(out, 6500, -3.5)
     return fade(out, 0.001, 0.01)
 
 
