@@ -346,7 +346,7 @@ private:
 				const double Wanted = Size * (0.55 + 0.6 * Middle) * Random(0.85, 1.2);
 				// The long wall is very wide already.
 				const bool bLong = Model->Radius > 18;
-				const double Scale = std::clamp(bLong ? Wanted * 0.75 : Model->Radius < 6 ? Wanted * 1.7 : Wanted * 1.25, 0.9, bLong ? 2.3 : 3.6);
+				const double Scale = std::clamp(bLong ? Wanted * 0.75 : Model->Radius < 6 ? Wanted * 1.7 : Model->Radius < 11.5 ? Wanted * 0.8 : Wanted * 1.25, 0.9, bLong ? 2.3 : 3.6);
 				const Fit F = FitCliff(*Model, At, Side, Distance, Scale);
 				if (F.Score > 0)
 				{
