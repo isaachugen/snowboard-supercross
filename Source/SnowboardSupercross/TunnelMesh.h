@@ -161,11 +161,18 @@ inline Tone Arrives(const Plan& P, const Vec& At, const Vec& N)
 	return L;
 }
 
+/** Snow spreads the light, so it is less blue than the ice around it. */
+inline Tone OnWhite(const Tone& L)
+{
+	const double Grey = 0.25 * L.R + 0.55 * L.G + 0.20 * L.B;
+	return L * 0.62 + Tone{0.94, 1.0, 1.06} * (0.46 * Grey);
+}
+
 /** What the snow on the floor shows. Pressed: 0 to 1, in the groove of a board. */
 inline Color SnowLight(int Index, const Vec& At, const Vec& N, double Pressed)
 {
 	const Tone White{1.12 - 0.42 * Pressed, 1.18 - 0.34 * Pressed, 1.24 - 0.22 * Pressed}; // As the snow in IceLight().
-	return Shown(Arrives(PlanOf(Index), At, N) * White, 1);
+	return Shown(OnWhite(Arrives(PlanOf(Index), At, N)) * White, 1);
 }
 
 // ---------------------------------------------------------------- Helpers for meshes
@@ -315,7 +322,7 @@ inline Color IceLight(const Plan& P, const Vec& At, const Vec& N, double Up, dou
 	Kind = std::max(Kind, 0.8 * Frost);
 	// Snow: soft lumps, and long lines from the boards of other riders.
 	const double Lumps = Slope::Patches(Along / 1.1, At.Y / 0.55 + 70), Lines = Slope::Patches(Along / 16, (At.Y - Slope::TunnelMiddle(T, At.X)) / 0.32 + 30);
-	return Shown(Out * (1 - Kind) + L * Tone{0.90, 0.95, 1.0} * (Kind * (0.80 + 0.46 * Lumps + 0.40 * Lines)), Kind);
+	return Shown(Out * (1 - Kind) + OnWhite(L) * Tone{0.90, 0.95, 1.0} * (Kind * (0.80 + 0.46 * Lumps + 0.40 * Lines)), Kind);
 }
 
 /** The step between the normal snow and the floor of the cave: the board goes into the snow. */
@@ -498,7 +505,7 @@ inline void AddRocks(Mesh& M, const Plan& P)
 				const double Out = Size * (0.84 + 0.26 * Chance(P.Seed * 77 + Key, bPole ? I * 100 : I * 100 + K));
 				const Vec At = Middle + Vec{N.X * Out * 1.35, N.Y * Out, N.Z * Out * 0.8};
 				const double Frost = 0.75 * Slope::Smooth((N.Z - 0.35) / 0.4);
-				Point(M, At, N, Shown(Arrives(P, At, N) * (Tone{0.105, 0.110, 0.125} * (1 - Frost) + Tone{0.75, 0.88, 1.0} * Frost), 0.6));
+				Point(M, At, N, Shown(Arrives(P, At, N) * (Tone{0.24, 0.25, 0.28} * (1 - Frost) + Tone{0.75, 0.88, 1.0} * Frost), 0.6));
 			}
 		for (int I = 0; I < Rows; ++I)
 			for (int K = 0; K < Sides; ++K)
