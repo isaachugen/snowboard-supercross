@@ -100,7 +100,11 @@ inline Color SnowColor(double X, double Y, const Vec& Normal)
 	const double Chute = Slope::Patches((X + 0.25 * Beside) / 31.0 + 20, Beside / 150.0 + 20);
 	const double Ledge = Slope::Patches(X / 160.0 + 60, Z / 13.0 + 600);
 	const double Small = 0.6 * Slope::Patches(X / 12.0 + 90, Z / 7.0 + 900) + 0.4 * Slope::Patches(X / 4.1 + 90, Y / 3.7 + 90);
-	const double Break = 0.42 * Chute + 0.30 * Ledge + 0.28 * Small;
+	const double Close = 0.42 * Chute + 0.30 * Ledge + 0.28 * Small;
+	// Far away, small patches look like brush strokes. There, only large areas of rock and snow stay.
+	const double Wide = 0.5 * Slope::Patches((X + 0.25 * Beside) / 330.0 + 20, Beside / 900.0 + 20)
+		+ 0.5 * Slope::Patches(X / 900.0 + 60, Z / 160.0 + 600);
+	const double Break = Close + (Wide - Close) * Slope::Smooth((Off - 160) / 200);
 	Out.A = static_cast<float>(Slope::Smooth((Steep - 1.75 + 1.6 * Break) / 0.35) * Slope::Smooth((Off - 56) / 20));
 	return Out;
 }

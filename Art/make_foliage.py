@@ -282,15 +282,15 @@ def cliff(size):
     down = y + 62 * tile_noise(size, 2, 52, 3) + 7 * tile_noise(size, 9, 53, 3)
     along = x + 9 * tile_noise(size, 6, 54, 3)
     height, tone, crack = (np.zeros((size, size), np.float32) for _ in range(3))
-    for layers, deep, blocks in ((17, 1.0, True), (74, 0.28, False)):
+    for layers, deep, blocks in ((17, 1.0, True), (31, 0.16, False)):
         thick = rng.uniform(0.35, 1.8, layers) ** 1.3
         edges = np.concatenate([[0], np.cumsum(thick) / thick.sum() * size])
         inside = down % size
         index = np.clip(np.searchsorted(edges, inside, side="right") - 1, 0, layers - 1)
         height += deep * rng.uniform(-1, 1, layers)[index]
-        tone += (deep if blocks else 0.10) * rng.uniform(-1, 1, layers)[index]
+        tone += (deep if blocks else 0.05) * rng.uniform(-1, 1, layers)[index]
         near = np.minimum(inside - edges[index], edges[index + 1] - inside)
-        crack = np.maximum(crack, (0.75 if blocks else 0.18) * np.exp(-near / 2.0))
+        crack = np.maximum(crack, (0.75 if blocks else 0.09) * np.exp(-near / 2.0))
         if not blocks:
             continue
         for layer in range(layers):
@@ -307,7 +307,7 @@ def cliff(size):
     # The fine detail is from the CC0 cliff photo.
     photo = np.asarray(Image.open(os.path.join(OUT, "rock_color.jpg")).convert("L"), np.float32) / 255
     detail = photo - blur(photo, 40)
-    bright = 0.52 + 0.11 * tone + 0.10 * tile_noise(size, 3, 57, 4) + 1.05 * detail - 0.30 * crack + 0.12 * (height - blur(height, 14))
+    bright = 0.52 + 0.17 * tone + 0.10 * tile_noise(size, 3, 57, 4) + 1.05 * detail - 0.30 * crack + 0.12 * (height - blur(height, 14))
     slope = blur(np.roll(height, -3, 0) - np.roll(height, 3, 0), 3.2)  # More height further down: the surface looks up.
     ledge = np.clip((slope - 0.13) * 6.0, 0, 1) * np.clip(0.60 + 1.5 * tile_noise(size, 4, 56, 4), 0, 1)
     save("cliff.jpg", np.dstack([bright, blur(ledge, 0.8), crack]), 84, True)
