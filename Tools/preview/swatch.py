@@ -12,8 +12,8 @@ import look as Look
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "../../Source/SnowboardSupercross/CourseSky.cpp")
 # Name, average steepness, snow tint: from Course.h. The snow colours have an average brightness of 0.8 x 0.93.
-COURSES = [("Test Slope", 0.42, (0.95, 0.98, 1.0)), ("Larch Run", 0.43, (0.98, 0.97, 0.95)), ("Blue Hollow", 0.43, (0.78, 0.90, 1.0)),
-           ("Hammer Ridge", 0.45, (1.0, 0.94, 0.88)), ("Lantern Cirque", 0.38, (0.90, 0.87, 1.0))]
+COURSES = [("Test Slope", 0.42, (0.95, 0.98, 1.0)), ("Larch Run", 0.43, (0.98, 0.98, 0.97)), ("Blue Hollow", 0.43, (0.88, 0.95, 1.0)),
+           ("Hammer Ridge", 0.45, (0.98, 0.97, 0.97)), ("Lantern Cirque", 0.38, (0.95, 0.95, 1.0))]
 
 
 def show(light, sky):

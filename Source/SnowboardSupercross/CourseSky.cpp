@@ -40,7 +40,7 @@ namespace
 		// Test Slope: clear day.
 		{32.0, 45.0, 2.4f, FLinearColor(0.84f, 0.91f, 1.0f), 1.70f, 0.0060f, FLinearColor(0.19f, 0.27f, 0.38f), FLinearColor(0.42f, 0.47f, 0.54f)},
 		// Larch Run: morning haze.
-		{17.0, 46.0, 4.2f, FLinearColor(0.76f, 0.85f, 1.0f), 1.10f, 0.0075f, FLinearColor(0.23f, 0.29f, 0.37f), FLinearColor(0.48f, 0.47f, 0.48f)},
+		{17.0, 46.0, 4.2f, FLinearColor(0.76f, 0.83f, 1.0f), 1.10f, 0.0075f, FLinearColor(0.23f, 0.29f, 0.37f), FLinearColor(0.48f, 0.47f, 0.48f)},
 		// Blue Hollow: cold air.
 		{25.0, -50.0, 3.2f, FLinearColor(0.76f, 0.84f, 1.0f), 1.30f, 0.0060f, FLinearColor(0.16f, 0.26f, 0.39f), FLinearColor(0.40f, 0.46f, 0.55f)},
 		// Hammer Ridge: late sun.

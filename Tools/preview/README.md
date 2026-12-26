@@ -19,6 +19,7 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 | `--assets DIR ...` | Folders with `.glb` files and a `textures` folder. Also looks in subfolders. A later folder has priority. Models in a folder `venue` get the name `venue_...`, in `scans` the name `scan_...` |
 | `--view` | `start`, `jump`, `bend`, `finish`, or metres from the start |
 | `--snow` | `plain`, `textured` (the material with textures), or `auto` |
+| `--rider DIR` | Folder with `render_rider.py` and `rider/rider.glb`: the skinned rider. Without it, separate parts or a box |
 | `--swap tree_a=fir_01` | Uses one model in the place of another |
 | `--place name,metres,side,turn,scale` | Puts one more model on the snow |
 | `--camera 3,1` | Heights of the camera and of the point it looks at, above the rider. The game has 2.5,3.4 |

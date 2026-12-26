@@ -667,8 +667,9 @@ int main(int Count, char** Args)
 		const Vec X = World(AX), Y = World(AY), Z = World(AZ), O = Origin + World(P);
 		return Placed{{X.X, X.Y, X.Z, Y.X, Y.Y, Y.Z, Z.X, Z.Y, Z.Z, O.X, O.Y, O.Z}};
 	};
+	const bool bSkin = std::getenv("PREVIEW_SKIN") != nullptr; // scene.py adds the skinned rider.
 #if HAS_POSE
-	if (HasModel("rider_torso") && HasModel("board"))
+	if (!bSkin && HasModel("rider_torso") && HasModel("board"))
 	{
 		RiderPose::State S;
 		S.bAir = R.bAir;
@@ -685,13 +686,19 @@ int main(int Count, char** Args)
 	}
 	else
 #endif
+	if (!bSkin)
 	{
 		const double Tall = R.bAir ? 1.5 : In.bCrouch ? 0.9 : 1.5;
 		Set Box = Shape("Cube", {0.5, 0.5, 0.5});
 		Box.Items.push_back(Attach({0, 0, 0.04}, {1.6, 0, 0}, {0, 0.3, 0}, {0, 0, 0.05}));
 		Box.Items.push_back(Attach({0, 0, 0.10 + 0.5 * Tall}, {0.35, 0, 0}, {0, 0.5, 0}, {0, 0, Tall}));
 	}
-	std::fprintf(Json, "],\n\"spots\":[");
+	// The pose is a picture name of Art/rider_tool.cpp.
+	const char* Pose = R.bAir ? "air" : In.bCrouch ? "crouch" : V.Steer > 0.5 ? "right" : V.Steer < -0.5 ? "left" : "ride";
+	std::fprintf(Json, "],\n\"rider\":{\"pose\":\"%s:%.0f\",\"air\":%s,\"place\":[", Pose, R.SpeedKmh(), R.bAir ? "true" : "false");
+	const Placed Base = Attach({0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1});
+	for (int K = 0; K < 12; ++K) std::fprintf(Json, "%s%.6f", K ? "," : "", Base.M[K]);
+	std::fprintf(Json, "]},\n\"spots\":[");
 	for (int K = 5; K + 1 < Count; K += 2)
 	{
 		const double X = std::atof(Args[K]);

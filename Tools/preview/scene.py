@@ -34,6 +34,7 @@ def options():
     p.add_argument("--course", default="0,1,2,3,4", help="numbers, with commas")
     p.add_argument("--view", default="start,jump,bend,finish", help="these names or metres from the start, with commas")
     p.add_argument("--snow", default="auto", choices=["auto", "plain", "textured"])
+    p.add_argument("--rider", default=os.path.join(ROOT, "Art"), help="folder with render_rider.py and rider/rider.glb: the skinned rider")
     p.add_argument("--swap", default="", help="use another model: tree_a=fir_01,rock_a=cliff_02")
     p.add_argument("--place", action="append", default=[], help="one more model: name,metres,side,turn,scale")
     p.add_argument("--exposure", type=float, help="stops, instead of the value from CourseSky.cpp")
@@ -304,14 +305,14 @@ def limited(s, value, gain, shift):
 class Walls:
     """The class Walls of Scripts/make_materials.py: pictures on steep surfaces, with bent rock layers. Metres."""
 
-    def __init__(self, s, bent=False):
+    def __init__(self, s, bent=False, single=False):
         self.s = s
         place = s.node("NewGeometry")
         x, y, z = s.split(place.outputs["Position"])
         self.x, self.y = x, s.math("MULTIPLY", y, -1.0)
         self.height = self.bent_height(z) if bent else z
         nx, _, self.up = s.split(place.outputs["Normal"])
-        self.face = limited(s, s.math("ABSOLUTE", nx), 5.0, -2.9)
+        self.face = limited(s, s.math("ABSOLUTE", nx), *((300.0, -204.0) if single else (5.0, -2.9)))
 
     def bent_height(self, z):
         s = self.s
@@ -342,7 +343,7 @@ class Walls:
         return s.math("MULTIPLY", full(b[0]), other), s.math("MULTIPLY", full(a[0]), self.face), up
 
 
-CLIFF_MEAN, MASK_MEAN = (0.5, 0.5, 0.5), (0.1, 0.5, 0.1)
+CLIFF_MEAN, MASK_MEAN = (0.49, 0.04, 0.50), (0.1, 0.5, 0.1)
 
 
 def turned(s, slope):
@@ -365,19 +366,17 @@ def snow_textured(textures):
         vertex = s.node("VertexColor", layer_name="Color")
         white = s.vec("MULTIPLY", vertex.outputs[0], s.mix((0.80, 0.87, 0.97), (1.08, 1.08, 1.08), grain))
 
-        walls = Walls(s, bent=True)
+        walls = Walls(s, bent=True, single=True)
         cliff = load(textures["cliff"], True)
         small, large = walls.color(cliff, 8.0, CLIFF_MEAN), walls.color(cliff, 140.0, CLIFF_MEAN)
-        gully = walls.color(load(textures["ice_mask"], True), 110.0, MASK_MEAN, 240.0)
         dark = s.vec("SCALE", (0.104, 0.106, 0.120), times(times(small[0], large[0]), 4.0))
-        cover = limited(s, total(times(walls.up, 8.0), times(gully[1], 2.3), times(small[1], 0.35), times(large[1], 0.9)), 1.0, -3.65)
+        cover = limited(s, total(times(walls.up, 8.0), times(large[2], 2.3), times(small[1], 0.35), times(large[1], 0.9)), 1.0, -3.65)
         rock = limited(s, total(times(vertex.outputs["Alpha"], 1.1), times(cover, -1.2)), 5.0, 0.0)
 
-        slope = [0.0, 0.0, 0.0]
-        for name, size, strength in (("snow_ripple", 5.0, 1.0), ("snow_normal", 1.7, 0.45)):
-            n = s.split(far_mean(s, s.picture(load(textures[name], True), flat(size)), (0.5, 0.5, 1.0), size))
-            slope = [*(s.math("ADD", slope[k], times(s.math("SUBTRACT", n[k], 0.5), 2 * strength)) for k in (0, 1)), 0.0]
-        stone = walls.slope(load(textures["cliff_normal"], True), 8.0)
+        n = s.split(far_mean(s, s.picture(load(textures["snow_ripple"], True), flat(5.0)), (0.5, 0.5, 1.0), 5.0))
+        slope = [*(times(s.math("SUBTRACT", n[k], 0.5), 2.0) for k in (0, 1)), 0.0]
+        relief = load(textures["cliff_normal"], True)
+        stone = [s.math("ADD", *pair) for pair in zip(walls.slope(relief, 8.0), walls.slope(relief, 140.0))]
         slope = [s.lerp(slope[k], stone[k], rock) for k in range(3)]
         rough = s.lerp(s.lerp(0.50, 0.85, near[1]), 0.88, rock)
         return dict(color=s.mix(white, dark, rock), rough=rough, specular=0.35, normal=turned(s, slope))
@@ -598,6 +597,24 @@ class Stage:
             away = np.linalg.norm(row[3] * [1, -1, 1] - self.eye) / np.linalg.norm(row[0])
             self.place([level for start, level in levels if away >= start][-1], row, item["cast"])
 
+    def skinned_rider(self, art, folder, rider):
+        """The rider of Art/make_rider.py. Art/render_rider.py moves it with the code of the game."""
+        sys.path.insert(0, art)
+        import render_rider
+        skin = render_rider.Rider(folder)
+        base = np.eye(4)
+        rows = np.array(rider["place"]).reshape(4, 3)
+        base[:3, :3], base[:3, 3] = FLIP @ rows[:3].T @ FLIP, FLIP @ rows[3]
+        skin.show(skin.frames([rider["pose"]])[-1], Matrix(base.tolist()) @ Matrix.Translation((0, 0, -0.5 if rider["air"] else 0)))  # The tool lifts it by 0.5 m.
+        for part in (skin.object, skin.board):
+            for collection in list(part.users_collection):
+                collection.objects.unlink(part)
+            self.scene.collection.objects.link(part)
+            self.near.objects.link(part)
+            self.casts.objects.link(part)
+            for slot in part.data.materials:
+                self.convert(slot)
+
     def lights(self):
         w = self.world
         for name, receive, block in (("sun", self.near, self.casts), ("sun without shadows", self.far, self.none)):
@@ -654,6 +671,8 @@ def render(view, folder, o, models, textures):
         a, k = math.radians(float(turn)), float(scale)
         row = np.array([[math.cos(a) * k, math.sin(a) * k, 0], [-math.sin(a) * k, math.cos(a) * k, 0], [0, 0, k], spot])
         stage.place(stage.model(name), row, True)
+    if os.environ.get("PREVIEW_SKIN"):
+        stage.skinned_rider(o.rider, folder, view["rider"])
     stage.lights()
     front, right, up = camera(scene, view)
 
@@ -699,6 +718,8 @@ def main():
     os.makedirs(o.out, exist_ok=True)
     if o.camera:
         os.environ["PREVIEW_CAMERA"] = o.camera
+    if os.path.exists(os.path.join(o.rider, "rider", "rider.glb")):
+        os.environ["PREVIEW_SKIN"] = "1"
     models, textures = find_assets(o.assets)
     names = set(models)
     for pair in filter(None, o.swap.split(",")):
