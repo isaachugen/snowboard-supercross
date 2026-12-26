@@ -147,10 +147,10 @@ inline Chain ChainAt(int C)
 }
 
 // Cross-section of the jacket at the waist and at the hem: half width to the side and to the front.
-constexpr double HemTopSide = 0.205, HemTopFront = 0.150, HemLowSide = 0.232, HemLowFront = 0.192;
+constexpr double HemTopSide = 0.196, HemTopFront = 0.142, HemLowSide = 0.226, HemLowFront = 0.186;
 constexpr double HemTopUp = 0.05, HemLong = 0.30; // From the waist joint up, and the length from there.
-constexpr double HairLong = 0.43;
-constexpr double ScarfLong[ScarfChains] = {0.66, 0.52};
+constexpr double HairLong = 0.48;
+constexpr double ScarfLong[ScarfChains] = {0.62, 0.46};
 
 /** Angle of a hem chain: 0 = front, positive to the left side of the rider. */
 inline double HemAngle(double Chain01) { return 2 * 3.14159265358979 * Chain01 / HemChains; }
@@ -177,14 +177,14 @@ inline Vec MakeBindNode(int C, int Node)
 		// The scarf has a knot on the left side of the neck. Its two ends go over the back.
 		const int End = C - ScarfChain;
 		const double T = static_cast<double>(Node) / ScarfBones;
-		const Vec Knot{-0.095, End == 0 ? -0.075 : -0.030, 0.500};
-		return B[RiderPose::Torso].Pos + B[RiderPose::Torso].Rot * (Knot + Vec{-0.55, End == 0 ? -0.22 : 0.16, -0.80} * (ScarfLong[End] * T));
+		const Vec Knot{-0.080, End == 0 ? -0.095 : -0.075, 0.500};
+		return B[RiderPose::Torso].Pos + B[RiderPose::Torso].Rot * (Knot + Vec{-0.50, End == 0 ? -0.34 : -0.10, -0.80} * (ScarfLong[End] * T));
 	}
 	// The hair starts below the hat, from ear to ear, and hangs down.
 	const double Across = static_cast<double>(C - 1 - HemChains) / (HairChains - 1) * 2 - 1; // -1 left to 1 right.
 	const double A = Across * 100 * RiderSim::Rad, T = static_cast<double>(Node) / HairBones;
 	const double Wide = 1 - 0.25 * T;
-	const Vec Start{-0.082 * std::cos(A) + 0.010, 0.074 * std::sin(A), 0.075 - 0.022 * std::cos(A)};
+	const Vec Start{-0.086 * std::cos(A) + 0.010, 0.080 * std::sin(A), 0.135 - 0.025 * std::cos(A)};
 	return B[RiderPose::Head].Pos + B[RiderPose::Head].Rot * (Vec{Start.X, Start.Y * Wide, Start.Z} + Vec{-0.30 * T * std::cos(A * 0.7), 0, -0.95 * T} * HairLong);
 }
 
@@ -223,7 +223,7 @@ inline Wave Ripple(float S, float X, float P)
 }
 constexpr double PhaseRound = 20 * 3.14159265358979; // All three waves repeat after this phase.
 constexpr double RippleSize = 0.011;                 // Metres at full wind and full mask.
-constexpr double InflateSize = 0.045;                // Metres at full wind: air fills the back of the jacket.
+constexpr double InflateSize = 0.022;                // Metres at full wind: air fills the back of the jacket.
 
 // ---------------------------------------------------------------- Motion
 
@@ -349,8 +349,8 @@ private:
 		Add(Torso, {0.0, 0.075, 0.0}, {0.0, 0.085, 0.30}, 0.122, true, true);
 		Add(Torso, {0.0, -0.150, 0.365}, {0.0, 0.150, 0.365}, 0.085, false, true);
 		Add(Torso, {-0.105, 0, 0.415}, {-0.130, 0, 0.330}, 0.066, false, true); // Hood.
-		Add(Head, {0.012, 0, 0.125}, {0.012, 0, 0.125}, 0.098, false, true);
-		Add(Head, {0.0, 0, -0.02}, {0.004, 0, 0.06}, 0.060, false, true);
+		Add(Head, {0.012, 0, 0.180}, {0.012, 0, 0.180}, 0.102, false, true);
+		Add(Head, {0.0, 0, -0.02}, {0.004, 0, 0.09}, 0.062, false, true);
 		Add(UpperLegL, {0, 0, 0}, {0, 0, -UpperLeg}, 0.092, true, false);
 		Add(UpperLegR, {0, 0, 0}, {0, 0, -UpperLeg}, 0.092, true, false);
 		Add(UpperArmL, {0, 0, -0.03}, {0, 0, -UpperArm}, 0.062, false, true);
