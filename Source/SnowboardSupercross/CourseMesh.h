@@ -61,53 +61,119 @@ struct Piste { double Packed = 0, Lane = 0; };
 
 constexpr double LaneWidth = 5.5;
 
-inline Piste PisteAt(double X, double Y)
+/** Old tracks of boards and skis: how deep (0 to 1) and the slope across. Wide enough for the 1 m cells of the bands. */
+struct OldTracks { double Deep = 0, Across = 0; };
+
+/** The snow details of one course for each metre along it. Made once, because each point of the snow needs them. */
+struct DetailRow
 {
-	const Slope::Course& C = Slope::Active();
-	const Slope::Route& Main = C.Routes.front();
+	static constexpr int Tracks = 14;
+	float Line = 0, Left = 0, Right = 0; // Middle of the prepared snow and its half width on each side.
+	float Track[Tracks] = {}, Thin[Tracks] = {}, Clear[Tracks] = {};
+};
+
+inline DetailRow MakeDetailRow(const Slope::Course& C, double X)
+{
+	DetailRow Row;
 	// The machine follows the main line with soft bends.
 	double Line = 0;
 	bool bInside = false;
-	for (const double Ahead : {-36.0, -18.0, 0.0, 18.0, 36.0}) Line += Slope::RouteAt(Main, X + Ahead, bInside) / 5;
-	const double Off = Y - Slope::Center(X), Side = std::abs(Off - Line);
-	const double Finish = Slope::Smooth((X - C.Finish + 160) / 120);
-	const double Wide = std::min(C.Edge - 8, 17.0) + Finish * 45 + 25 * Slope::Smooth((90 - X) / 60);
+	for (const double Ahead : {-36.0, -18.0, 0.0, 18.0, 36.0}) Line += Slope::RouteAt(C.Routes.front(), X + Ahead, bInside) / 5;
+	Row.Line = static_cast<float>(Line);
+	const double Wide = std::min(C.Edge - 8, 17.0) + 45 * Slope::Smooth((X - C.Finish + 160) / 120) + 25 * Slope::Smooth((90 - X) / 60);
 	// Riders and wind make the edge uneven.
-	const double Edge = Wide + 7 * (Slope::Patches(X / 26 + 700, Off > Line ? 3.5 : 8.5) - 0.5) + 2.5 * (Slope::Patches(X / 5 + 800, Off > Line ? 3.5 : 8.5) - 0.5);
-	return {Slope::Smooth((Edge - Side) / 3.0 + 0.5) * Slope::Smooth((C.Finish + 260 - X) / 80), (Off - Line) / LaneWidth};
+	const auto Edge = [X, Wide](double Side) {
+		return static_cast<float>(Wide + 7 * (Slope::Patches(X / 26 + 700, Side) - 0.5) + 2.5 * (Slope::Patches(X / 5 + 800, Side) - 0.5));
+	};
+	Row.Right = Edge(3.5);
+	Row.Left = Edge(8.5);
+	for (int K = 0; K < DetailRow::Tracks; ++K)
+	{
+		// Each rider has another line, another size of turns, and comes and goes.
+		const double A = Slope::Patches(K * 7.3, 3.5), B = Slope::Patches(K * 11.9, 13.5);
+		const double Middle = (K - 6.5) / 6.5 * (C.Edge * 0.95) + 16 * (Slope::Patches(X / 160 + K * 5, K * 3.0 + 50) - 0.5);
+		const double Swing = 2.5 + 7 * A, Long = 42 + 50 * B;
+		const double Angle = 2 * RiderSim::Pi * (X / Long + A * 9 + 0.35 * Slope::Patches(X / 70 + K, 71));
+		// The line goes across the slope in a turn, so measure at a right angle to it.
+		const double Lean = Swing * 2 * RiderSim::Pi / Long * std::cos(Angle);
+		Row.Track[K] = static_cast<float>(Middle + Swing * std::sin(Angle));
+		Row.Thin[K] = static_cast<float>(1 / std::sqrt(1 + Lean * Lean));
+		Row.Clear[K] = static_cast<float>(0.35 + 0.65 * Slope::Smooth((Slope::Patches(X / 45 + K * 9, K + 30.5) - 0.3) / 0.3));
+	}
+	return Row;
+}
+
+/** All details of one point. Only for the game thread. */
+struct Detail
+{
+	double Off = 0;
+	Piste Snow;
+	OldTracks Old;
+};
+
+inline Detail DetailAt(double X, double Y)
+{
+	constexpr double First = -60;
+	static std::vector<std::vector<DetailRow>> Courses(Slope::All().size());
+	const Slope::Course& C = Slope::Active();
+	std::vector<DetailRow>& Rows = Courses[static_cast<size_t>(Slope::Selected())];
+	if (Rows.empty())
+	{
+		const int Count = static_cast<int>(C.Length() - First) + 60;
+		for (int I = 0; I < Count; ++I) Rows.push_back(MakeDetailRow(C, First + I));
+	}
+	const double At = std::clamp(X - First, 0.0, static_cast<double>(Rows.size()) - 1.001);
+	const size_t I = static_cast<size_t>(At);
+	const double T = At - static_cast<double>(I);
+	const DetailRow &A = Rows[I], &B = Rows[I + 1];
+	const auto Between = [T](float V, float W) { return V + (W - V) * T; };
+
+	Detail D;
+	D.Off = Y - Slope::Center(X);
+	const double Side = D.Off - Between(A.Line, B.Line), Edge = Side > 0 ? Between(A.Right, B.Right) : Between(A.Left, B.Left);
+	D.Snow = {Slope::Smooth((Edge - std::abs(Side)) / 3.0 + 0.5) * Slope::Smooth((C.Finish + 260 - X) / 80), Side / LaneWidth};
+	constexpr double Width = 0.75;
+	for (int K = 0; K < DetailRow::Tracks; ++K)
+	{
+		const double Away = (D.Off - Between(A.Track[K], B.Track[K])) * A.Thin[K] / Width;
+		if (std::abs(Away) > 2.5) continue;
+		const double Part = Between(A.Clear[K], B.Clear[K]) * std::exp(-Away * Away);
+		D.Old.Deep = std::max(D.Old.Deep, Part);
+		D.Old.Across += 0.42 * Away * Part / Width;
+	}
+	return D;
 }
 
 /** Slope of the small shapes of the machine: a low ridge between two lanes, and a step down to the prepared snow. Only for light. */
-inline Vec PisteShape(double X, double Y, const Piste& P)
+inline Vec PisteShape(double X, const Piste& P)
 {
 	const double Part = P.Lane + 0.5 - std::floor(P.Lane + 0.5) - 0.5; // -0.5 to 0.5, 0 in the middle of a lane.
 	const double Near = std::max(0.0, 1 - (0.5 - std::abs(Part)) * LaneWidth / 1.2);
-	const double Ridge = (Part > 0 ? 1 : -1) * 0.13 * Near * P.Packed * (0.4 + 0.9 * Slope::Patches(X / 14 + 900, std::floor(P.Lane + 0.5) + 900));
+	const double Ridge = (Part > 0 ? 1 : -1) * 0.20 * Near * P.Packed * (0.4 + 0.9 * Slope::Patches(X / 14 + 900, std::floor(P.Lane + 0.5) + 900));
 	const double Step = (P.Lane > 0 ? 1 : -1) * 0.75 * P.Packed * (1 - P.Packed);
-	(void)Y;
 	return {0, Ridge + Step, 0};
 }
 
 /** Prepared snow is a little darker, and each lane has another tone, because the machine goes up and down. Deep snow is bright with blue hollows. */
-inline Color SnowDetail(double X, double Y, const Color& In)
+inline Color SnowDetail(double X, double Y, const Detail& D, const Color& In)
 {
-	const double Off = std::abs(Y - Slope::Center(X));
-	const double Use = Slope::Smooth((100 - Off) / 20);
+	const double Use = Slope::Smooth((100 - std::abs(D.Off)) / 20);
 	if (Use <= 0) return In;
-	const Piste P = PisteAt(X, Y);
+	const Piste& P = D.Snow;
 	const int Lane = static_cast<int>(std::floor(P.Lane + 0.5));
-	const double Tone = ((Lane & 1) ? 0.035 : -0.035) + 0.03 * (Slope::Patches(X / 60 + 40, Lane * 3.0) - 0.5);
-	const double Packed = 0.925 + Tone;
+	const double Tone = ((Lane & 1) ? 0.065 : -0.065) + 0.06 * (Slope::Patches(X / 60 + 40, Lane * 3.0) - 0.5);
+	const double Packed = 0.85 + Tone;
 	const double Hollow = Slope::Smooth((Slope::Patches(X / 9 + 300, Y / 6 + 700) * 0.6 + Slope::Patches(X / 31 + 300, Y / 19 + 700) * 0.4 - 0.45) / 0.25);
-	const auto Part = [&](double PackedValue, double Low, double High) {
-		return static_cast<float>(1 + Use * (PackedValue * P.Packed + (Low + (High - Low) * Hollow) * (1 - P.Packed) - 1));
+	const double Old = D.Old.Deep;
+	const auto Part = [&](double PackedValue, double Low, double High, double Pressed) {
+		return static_cast<float>((1 - Use * Pressed * Old) * (1 + Use * (PackedValue * P.Packed + (Low + (High - Low) * Hollow) * (1 - P.Packed) - 1)));
 	};
-	return {In.R * Part(Packed * 0.985, 0.88, 1.05), In.G * Part(Packed, 0.93, 1.05), In.B * Part(Packed * 1.02, 0.99, 1.04), In.A};
+	return {In.R * Part(Packed * 0.985, 0.80, 1.04, 0.30), In.G * Part(Packed, 0.87, 1.04, 0.23), In.B * Part(Packed * 1.02, 0.96, 1.02, 0.13), In.A};
 }
 
 /** Colour of the visible snow: tint, rock and the details of the course. */
 inline Color SnowColor(double X, double Y, const Vec& Normal);
-inline Color ShownColor(double X, double Y, const Vec& Normal) { return SnowDetail(X, Y, SnowColor(X, Y, Normal)); }
+inline Color ShownColor(double X, double Y, const Vec& Normal) { return SnowDetail(X, Y, DetailAt(X, Y), SnowColor(X, Y, Normal)); }
 
 /** Slope normal for display. It does not mix the ramp and the drop at a lip. */
 inline Vec ShadeNormal(double X, double Y)
@@ -120,9 +186,10 @@ inline Vec ShadeNormal(double X, double Y)
 	}
 	const Vec N = Slope::Normal(X, Y);
 	if (!Slope::Active().Land) return N;
-	const Piste P = PisteAt(X, Y);
+	const Detail D = DetailAt(X, Y);
+	const Piste& P = D.Snow;
 	// The wind shapes the deep snow, and the machine makes the course smooth.
-	const Vec W = WindShape(X, Y) * (1.9 - 1.5 * P.Packed) + PisteShape(X, Y, P);
+	const Vec W = WindShape(X, Y) * (1.9 - 1.5 * P.Packed) + PisteShape(X, P) + Vec{0, D.Old.Across * 1.1, 0};
 	return Vec{N.X - W.X * N.Z, N.Y - W.Y * N.Z, N.Z}.Unit();
 }
 
@@ -394,8 +461,7 @@ inline Mesh MakeCloudSea()
 	};
 	const auto Top = [&](double X, double Y) {
 		const double Turned = 0.8 * X + 0.6 * Y, Other = 0.8 * Y - 0.6 * X;
-		return C.CloudSea + 75 * (Slope::Patches(X / 1700 + 5, Y / 1300 + 5) - 0.5) + 34 * Puff(Turned, Other, 430, 20) + 20 * Puff(X, Y, 210, 40)
-			+ 9 * Puff(Turned, Other, 95, 60) - 40;
+		return C.CloudSea + 120 * (Slope::Patches(X / 1700 + 5, Y / 1300 + 5) - 0.5) + 110 * Puff(Turned, Other, 620, 20) + 60 * Puff(X, Y, 280, 40) - 110;
 	};
 	for (int I = 0; I <= Rings; ++I)
 	{

@@ -426,16 +426,18 @@ namespace Slope
 			for (size_t J = 0; J < T->FarY.size(); ++J)
 			{
 				const double Y = FarLine(*T, X, Middle, J), Right = Y - Middle - 170;
-				const double Down = std::max(0.0, X - End) * Smooth((Y - Middle + 1500) / 900);
+				const double Down = std::max(0.0, X - End) * Smooth((Y - Middle + 4200) / 4000);
 				const double Away = std::hypot(std::max(0.0, Right), Down);
 				if (Away <= 0) continue;
 				// Ribs and gullies, larger with the distance, then the floor below the cloud, then the far mountains.
-				const double Rib = std::abs(2 * Patches((X + 0.3 * Y) / 210 + 70, Away / 700 + 70) - 1) + 0.5 * std::abs(2 * Patches(X / 90 + 170, Away / 260 + 70) - 1);
+				// The far rows are wide, so the narrow ribs end before them.
+				const double Rib = (1 - Smooth((Away - 900) / 900)) * std::abs(2 * Patches((X + 0.3 * Y) / 210 + 70, Away / 700 + 70) - 1) + 0.5 * (1 - Smooth((Away - 250) / 350)) * std::abs(2 * Patches(X / 90 + 170, Away / 260 + 70) - 1);
 				const double Fall = Crest - 0.72 * Away * (0.75 + 0.35 * Rib) - 60 * Smooth(Away / 200) * Rib;
 				float& Z = T->Far[I * T->FarY.size() + J];
-				const double Wall = std::max(0.0, Z - Crest) * (1 - Smooth(Away / 320)); // No step where the side is higher than the course.
-				const double Open = std::max(Fall + Wall, C.CloudSea - 260) + 2600 * Smooth((Away - 5200) / 3200);
-				Z = static_cast<float>(std::min<double>(Z, Open));
+				// No step where the land is higher than the course: 320 m on the side, up to 3 km behind the finish.
+				const double Wall = std::max(0.0, Z - Crest) * (1 - Smooth(Away / (320 + 2700 * Down / (Down + std::max(0.0, Right) + 1))));
+				const double Open = std::min<double>(Z, std::max(Fall + Wall, C.CloudSea - 260));
+				Z = static_cast<float>(Open + (Z - Open) * Smooth((Away - 3000) / 4600)); // Slowly back to the real mountains.
 			}
 		}
 		C.Land = T;

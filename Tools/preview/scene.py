@@ -188,7 +188,7 @@ class World:
         self.haze_image = new_image("haze", self.haze)
         self.mirror_image = new_image("mirror", self.seen * self.sky["SkyPower"] * self.sky["SkyTint"])
 
-    def surface(self, s, color, rough=0.7, specular=0.5, normal=None):
+    def surface(self, s, color, rough=0.7, specular=0.5, normal=None, opacity=None):
         """Finishes a material: sun, sky light, haze and fog on top of a base colour."""
         k = self.sky
         place = s.node("NewGeometry")
@@ -225,6 +225,7 @@ class World:
             light = s.vec("ADD", light, s.vec("SCALE", tuple(k["Glow"]), s.math("MULTIPLY", s.math("POWER", facing, k["GlowPower"]), amount)))
         through = s.vec("SCALE", air, clear)
         light = s.vec("ADD", light, s.vec("SCALE", haze, clear))
+        fog_light = light
         # Sky light without shadows, as in Unreal without Lumen. Only the small ambient occlusion makes it darker.
         corner = s.node("AmbientOcclusion", samples=1)
         s.put(k["OcclusionRadius"], corner.inputs["Distance"])
@@ -251,6 +252,13 @@ class World:
         both = s.node("AddShader")
         s.put(body.outputs[0], both.inputs[0])
         s.put(glow.outputs[0], both.inputs[1])
+        if opacity is not None:  # Not lit, like M_CloudSea. The air and the fog lie in front of it.
+            s.put(s.vec("ADD", s.vec("MULTIPLY", color, through), fog_light), glow.inputs["Color"])
+            seen = s.node("MixShader")
+            s.put(opacity, seen.inputs[0])
+            s.put(s.node("BsdfTransparent").outputs[0], seen.inputs[1])
+            s.put(glow.outputs[0], seen.inputs[2])
+            return seen.outputs[0]
         return both.outputs[0]
 
     def material(self, name, build):
@@ -398,6 +406,20 @@ def ice_textured(textures):
     return build
 
 
+def cloud_sea(world):
+    """M_CloudSea of Scripts/make_sky_materials.py, and the light that CourseSky.cpp writes into the vertices."""
+    def build(s):
+        place, vertex = s.node("NewGeometry"), s.node("VertexColor", layer_name="Color")
+        facing = s.vec("DOT_PRODUCT", place.outputs["Normal"], (world.sun[0], -world.sun[1], world.sun[2]))
+        light = limited(s, facing, 1.5, 0.10)
+        light = s.math("MULTIPLY", light, s.lerp(0.85, 1.15, s.split(vertex.outputs[0])[0]))
+        puff = s.noise(place.outputs["Position"], 95.0, 3.0)
+        light = limited(s, s.math("ADD", light, s.math("MULTIPLY", s.math("SUBTRACT", puff, 0.5), 0.5)), 1.0, 0.0)
+        thick = limited(s, s.math("ADD", s.math("MULTIPLY", vertex.outputs["Alpha"], 1.6), s.math("MULTIPLY", s.math("SUBTRACT", puff, 0.5), 0.8)), 1.0, -0.15)
+        return dict(color=s.mix(tuple(world.sky["CloudSeaShade"]), tuple(world.sky["CloudSeaLit"]), light), opacity=thick)
+    return build
+
+
 # ---------------------------------------------------------------- Objects
 
 class Stage:
@@ -435,7 +457,7 @@ class Stage:
     def material(self, kind, color=None):
         key = (kind, tuple(color or ()))
         if key not in self.cache:
-            build = {"snow": self.snow_material, "ice": lambda: ice_textured(self.textures) if "ice_mask" in self.textures else ice_plain, "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
+            build = {"snow": self.snow_material, "ice": lambda: ice_textured(self.textures) if "ice_mask" in self.textures else ice_plain, "cloud": lambda: cloud_sea(self.world), "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
             self.cache[key] = self.world.material(kind, build)
         return self.cache[key]
 
@@ -612,6 +634,8 @@ def camera(scene, view):
 def render(view, folder, o, models, textures):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sky = Look.read_sky(o.sky or os.path.join(ROOT, "Source/SnowboardSupercross/CourseSky.cpp"), view["index"])
+    if view["cloudsea"] < 0:
+        sky["LowOffset"] = view["cloudsea"] - 40 - view["fogz"]  # As in ACourseSky::Apply.
     if o.exposure is not None:
         sky["Exposure"] = o.exposure
     world = World(sky, view)

@@ -227,10 +227,20 @@ static void EachProp(Function Use)
 	}
 }
 
+/** ACourseNature puts scanned rocks in the places of the simple rocks. */
+static bool HasCourseRocks()
+{
+#if HAS_NATURE
+	return HasModel("scan_rock_dome") && HasModel("scan_rock_block") && HasModel("scan_rock_mossy_b");
+#else
+	return false;
+#endif
+}
+
 static void WriteScenery()
 {
 	const Slope::Scenery Kind = Slope::Active().Props;
-	if (Kind == Slope::Scenery::None) return;
+	if (Kind == Slope::Scenery::None || (Kind == Slope::Scenery::Rocks && HasCourseRocks())) return;
 	const bool bTrees = Kind == Slope::Scenery::Trees, bIce = Kind == Slope::Scenery::IceSpires;
 	std::vector<Set> Sets;
 	Sets.reserve(6); // Set writes itself when it ends, so it must not move.
@@ -331,7 +341,8 @@ static void WriteVenue(const Vec& Eye)
 		{"rail_metal", 420, true}, {"box_wood", 420, true}, {"log_rail", 420, true},
 		{"lift_tower", 1400, true}, {"lift_station", 1000, true}, {"lift_chair", 500, true}, {"lift_cable", 700, false},
 		{"groomer", 700, true}, {"chalet_a", 1600, true}, {"chalet_b", 1600, true}, {"grandstand", 900, true},
-		{"crowd_a", 240, false}, {"crowd_b", 240, false}, {"crowd_c", 240, false},
+		{"person_a", 240, true}, {"person_b", 240, true}, {"person_c", 240, true}, {"person_d", 240, true},
+		{"person_e", 240, true}, {"person_f", 240, true}, {"person_g", 240, true}, {"person_h", 240, true},
 		{"light_tower", 1200, true}, {"scoreboard", 1400, true}, {"trail_sign", 350, true}, {"helicopter", 800, true}};
 	const std::vector<VenueLayout::Item> Items = VenueLayout::Make();
 	for (const Rule& One : Rules)
@@ -358,7 +369,13 @@ static void WriteNature(const Vec& Eye)
 	struct Rule { double Cull; bool bShadow; };
 	static const Rule Rules[] = {{1800, true}, {900, true}, {500, true}, {220, false}, {260, true}, {320, true}}; // In the order of NatureLayout::Class.
 	std::map<std::pair<std::string, int>, Set> Sets;
-	for (const NatureLayout::Item& I : NatureLayout::Make())
+	std::vector<NatureLayout::Item> Items = NatureLayout::Make();
+	if (HasCourseRocks())
+	{
+		const std::vector<NatureLayout::Item> Rocks = NatureLayout::CourseRocks();
+		Items.insert(Items.end(), Rocks.begin(), Rocks.end());
+	}
+	for (const NatureLayout::Item& I : Items)
 	{
 		const int Kind = static_cast<int>(I.Kind);
 		const std::string Name = std::string("scan_") + I.Model->Model;
@@ -627,9 +644,9 @@ int main(int Count, char** Args)
 	Json = Open("scene.json");
 	const double FinishZ = Slope::BaseHeight(C.Finish, Slope::Center(C.Finish));
 	std::fprintf(Json, "{\"course\":\"%s\",\"index\":%d,\"view\":\"%s\",\"x\":%.1f,\"speed\":%.0f,\"air\":%s,\n"
-		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"length\":%.1f,\"items\":[",
+		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"cloudsea\":%.1f,\"length\":%.1f,\"items\":[",
 		C.Name, Slope::Selected(), Want.c_str(), R.Pos.X, R.SpeedKmh(), R.bAir ? "true" : "false",
-		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.Length());
+		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.CloudSea, C.Length());
 	WriteSnow(V.Track, Eye.X);
 	WriteIce();
 	WritePoles();
