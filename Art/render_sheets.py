@@ -188,7 +188,7 @@ class Walls:
         second = wave(times(tree, y, 1 / 290))
         block = total(tree, times(tree, x, 1 / 90), times(tree, y, 1 / 140), times(tree, wave(times(tree, z, 1 / 200)), 0.2))
         jump = wave(times(tree, math_node(tree, "FLOOR", block, 0), 0.37))
-        return total(tree, z, times(tree, first, 32.0), times(tree, second, 21.0), times(tree, jump, 14.0))
+        return total(tree, z, times(tree, first, 17.0), times(tree, second, 10.0), times(tree, jump, 14.0))
 
     def both(self, name, size, tall=None):
         made = []
@@ -245,7 +245,7 @@ def grey(tree, value, color):
     return made.outputs[0]
 
 
-COVER_UP, COVER_GULLY, COVER_SHIFT = 5.0, 2.8, -3.15
+COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -3.65
 STONE = (0.104, 0.098, 0.101)
 
 
@@ -331,9 +331,9 @@ def snow_ground(tree, shader, rock=None):
         walls = Walls(tree, bent=True)
         small, large = walls.color("cliff", 8.0), walls.color("cliff", 140.0)
         dark = grey(tree, times(tree, small[0], large[0], 4.0), STONE)
-        gully = walls.color("ice_mask", 52.0, 140.0)
+        gully = walls.color("ice_mask", 110.0, 240.0)
         cover = limited(tree, total(tree, times(tree, walls.normal[2], COVER_UP), times(tree, gully[1], COVER_GULLY),
-                                    times(tree, small[1], 0.5), times(tree, large[1], 0.9)), 1.0, COVER_SHIFT)
+                                    times(tree, small[1], 0.35), times(tree, large[1], 0.9)), 1.0, COVER_SHIFT)
         amount = tree.nodes.new("ShaderNodeVertexColor")
         amount.layer_name = rock
         rocky = limited(tree, total(tree, times(tree, amount.outputs["Alpha"], 1.1), times(tree, cover, -1.2)), 5.0, 0.0)
@@ -625,16 +625,12 @@ def look(kind, path):
         view = (-5.0, 0, 2.3), (3, 0, 1.0), 24
     elif kind == "mountain":
         scene(0.6, 22, 4.2, WARM)
-        # The right side of Blue Hollow, seen from the course. The position in the picture stays the position of the land.
+        # The right side of Blue Hollow, seen from the left side of the valley. The land keeps its position.
         bpy.data.objects.remove(bpy.data.objects["Ground"])
-        rows = land(2, 1000, -80, 1000, 4)
-        middle = min(rows, key=lambda r: math.hypot(r[0] - 1020, r[1] - rows[0][1] - 40))
-        spot = lambda x, y: min(rows, key=lambda r: math.hypot(r[0] - middle[0] - x, r[1] - middle[1] - y))[:3]
-        for name, x, y, yaw in (("rock_a", 12, 5, 40), ("rock_c", 11, 13, 0), ("tree_a", 50, 24, 0), ("tree_b", 30, 34, 0)):
-            spot_x, spot_y, spot_z = spot(x, y)
-            place(name, at(spot_x, spot_y, spot_z - 0.3, yaw))
-        x, y, z = middle[:3]
-        view = (x, y, z + 4), (x + 30, y + 20, z + 4 + 4), 24
+        rows = land(2, 700, -330, 1300, 5)
+        near = lambda x, y: min(rows, key=lambda r: math.hypot(r[0] - x, r[1] - rows[0][1] - y))[:3]
+        x, y, z = near(1180, 40)
+        view = (x, y, z + 6), (x + 6, y + 40, z + 6), 26
     elif kind == "levels":
         # Each tree at three detail levels, at the distance where the level starts.
         scene(0.7, 22, 4.2, WARM)

@@ -151,7 +151,7 @@ class Walls:
         self.face = limited(material, side, 5.0, -2.9, x + 450, y + 500)  # 1 = the surface looks along X.
 
     def bent_height(self, x, y):
-        """Height + two long waves (32 m and 21 m, up to 25 degrees) + a jump of up to 14 m at each fault, about 90 m apart."""
+        """Height + two long waves (17 m and 10 m, up to 20 degrees) + a jump of up to 14 m at each fault, about 90 m apart."""
         m = self.material
 
         def wave(value, dx, dy):
@@ -166,8 +166,8 @@ class Walls:
         whole = node(m, unreal.MaterialExpressionFloor, x + 900, y + 450)
         link(block, whole, "")
         jump = wave(scaled(m, whole, 0.37, x + 1000, y + 450), 1100, 450)
-        return add(m, add(m, up, scaled(m, first, 3200.0, x + 900, y), x + 1050, y),
-                   add(m, scaled(m, second, 2100.0, x + 900, y + 300), scaled(m, jump, 1400.0, x + 1250, y + 450), x + 1400, y + 300), x + 1500, y)
+        return add(m, add(m, up, scaled(m, first, 1700.0, x + 900, y), x + 1050, y),
+                   add(m, scaled(m, second, 1000.0, x + 900, y + 300), scaled(m, jump, 1400.0, x + 1250, y + 450), x + 1400, y + 300), x + 1500, y)
 
     def both(self, texture, size, kind, y, tall=None):
         """The picture for the X side and for the Y side. Tall: another size for the height."""
@@ -258,7 +258,7 @@ def stone_color(material, bright, gain, x, y):
 
 
 # How much snow stays on rock (vertex alpha 1). More COVER_SHIFT = more snow. render_sheets.py has the same numbers.
-COVER_UP, COVER_GULLY, COVER_SHIFT = 5.0, 2.8, -3.15
+COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -3.65
 
 
 def snow_with_textures(material):
@@ -286,12 +286,12 @@ def snow_with_textures(material):
     walls = Walls(material, -3200, 1300, bent=True)
     linear_near = walls.color(Textures["cliff"], 800.0, linear, 1300)
     linear_far = walls.color(Textures["cliff"], 14000.0, linear, 1900)
-    gully = walls.color(Textures["ice_mask"], 5200.0, linear, 3200, 14000.0)  # Its soft clouds, taller than wide.
+    gully = walls.color(Textures["ice_mask"], 11000.0, linear, 3200, 24000.0)  # Its soft clouds, taller than wide.
     dark = stone_color(material, multiply(material, pick(material, linear_near, "x", -1900, 1300), pick(material, linear_far, "x", -1900, 1900), -1700, 1400), 4.0, -1500, 1400)
     # Snow everywhere, but not on steep faces: COVER_UP. The gullies and the ledges move the edge. About 65 % snow on a steep side.
     cover = scaled(material, pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, -2100, 1750), "z", -1950, 1750), COVER_UP, -1800, 1750)
     cover = add(material, cover, scaled(material, pick(material, gully, "y", -1900, 3200), COVER_GULLY, -1700, 3200), -1600, 1750)
-    cover = add(material, cover, add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.5, -1700, 1550),
+    cover = add(material, cover, add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.35, -1700, 1550),
                                      scaled(material, pick(material, linear_far, "y", -1900, 2050), 0.9, -1700, 2050), -1500, 1600), -1400, 1700)
     cover = limited(material, cover, 1.0, COVER_SHIFT, -1300, 1700)
     # A missing link of the vertex alpha gives 0, which is snow.
