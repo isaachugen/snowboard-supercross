@@ -40,6 +40,10 @@ def sky_noise(material, world, stretch, levels, y):
                     constant=unreal.LinearColor(0.01 / stretch[0], 0.01 / stretch[1], 0.0, 1.0))
     place = sky_join(material, unreal.MaterialExpressionMultiply, world, size, -1300, y)
     made = sky_node(material, unreal.MaterialExpressionNoise, -1100, y, scale=1.0, levels=levels, output_min=0.0, output_max=1.0)
+    try:
+        made.set_editor_property("turbulence", False)  # Soft noise. The default has sharp lines.
+    except Exception as error:
+        unreal.log_warning(f"The clouds have sharp lines: {error}")
     sky_link(place, made, "World Position")  # The name in UE 5.9, confirmed on a Mac.
     return made
 

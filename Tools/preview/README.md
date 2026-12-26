@@ -43,7 +43,7 @@ Different, or not confirmed:
 
 - **No value was compared with the engine.** A screenshot of Larch Run (commit 0e8c7f4) showed the same faults:
   sand-coloured snow, dark and sharp far trees, a hard terrain edge behind the finish, pale mountains.
-- Exposure: the tool uses +1 step, the standard bias. `CourseSky.cpp` now sets this value, so both should agree.
+- Exposure: the tool reads the bias of `CourseSky.cpp`, which is also set in the engine, so both should agree.
 - Ambient occlusion is ray traced. Unreal uses the screen, so its result is softer and has halos.
 - Shadows have exact edges. Unreal's shadow maps are softer, lose small objects far away, and fade out at the end.
 - Detail levels change at the distances of the import scripts. This is an estimate of Unreal's screen size rule.
