@@ -164,7 +164,7 @@ def limited(tree, source, gain, shift):
 class Walls:
     """The same as in Scripts/make_materials.py."""
 
-    def __init__(self, tree, inside=0.0, bent=False):
+    def __init__(self, tree, inside=0.0, bent=False, single=False):
         self.tree = tree
         where = tree.nodes.new("ShaderNodeNewGeometry")
         place_out = where.outputs["Position"]
@@ -178,7 +178,7 @@ class Walls:
         self.place = xyz(tree, place_out)
         self.normal = xyz(tree, where.outputs["Normal"])
         self.height = self.bent_height() if bent else self.place[2]
-        self.face = limited(tree, math_node(tree, "ABSOLUTE", self.normal[0], 0), 5.0, -2.9)
+        self.face = limited(tree, math_node(tree, "ABSOLUTE", self.normal[0], 0), *((300.0, -204.0) if single else (5.0, -2.9)))
 
     def bent_height(self):
         tree = self.tree
@@ -315,30 +315,30 @@ def snow_ground(tree, shader, rock=None):
     near, far = picture(tree, "snow_pack", True), picture(tree, "snow_pack", True)
     tree.links.new(ground_uv(tree, 2.5), near.inputs[0])
     tree.links.new(ground_uv(tree, 17.3), far.inputs[0])
-    ripple, fine = picture(tree, "snow_ripple", True), picture(tree, "snow_normal", True)
+    ripple = picture(tree, "snow_ripple", True)
     tree.links.new(ground_uv(tree, 5.0), ripple.inputs[0])
-    tree.links.new(ground_uv(tree, 1.7), fine.inputs[0])
     light = times(tree, split(tree, near.outputs[0])[0], split(tree, far.outputs[0])[0])
     white = mix_color(tree, limited(tree, light, 4.0, -0.5), (0.80 * 0.80, 0.84 * 0.87, 0.90 * 0.97, 1), (0.80 * 1.08, 0.84 * 1.08, 0.90 * 1.08, 1))
-    a, b = split(tree, ripple.outputs[0]), split(tree, fine.outputs[0])
+    a = split(tree, ripple.outputs[0])
     slope = tree.nodes.new("ShaderNodeCombineXYZ")
     for k in range(2):
-        made = total(tree, math_node(tree, "MULTIPLY_ADD", a[k], 2.0, -1.0), times(tree, math_node(tree, "MULTIPLY_ADD", b[k], 2.0, -1.0), 0.45))
-        tree.links.new(made, slope.inputs[k])
+        tree.links.new(math_node(tree, "MULTIPLY_ADD", a[k], 2.0, -1.0), slope.inputs[k])
     glint = times(tree, split(tree, near.outputs[0])[2], 1.2)
     slope, color = slope.outputs[0], white
     if rock:
-        walls = Walls(tree, bent=True)
+        walls = Walls(tree, bent=True, single=True)
         small, large = walls.color("cliff", 8.0), walls.color("cliff", 140.0)
         dark = grey(tree, times(tree, small[0], large[0], 4.0), STONE)
-        gully = walls.color("ice_mask", 110.0, 240.0)
-        cover = limited(tree, total(tree, times(tree, walls.normal[2], COVER_UP), times(tree, gully[1], COVER_GULLY),
+        cover = limited(tree, total(tree, times(tree, walls.normal[2], COVER_UP), times(tree, large[2], COVER_GULLY),
                                     times(tree, small[1], 0.35), times(tree, large[1], 0.9)), 1.0, COVER_SHIFT)
         amount = tree.nodes.new("ShaderNodeVertexColor")
         amount.layer_name = rock
         rocky = limited(tree, total(tree, times(tree, amount.outputs["Alpha"], 1.1), times(tree, cover, -1.2)), 5.0, 0.0)
         color = mix_color(tree, rocky, white, dark)
-        slope = mix_color(tree, rocky, slope, walls.slope("cliff_normal", 8.0))
+        relief = tree.nodes.new("ShaderNodeVectorMath")
+        tree.links.new(walls.slope("cliff_normal", 8.0), relief.inputs[0])
+        tree.links.new(walls.slope("cliff_normal", 140.0), relief.inputs[1])
+        slope = mix_color(tree, rocky, slope, relief.outputs[0])
         glint = times(tree, glint, math_node(tree, "SUBTRACT", 1.0, rocky))
     relink(tree, color, shader.inputs["Base Color"])
     bent_normal(tree, shader, slope)
