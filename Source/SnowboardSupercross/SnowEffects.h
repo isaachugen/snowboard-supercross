@@ -6,6 +6,7 @@
 #include "SnowEffects.generated.h"
 
 class ASnowRiderPawn;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UProceduralMeshComponent;
 
@@ -48,6 +49,10 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> OwnMesh;
+
+	/** The snow layers, which get the light of the ground each frame. */
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> SnowLooks;
 
 	TWeakObjectPtr<ASnowRiderPawn> RiderPawn;
 	SnowFx::System Particles;

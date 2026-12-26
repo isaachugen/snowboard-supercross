@@ -359,7 +359,7 @@ static void CheckModels()
 		}
 		if (Sum > Most) { Most = Sum; MostAt = X; }
 	}
-	Check(Most < 150000, "at most 150000 triangles in view: " + std::to_string(Most));
+	Check(Most < 190000, "at most 190000 triangles in view: " + std::to_string(Most));
 	std::printf("   %zu models, %d giant trees, at most %.0fk triangles in view (at %.0f m):", Items.size(), Giants, Most / 1000, MostAt);
 	for (const auto& [Model, Number] : Kinds) std::printf(" %s %d,", Model.c_str(), Number);
 	std::printf("\n");

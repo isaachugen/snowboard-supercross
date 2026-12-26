@@ -113,6 +113,8 @@ struct Rider
 	int Rail = -1;            // Index of the rail below the board, or -1. After the rails of the course come its long lines (CourseFeatures.h).
 	double RailSide = 0;      // On a railway: -1 = the left rail, 1 = the right rail.
 	double RailTime = 0;
+	int Tunnel = -1;          // Index of the ice tunnel around the rider, or -1. See Tunnels.h.
+	int LastTunnel = -1;      // Also after the exit, because the camera is still inside.
 	bool bNoCrash = false;    // Debug.
 	int LastPoints = 0;
 	int TrickCount = 0;       // Goes up by one for each scored trick.
@@ -128,6 +130,10 @@ struct Rider
 	double Time = 0;
 	bool bFinished = false;
 
+	/** The surface below the rider: the snow, or the floor of a tunnel. */
+	double Ground(double X, double Y) const { return Slope::GroundHeight(Tunnel, X, Y); }
+	Vec GroundUp() const { return Slope::GroundNormal(Tunnel, Pos.X, Pos.Y); }
+
 	double SpeedKmh() const { return Vel.Size() * 3.6; }
 
 	void Step(const Controls& In, double Dt)
@@ -141,7 +147,8 @@ struct Rider
 		if (Rail >= 0) StepRail(C, Dt); else if (bAir) StepAir(C, Dt); else StepGround(C, Dt);
 		const double Center = Slope::Center(Pos.X);
 		Pos.Y = std::clamp(Pos.Y, Center - Slope::SideLimit(Pos.X, -1), Center + Slope::SideLimit(Pos.X, 1));
-		Pos.Z = std::max(Pos.Z, Slope::Height(Pos.X, Pos.Y));
+		Pos.Z = std::max(Pos.Z, Ground(Pos.X, Pos.Y));
+		HelpBack(Dt);
 		HitScenery();
 		HitSolids();
 		EaseRail(Dt);
@@ -177,7 +184,7 @@ struct Rider
 	Vec Up() const
 	{
 		const Slope::GrindLine* L = Line();
-		if (!L) return Slope::Normal(Pos.X, Pos.Y);
+		if (!L) return GroundUp();
 		const Vec W = L->Direction(Pos.X);
 		const double Flat = std::hypot(W.X, W.Y);
 		return {-W.X * W.Z / Flat, -W.Y * W.Z / Flat, Flat};
@@ -353,7 +360,7 @@ private:
 		Flip *= std::exp(-12.0 * Dt);
 		Heading = std::clamp(Heading + C.Steer * Turn * (T.TurnSlow + (T.TurnFast - T.TurnSlow) * Fast) * Dt, -85.0, 85.0);
 
-		const Vec N = Slope::Normal(Pos.X, Pos.Y);
+		const Vec N = GroundUp();
 		const Vec G{0, 0, -T.GroundGravity};
 		Vec A = G - N * G.Dot(N);
 		A = A - Vel.Unit() * ((T.Friction + FinishSnow()) * T.GroundGravity * N.Z + (C.bTuck ? T.TuckDrag : C.bCrouch ? T.CrouchDrag : T.Drag) * Speed * Speed);
@@ -401,19 +408,36 @@ private:
 
 		const Vec Before = Pos;
 		Pos = Pos + Vel * Dt;
-		const double Ground = Slope::Height(Pos.X, Pos.Y);
+		StepTunnel(Before, Dt);
+		const double Snow = Ground(Pos.X, Pos.Y);
 		if (bAir) return;
 		if (CrashLeft <= 0 && CatchRail(Before, true)) return;
 		if (HitRail(Before)) return;
-		if (Pos.Z > Ground + 0.05)
+		if (Pos.Z > Snow + 0.05)
 		{
 			TakeOff();
 			return;
 		}
-		Pos.Z = Ground;
-		const Vec N2 = Slope::Normal(Pos.X, Pos.Y);
+		Pos.Z = Snow;
+		const Vec N2 = GroundUp();
 		const double Into = Vel.Dot(N2);
 		if (Into < 0) Vel = Vel - N2 * Into;
+	}
+
+	/** Goes into and out of the ice tunnels. Their walls lead the rider and never cause a crash. */
+	void StepTunnel(const Vec& Before, double Dt)
+	{
+		if (Slope::Active().Tunnels.empty()) return;
+		const bool bSnow = !bAir;
+		Tunnel = Slope::NextTunnel(Tunnel, Before, Pos);
+		if (Tunnel >= 0) LastTunnel = Tunnel;
+		const Slope::TunnelTouch Touch = Tunnel >= 0 ? Slope::HoldInTunnel(Tunnel, Pos, Vel, Dt) : Slope::HoldAtBarrier(Tunnel, Before, Pos, Vel);
+		if (Tunnel >= 0 && bSnow) Heading = Slope::TurnAtWall(Tunnel, Pos, Heading, Dt);
+		if (!Touch.bWall) return;
+		// The board turns along the wall. Without this, a player who steers into the wall loses all speed.
+		Heading += (Touch.Way - Heading) * (1.0 - std::exp((Tunnel >= 0 ? -10.0 : -30.0) * Dt));
+		if (Touch.Into > 3) Impact = std::max(Impact, std::min(0.6, Touch.Into / 30.0));
+		if (bSnow) Pos.Z = Ground(Pos.X, Pos.Y);
 	}
 
 	void TakeOff()
@@ -445,6 +469,7 @@ private:
 		if (Vel.Size() > T.MaxSpeed) Vel = Vel.Unit() * T.MaxSpeed;
 		const Vec Before = Pos;
 		Pos = Pos + Vel * Dt;
+		StepTunnel(Before, Dt);
 
 		// Keep the charge through small bumps, so that it is still there at the ramp.
 		if (AirTime > 0.3) WindYaw = WindFlip = WindGrab = 0;
@@ -454,10 +479,10 @@ private:
 		if (AirTime > 0.15 && CatchRail(Before, false)) return;
 		if (HitRail(Before)) return;
 
-		const double Ground = Slope::Height(Pos.X, Pos.Y);
-		if (Pos.Z <= Ground)
+		const double Snow = Ground(Pos.X, Pos.Y);
+		if (Pos.Z <= Snow)
 		{
-			Pos.Z = Ground;
+			Pos.Z = Snow;
 			Land();
 		}
 	}
@@ -465,6 +490,7 @@ private:
 	/** Joins a rail if the rider is near it. Returns true on success. */
 	bool CatchRail(const Vec& Before, bool bFromSnow)
 	{
+		if (Tunnel >= 0) return false;
 		const auto& Rails = Slope::Active().Rails;
 		for (size_t I = 0; I < Rails.size(); ++I)
 		{
@@ -516,6 +542,7 @@ private:
 	/** The side of a rail is solid. Slow contact pushes the rider away, fast contact is a crash. Returns true on a crash. */
 	bool HitRail(const Vec& Before)
 	{
+		if (Tunnel >= 0) return false;
 		constexpr double Gap = 0.35; // Half of the board width plus the rail.
 		for (const Slope::Rail& R : Slope::Active().Rails)
 		{
@@ -630,14 +657,28 @@ private:
 
 	bool bLost = false; // After a crash, until the rider is in a lane again. Trees then only push.
 
+	/** A slow rider on a side wall would need a minute to come down. The snow moves the rider back to the nearest lane. */
+	void HelpBack(double Dt)
+	{
+		const Slope::Course& C = Slope::Active();
+		if (!C.Lanes || Tunnel >= 0 || bAir || Rail >= 0 || CrashLeft > 0 || bFinished || Vel.Size() > 7) return;
+		const double Off = Pos.Y - Slope::Center(Pos.X);
+		if (Slope::LaneGap(*C.Lanes, Pos.X, Off) < -1.5) return;
+		bLost = true;
+		const double Side = Slope::NearStrand(*C.Lanes, Pos.X, Off) > Off ? 1.0 : -1.0;
+		const double Pull = std::min(1.0, 4 * Dt);
+		Vel.X += (6 - Vel.X) * Pull;
+		Vel.Y += (Side * 6 - Vel.Y) * Pull;
+	}
+
 	void HitScenery()
 	{
-		if (bLost && CrashLeft <= 0)
+		if (bLost && CrashLeft <= 0 && Vel.Size() > 5)
 		{
 			const Slope::Course& C = Slope::Active();
 			if (!C.Lanes || Slope::LaneGap(*C.Lanes, Pos.X, Pos.Y - Slope::Center(Pos.X)) < 0) bLost = false;
 		}
-		if (Slope::Active().Props == Slope::Scenery::None || CrashLeft > 0 || bNoCrash) return;
+		if (Tunnel >= 0 || Slope::Active().Props == Slope::Scenery::None || CrashLeft > 0 || bNoCrash) return;
 		if (Pos.Z > Slope::Height(Pos.X, Pos.Y) + 5) return;
 		const int CX = static_cast<int>(std::floor(Pos.X / Slope::PropCell));
 		const int CY = static_cast<int>(std::floor((Pos.Y - Slope::Center(Pos.X)) / Slope::PropCell));
@@ -651,7 +692,7 @@ private:
 				// How far the line of the rider passes from the middle of the object. A touch at the side is only a bump.
 				const double Flat = std::max(0.1, std::hypot(Vel.X, Vel.Y));
 				const double Pass = (Vel.X * DY - Vel.Y * DX) / Flat;
-				if (std::abs(Pass) > 0.45 * Reach || bLost)
+				if (std::abs(Pass) > 0.45 * Reach || bLost || Vel.Size() < 5)
 				{
 					const double Side = Pass >= 0 ? 1.0 : -1.0;
 					Pos.Y += Side * (Reach - std::abs(Pass));
@@ -675,6 +716,7 @@ private:
 	/** The large things of CourseFeatures.h: trees, wrecks, trestles and the sides of the long lines. */
 	void HitSolids()
 	{
+		if (Tunnel >= 0) return; // They stand on the snow above.
 		if (Rail >= 0 || CrashLeft > 0) return;
 		const Slope::Solid* Hit = nullptr;
 		Vec Near;
@@ -686,7 +728,7 @@ private:
 		// How far the way of the rider passes from the middle of a hard thing. A touch at the side is only a bump, as for a tree.
 		const double Pass = (Vel.X * (Pos.Y - Near.Y) - Vel.Y * (Pos.X - Near.X)) / std::max(0.1, std::hypot(Vel.X, Vel.Y));
 		const bool bRound = (Hit->B - Hit->A).Size() < Hit->R;
-		if (!Hit->bSoft && bRound && (bLost || std::abs(Pass) > 0.45 * Hit->R))
+		if (!Hit->bSoft && bRound && (bLost || Vel.Size() < 5 || std::abs(Pass) > 0.45 * Hit->R))
 		{
 			Pos.Y += (Pass >= 0 ? 1.0 : -1.0) * std::max(0.05, Hit->R - std::abs(Pass));
 			Pos.Z = bAir ? std::max(Pos.Z, Slope::Height(Pos.X, Pos.Y)) : Slope::Height(Pos.X, Pos.Y);
@@ -706,7 +748,7 @@ private:
 			Impact = std::max(Impact, Into / 15.0);
 			return;
 		}
-		if (!bLost) Crash();
+		if (!bLost && Vel.Size() > 5) Crash(); // A slow touch is not a crash.
 		// Beside the object, so that the rider can go on without a second crash.
 		const Slope::Course& C = Slope::Active();
 		const double Off = Pos.Y - Slope::Center(Pos.X);
@@ -772,7 +814,7 @@ private:
 		bAir = false;
 		LastAirTime = AirTime;
 		Charge = 0;
-		const Vec N = Slope::Normal(Pos.X, Pos.Y);
+		const Vec N = GroundUp();
 		Impact = std::clamp(-Vel.Dot(N) / 25.0, 0.0, 1.0);
 		Vel = Vel - N * std::min(0.0, Vel.Dot(N));
 

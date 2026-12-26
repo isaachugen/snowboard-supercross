@@ -1,7 +1,7 @@
 // Writes one view of a course for scene.py: the camera, the snow, the ice and all props.
 // It compiles against the real Course.h and RiderSim.h of a source folder:
 //   c++ -std=c++20 -O2 -I<folder with Course.h> dump.cpp -o dump
-//   ./dump <output folder> <course> <start|jump|bend|drift|finish|mine|grind|wreck|bigtree|metres> [models, with commas] [metres side]...
+//   ./dump <output folder> <course> <start|jump|bend|drift|finish|mine|grind|wreck|bigtree|tunnel|inside|exit|metres> [models, with commas] [metres side]...
 // Each pair at the end is a place for one more model: its position on the snow goes into scene.json.
 // A simple autopilot rides the course with the real movement code, so the speed, the view angle and the
 // track in the snow are the same as in the game. The layout of the props follows CourseProps.cpp, the snow
@@ -173,8 +173,8 @@ static void WritePoles()
 	const double Side = std::max(C.Edge, 33.0);
 	for (double X = 0; X < C.Finish; X += 60)
 	{
-		Pole(Edge, bEdge, X, Slope::Center(X) - Side, 1);
-		Pole(Edge, bEdge, X, Slope::Center(X) + Side, -1);
+		if (!Slope::NearTunnel(X, -Side, 1)) Pole(Edge, bEdge, X, Slope::Center(X) - Side, 1);
+		if (!Slope::NearTunnel(X, Side, 1)) Pole(Edge, bEdge, X, Slope::Center(X) + Side, -1);
 	}
 	for (const Slope::Ramp& R : C.Ramps)
 	{
@@ -488,8 +488,9 @@ struct Groove
 	void Ride(const RiderSim::Rider& R, double Steer, bool bBegin)
 	{
 		const double Slip = SnowRibbon::SlipAngle(R.Heading, R.Vel), Angle = (R.Heading - Slip) * RiderSim::Rad;
-		const auto C = SnowRibbon::BoardContact(Steer, SnowRibbon::ShownSlip(Slip) * RiderSim::Rad, R.Impact);
-		if (bBegin)
+		auto C = SnowRibbon::BoardContact(Steer, SnowRibbon::ShownSlip(Slip) * RiderSim::Rad, R.Impact);
+		C.Tunnel = SnowRibbon::TunnelBelow(R);
+		if (bBegin || Strips.empty() || Strips.back().front().Tunnel != C.Tunnel)
 		{
 			Strips.emplace_back();
 			Path.Begin(R.Pos.X, R.Pos.Y, std::cos(Angle), std::sin(Angle), C);
@@ -510,11 +511,12 @@ struct Groove
 
 static void WriteGroove(const Groove& G, double EyeX)
 {
-	Snow::Mesh M;
+	Snow::Mesh Two[2]; // On the snow, and in a tunnel.
 	const std::vector<int> Order = SnowRibbon::Triangles();
 	for (const auto& Rows : G.Strips)
 	{
 		if (Rows.back().X < EyeX - 40) continue;
+		Snow::Mesh& M = Two[Rows.front().Tunnel >= 0];
 		const int Base = static_cast<int>(M.Points.size());
 		for (const SnowRibbon::Row& R : Rows)
 		{
@@ -525,7 +527,8 @@ static void WriteGroove(const Groove& G, double EyeX)
 		}
 		for (const int K : Order) M.Triangles.push_back(Base + K);
 	}
-	WriteMesh("groove", "snow", M, true);
+	WriteMesh("groove", "snow", Two[0], true);
+	WriteMesh("cavegroove", "cave", Two[1], false);
 }
 
 static void WriteSnow(const Tiles& Fine, double EyeX)
@@ -642,6 +645,20 @@ static void WriteIce()
 	WriteMesh("icefloor", "snow", Floor, true);
 }
 
+/** The ice tunnels, as in CourseTunnels.cpp. */
+static void WriteTunnels()
+{
+	for (int K = 0; K < static_cast<int>(Slope::Active().Tunnels.size()); ++K)
+	{
+		const TunnelMesh::Parts P = TunnelMesh::Make(K);
+		const std::string Name = "tunnel" + std::to_string(K);
+		WriteMesh(Name + "cave", "cave", P.Cave, false);
+		WriteMesh(Name + "beams", "beam", P.Beams, false);
+		WriteMesh(Name + "ice", "ice", P.Ice, true);
+		WriteMesh(Name + "snow", "snow", P.Snow, true);
+	}
+}
+
 // ------------------------------------------------------------------ Ride and camera, as in SnowRiderPawn.cpp
 
 struct View
@@ -690,9 +707,39 @@ static void WriteSpray(const SnowFx::System& Fx)
 	std::fprintf(Json, "{\"type\":\"spray\",\"name\":\"spray\"}");
 }
 
-/** Aims for the next ramp, or for the centre line. Releases a jump at the lip. */
-static RiderSim::Controls Drive(const RiderSim::Rider& R, bool bJump)
+/** The tunnel of the views "tunnel", "inside" and "exit": PREVIEW_TUNNEL, or the first one. -1 = the course has none. */
+static int WantedTunnel()
 {
+	const char* Text = std::getenv("PREVIEW_TUNNEL");
+	const int Count = static_cast<int>(Slope::Active().Tunnels.size());
+	return std::min(Text ? std::atoi(Text) : 0, Count - 1);
+}
+
+/** Aims for the next ramp or tunnel, or for the centre line. Releases a jump at the lip. */
+static RiderSim::Controls Drive(const RiderSim::Rider& R, bool bJump, bool bTunnels)
+{
+	const std::shared_ptr<const Slope::LanePlan>& Lanes = Slope::Active().Lanes;
+	const auto To = [&R](double X, double Y) {
+		RiderSim::Controls C;
+		C.Steer = std::clamp((std::atan2(Y - R.Pos.Y, X - R.Pos.X) / RiderSim::Rad - R.Heading) / 12, -1.0, 1.0);
+		return C;
+	};
+	for (int K = 0; K < static_cast<int>(Slope::Active().Tunnels.size()); ++K)
+	{
+		const Slope::Tunnel& T = Slope::ActiveTunnel(K);
+		if ((bTunnels ? K != WantedTunnel() : T.Reach <= 0) || R.Pos.X < T.Mouth - 230 || R.Pos.X > T.Exit) continue;
+		const double X = R.Pos.X + 25;
+		return To(X, X > T.Mouth - 36 && X < T.Exit ? Slope::TunnelMiddle(T, X) : Slope::Center(X) + (T.Strand >= 0 && Lanes ? Slope::StrandAt(*Lanes, T.Strand, X).Off : T.Path.front().Y));
+	}
+	if (Lanes)
+	{
+		// Stays in its lane, and jumps from the ramps of this lane.
+		const double X = R.Pos.X + 25;
+		RiderSim::Controls C = To(X, Slope::Center(X) + Slope::NearStrand(*Lanes, X, R.Pos.Y - Slope::Center(R.Pos.X)));
+		for (const Slope::Ramp& Ramp : Slope::Active().Ramps)
+			C.bCrouch |= bJump && Ramp.Lip() - R.Pos.X > 1 && Ramp.Lip() - R.Pos.X < 60 && std::abs(Ramp.Y - R.Pos.Y + Slope::Center(R.Pos.X)) < 12;
+		return C;
+	}
 	const double Off = R.Pos.Y - Slope::Center(R.Pos.X);
 	double Aim = 0, Best = 1e9;
 	bool bCrouch = false;
@@ -740,8 +787,14 @@ int main(int Count, char** Args)
 	std::string List = Count > 4 ? Args[4] : "";
 	for (char* Part = std::strtok(List.data(), ","); Part; Part = std::strtok(nullptr, ",")) Models.insert(Part);
 	const Slope::Course& C = Slope::Active();
-	const bool bJump = Want == "jump";
-	const double Goal = Want == "start" ? 0 : Want == "bend" || Want == "drift" ? FindBend() : Want == "finish" ? C.Finish - 130 : bJump ? 1e9 : std::atof(Want.c_str());
+	const bool bJump = Want == "jump", bTunnel = Want == "tunnel" || Want == "inside" || Want == "exit";
+	if (bTunnel && WantedTunnel() < 0) { std::fprintf(stderr, "%s has no tunnel\n", C.Name); return 2; }
+	const auto Goals = [&C](const std::string& Name) {
+		const Slope::Tunnel& T = C.Tunnels[static_cast<size_t>(WantedTunnel())];
+		const char* At = std::getenv("PREVIEW_AT"); // Metres after the mouth.
+		return At ? T.Mouth + std::atof(At) : Name == "tunnel" ? T.Mouth - 48 : Name == "inside" ? T.Mouth + 0.42 * (T.Exit - T.Mouth) : T.Exit - 17;
+	};
+	const double Goal = Want == "start" ? 0 : Want == "bend" || Want == "drift" ? FindBend() : Want == "finish" ? C.Finish - 130 : bTunnel ? Goals(Want) : bJump ? 1e9 : std::atof(Want.c_str());
 
 	View V;
 	V.Rider.bNoCrash = true;
@@ -754,6 +807,14 @@ int main(int Count, char** Args)
 	}
 	const bool bFeature = AtFeature(Want, V.Rider);
 	const double GrindTo = bFeature && Want == "grind" ? V.Rider.Pos.X + (C.Lines[0].Points.back().X - C.Lines[0].Points[0].X) * 0.55 : 0;
+	if (bTunnel)
+	{
+		// Starts above the tunnel, at a normal speed.
+		const Slope::Tunnel& T = C.Tunnels[static_cast<size_t>(WantedTunnel())];
+		const double X = T.Mouth - (C.Lanes ? 85 : 190), Y = Slope::Center(X) + (C.Lanes && T.Strand >= 0 ? Slope::StrandAt(*C.Lanes, T.Strand, X).Off : 0.5 * T.Path.front().Y);
+		V.Rider.Pos = {X, Y, Slope::Height(X, Y)};
+		V.Rider.Vel = V.Rider.Forward() * 32;
+	}
 	V.Follow(0, true);
 	bool bOnSnow = false;
 	double Ready = 0, Riding = 0, Drift = 0;
@@ -761,7 +822,7 @@ int main(int Count, char** Args)
 	SnowFx::System Fx;
 	for (int Step = 0; Step < 60 * 180; ++Step)
 	{
-		In = bFeature ? RiderSim::Controls{} : Drive(V.Rider, true);
+		In = bFeature ? RiderSim::Controls{} : Drive(V.Rider, true, bTunnel);
 		if (Want == "drift" && V.Rider.Pos.X > Goal && !V.Rider.bAir) { In.Steer = Drift < 0.35 ? -0.3 : 1; In.bCrouch = In.bTuck = false; Drift += 1.0 / 60; }
 		for (int K = 0; K < 2; ++K) V.Rider.Step(In, 1.0 / 120);
 		const bool bNow = !V.Rider.bAir && V.Rider.Rail < 0;
@@ -780,7 +841,7 @@ int main(int Count, char** Args)
 			for (const Slope::Ramp& R : C.Ramps) if (V.Rider.bAir && V.Rider.Pos.X > R.Lip()) Ready += 1.0 / 60;
 			if (Ready > 0.0 && V.Rider.bAir && V.Rider.AirTime > 0.9) break;
 		}
-		else if (Want == "start" ? V.Rider.Time > 1.2 : Want != "drift" && V.Rider.Pos.X >= Goal && (Riding > 0.8 || V.Rider.Pos.X > Goal + 150)) break;
+		else if (Want == "start" ? V.Rider.Time > 1.2 : Want != "drift" && V.Rider.Pos.X >= Goal && (bTunnel || Riding > 0.8 || V.Rider.Pos.X > Goal + 150)) break;
 		if (Drift > 1.15 || V.Rider.Pos.X > C.Finish - 20) break;
 	}
 	V.Steer = In.Steer;
@@ -790,8 +851,17 @@ int main(int Count, char** Args)
 	double EyeUp = 2.5, TargetUp = 3.4;
 	if (const char* Try = std::getenv("PREVIEW_CAMERA")) std::sscanf(Try, "%lf,%lf", &EyeUp, &TargetUp);
 	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, EyeUp};
-	Eye.Z = std::max(Eye.Z, Slope::Height(Eye.X, Eye.Y) + 0.9);
-	const Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, TargetUp};
+	const int Inside = Slope::CameraInTunnel(R.Tunnel, R.LastTunnel, Eye.X) ? std::max(R.Tunnel, R.LastTunnel) : -1;
+	Eye.Z = std::max(Eye.Z, Slope::GroundHeight(Inside, Eye.X, Eye.Y) + 0.9);
+	Slope::HoldCamera(R.Tunnel, R.LastTunnel, Eye);
+	Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, TargetUp};
+	if (std::getenv("PREVIEW_BACK"))
+	{
+		// From the front of the rider, up the hill: the exit of a tunnel.
+		Eye = R.Pos + V.Look * 20;
+		Eye.Z = std::max(Eye.Z + 2, Slope::Height(Eye.X, Eye.Y) + 2.5);
+		Target = R.Pos - V.Look * 8 + Vec{0, 0, 1.5};
+	}
 	while (!V.Track.Fine.empty() && V.Track.Fine.begin()->second.X0 < Eye.X - 40) V.Track.Fine.erase(V.Track.Fine.begin());
 
 	Json = Open("scene.json");
@@ -800,9 +870,10 @@ int main(int Count, char** Args)
 		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"cloudsea\":%.1f,\"length\":%.1f,\"items\":[",
 		C.Name, Slope::Selected(), Want.c_str(), R.Pos.X, R.SpeedKmh(), R.bAir ? "true" : "false",
 		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.CloudSea, C.Length());
-	WriteSnow(V.Track.Fine, Eye.X);
-	WriteGroove(V.Track, Eye.X);
+	WriteSnow(V.Track.Fine, std::min(Eye.X, R.Pos.X - 20));
+	WriteGroove(V.Track, std::min(Eye.X, R.Pos.X - 20));
 	WriteIce();
+	WriteTunnels();
 	WritePoles();
 	WriteRails();
 	WriteScenery();

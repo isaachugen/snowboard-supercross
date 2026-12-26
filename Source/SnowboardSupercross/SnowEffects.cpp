@@ -104,6 +104,12 @@ void ASnowEffects::MakeLayers()
 			Bright->SetScalarParameterValue(TEXT("Gain"), Look.Gain);
 			Material = Bright;
 		}
+		if (Index == SnowFx::Snow || Index == SnowFx::Flakes)
+		{
+			UMaterialInstanceDynamic* Lit = UMaterialInstanceDynamic::Create(Material, this);
+			SnowLooks.Add(Lit);
+			Material = Lit;
+		}
 
 		// All quads exist from the start. Later only positions and colours change, which is much cheaper.
 		FLayer& Layer = Layers[Index];
@@ -165,6 +171,13 @@ void ASnowEffects::Tick(float DeltaSeconds)
 	const UGameInstance* Game = GetGameInstance();
 	Particles.Density = Game && Game->GetNumLocalPlayers() > 1 ? 0.6 : 1.0;
 	Particles.Step(Pawn->GetRider(), Camera, Pawn->GetMenu().IsOpen() ? 0.0 : static_cast<double>(DeltaSeconds));
+	// The spray gets the light of the snow below the rider: the same direction, the same sun and the same shadows.
+	const RiderSim::Vec Ground = Pawn->GetRider().GroundUp();
+	for (UMaterialInstanceDynamic* Lit : SnowLooks)
+	{
+		Lit->SetVectorParameterValue(TEXT("GroundUp"), FLinearColor(FVector(Ground.X, Ground.Y, Ground.Z)));
+		Lit->SetScalarParameterValue(TEXT("Cave"), static_cast<float>(Particles.InTunnel()));
+	}
 	for (int32 Index = 0; Index < SnowFx::LayerCount; ++Index)
 	{
 		ShowLayer(Index);
@@ -189,5 +202,5 @@ void ASnowEffects::ShowLayer(int32 Index)
 	}
 	// Empty lists keep the old values.
 	MeshOf(Index)->UpdateMeshSection_LinearColor(SectionOf(Index), Layer.Places, TArray<FVector>(), TArray<FVector2D>(), Layer.Colors,
-		TArray<FProcMeshTangent>());
+		TArray<FProcMeshTangent>(), false);
 }

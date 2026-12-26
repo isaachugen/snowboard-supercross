@@ -479,16 +479,16 @@ namespace Slope
 			C.Stands = {{150, 760, 15, 9, 3}, {760, 1500, 15, 9, 5}, {1500, 2150, 15, 9, 2}, {2150, 2950, 15, 9, 4}};
 			break;
 		case 2: // Blue Hollow: railways over the ribs of ice.
-			Bridge(1050, 1270, 1, 0, 1.2, 4.0, 2.4);
-			Bridge(1560, 1720, 1, 2, 1.2, 4.0, 2.4);
-			Lay(Grind::Plane, 770, 13, 2, -5, -0.8, 2.7);
-			Put("mine_siding", 1030, 1, -14, -4);
-			Put("wreck_groomer", 1990, 0.5, 0, 40);
+			Bridge(1560, 1710, 1, 2, 1.2, 6.5, 2.4);
+			Bridge(2320, 2470, 2, 1, 1.2, 6.5, 2.4);
+			Lay(Grind::Bus, 1270, 9.5, 2, -4, -0.8, 1.9);
+			Lay(Grind::Plane, 2560, 13, 2, -4, -0.8, 2.7);
+			Put("wreck_groomer", 2452, 1.5, 0, 40);
 			Put("wreck_cabin", 440, 1.5, 0, 25);
 			break;
 		case 3: // Hammer Ridge: high bridges between the towers.
 			Bridge(840, 1030, 1, 2, 1.2, 6.5, 2.4);
-			Bridge(2240, 2400, 0, 1, 1.2, 6.5, 3.4);
+			Bridge(2850, 3020, 0, 1, 1.2, 4.0, 2.4);
 			Lay(Grind::Plane, 1460, 13, 2, -4, -0.8, 2.7);
 			Put("mine_siding", 825, 1, 14, 4);
 			Put("wreck_cabin", 2020, 1.5, 0, 60);
@@ -496,7 +496,7 @@ namespace Slope
 			break;
 		case 4: // Lantern Cirque: an old mine between the chutes.
 			Bridge(960, 1150, 2, 1, 1.2, 4.0, 3.4);
-			Bridge(2430, 2590, 2, 1, 1.2, 6.5, 3.4);
+			Bridge(2550, 2700, 0, 1, 1.2, 4.0, 3.4);
 			Lay(Grind::Bus, 1910, 9.5, 1, 4, 0.8, 1.9);
 			Put("mine_siding", 945, 2, 12, 4);
 			Put("mine_hopper", 1060, 2, 14, 0);

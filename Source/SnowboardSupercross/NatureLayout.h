@@ -217,6 +217,7 @@ private:
 	{
 		const double Side = Off(P.X, P.Y);
 		if (std::abs(Side) < Slope::SideLimit(P.X, Side < 0 ? -1 : 1) + Margin + Extra) return false;
+		if (Slope::NearTunnel(P.X, Side, Extra)) return false;
 		for (const Block& B : Near)
 		{
 			if (std::hypot(B.X - P.X, B.Y - P.Y) < B.R + Extra && (!B.bCable || P.Z > B.Z - 8)) return false;

@@ -48,6 +48,22 @@ namespace Slope
 	struct Grove { double X0, X1, Y, HalfWidth; };             // Scenery that stands between two routes.
 	struct Point { double X, Y; };
 	struct Route { const char* Name; std::vector<Point> Points; }; // A line that a rider can choose.
+
+	/** An ice tunnel below the snow. Tunnels.h has the places, the movement and all formulas. */
+	struct Tunnel
+	{
+		const char* Name = "";
+		double Mouth = 0, Exit = 0;                // X of both ends, whole metres.
+		int Strand = -1;                           // The lane that it follows (CourseLanes.h): 0 = left, 1 = middle, 2 = right. -1 = it follows Path.
+		std::vector<Point> Path{};                 // X and distance from the centre line. Not necessary with a strand.
+		double Width = 12, High = 7, Deep = 0;     // Deep = the floor in the middle, below the snow. 0 = High + 2.
+		double Kick = 1.5;                         // Height of the kicker at the exit.
+		double Flare = 0.26;                       // The open cut becomes wider by this much on each side, for each metre before the mouth.
+		double Reach = 0, Before = 0;              // More than 0: the main line. An ice wall leads to the mouth: its width to the right, and its length.
+		double Left = 0;                           // Its width to the left.
+		double First = 0;                          // Start of the tables. PlanTunnels() makes them.
+		std::vector<double> Middle{}, Floor{};
+	};
 	enum class Scenery : uint8_t { None, Trees, IceSpires, Rocks };
 
 	/**
@@ -87,6 +103,7 @@ namespace Slope
 		std::vector<Landmark> Marks; // With the trees of all Stands.
 		std::vector<Stand> Stands;
 		std::vector<Route> Routes; // The first one is the main line.
+		std::vector<Tunnel> Tunnels;
 		std::shared_ptr<const Terrain> Land; // Always set.
 		std::shared_ptr<const LanePlan> Lanes; // The narrow lanes. Empty on the Test Slope.
 		double CloudSea = 0;                 // Height of a sea of cloud below the course. 0 = none.
@@ -156,6 +173,11 @@ namespace Slope
 	inline void AddPeaks(Course& C, size_t Index);
 	inline void AddFeatures(Course& C, int Index);
 	inline bool OnFeature(const Course& C, double X, double Off, double Free);
+	inline void AddTunnels(Course& C);  // Tunnels.h
+	inline void PlanTunnels(Course& C);
+	inline double TunnelSnow(const Course& C, double X, double Y, double Land);
+	inline bool IsTunnelHole(double X, double Y);
+	inline bool NearTunnel(double X, double Off, double More);
 
 	inline const std::vector<Course>& All()
 	{
@@ -167,7 +189,9 @@ namespace Slope
 				Course& C = List[Index];
 				OpenValley(C);
 				AddLanes(C);
+				AddTunnels(C); // Before the snow shapes, because the snow is smooth on the lines of the riders.
 				AddSnowShapes(C);
+				PlanTunnels(C);
 				AddPeaks(C, Index);
 				AddFeatures(C, static_cast<int>(&C - List.data()));
 			}
@@ -323,10 +347,10 @@ namespace Slope
 			const double Along = U < R.Length ? (U / R.Length) * (U / R.Length) : 1.0 - (U - R.Length) / DropLength;
 			Z += R.Height * Along * RampAcross(R, Y);
 		}
-		return Z;
+		return Active().Tunnels.empty() ? Z : TunnelSnow(Active(), X, Y, Z);
 	}
 
-	/** True on the ice face below a lip. The snow mesh leaves this part open. */
+	/** True on the ice face below a lip and in the mouth of a tunnel. The snow mesh leaves these parts open. */
 	inline bool IsDrop(double X, double Y)
 	{
 		for (const Ramp& R : Active().Ramps)
@@ -334,7 +358,7 @@ namespace Slope
 			const double U = X - R.Lip();
 			if (U > 0 && U < DropLength && RampAcross(R, Y) > 0) return true;
 		}
-		return false;
+		return IsTunnelHole(X, Y);
 	}
 
 	inline Vec Normal(double X, double Y)
@@ -344,6 +368,15 @@ namespace Slope
 			(Height(X, Y - E) - Height(X, Y + E)) / (2 * E), 1.0}.Unit();
 	}
 
+}
+}
+
+#include "Tunnels.h"
+
+namespace RiderSim
+{
+namespace Slope
+{
 	struct RailLine { Vec A, B; };
 	inline RailLine GetRail(const Rail& R)
 	{
@@ -655,6 +688,7 @@ namespace Slope
 				if (P.X > R.X0 - 20 && P.X < R.X1 + 20 && std::abs(Off - R.Y0 - (R.Y1 - R.Y0) * T) < 5) P.bExists = false;
 			}
 			if (P.bExists && OnFeature(C, P.X, Off, 3.0 + P.Size)) P.bExists = false;
+			if (P.bExists && NearTunnel(P.X, Off, 0)) P.bExists = false;
 			if (P.bExists) P.Y = Center(P.X) + Off;
 			return P;
 		}
@@ -666,7 +700,7 @@ namespace Slope
 		double Clear = std::max(C.Edge + 5.0, 38.0) + 8 * Patches(P.X / 60, Off > 0 ? 3.5 : 9.5);
 		if (P.X > C.Finish - 80) Clear = HalfWidth + 3; // Nothing to hit in the finish area.
 		if (std::abs(Off) > Clear) P.bExists = Chance < C.Density * (0.35 + 1.3 * Patches(P.X / 45 + 40, Off / 30 + 40));
-		if (P.bExists && (OnRoute(P.X, Off) || OnFeature(C, P.X, Off, 8.0))) P.bExists = false;
+		if (P.bExists && (OnRoute(P.X, Off) || OnFeature(C, P.X, Off, 8.0) || NearTunnel(P.X, Off, 0))) P.bExists = false;
 		if (P.bExists) P.Y = Center(P.X) + Off;
 		return P;
 	}

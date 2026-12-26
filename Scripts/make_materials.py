@@ -605,6 +605,45 @@ def ice_plain(material):
     constant(material, 0.9, Prop.MP_SPECULAR, 400)
 
 
+def cave_light(material):
+    """The light of a tunnel is in the vertex colour (TunnelMesh.h): the root of the light / 3, because the colour has 8 bits."""
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    vertex = node(material, unreal.MaterialExpressionVertexColor, -900, -300)
+    return vertex, scaled(material, multiply(material, vertex, vertex, -700, -300), 3.0, -550, -300)
+
+
+def cave_with_textures(material):
+    """The ice tunnels. They have no lamps: the light is in the mesh, and the pictures add cracks, clouds and frost.
+    Vertex alpha: 0 = ice, 1 = snow. Tools/preview/scene.py has the same numbers."""
+    need("ice_mask", "snow_pack")
+    vertex, light = cave_light(material)
+    linear = Sampler.SAMPLERTYPE_LINEAR_COLOR
+    flat = pick(material, node(material, unreal.MaterialExpressionWorldPosition, -3200, 1900), "xy", -3000, 1900)
+    # The roof needs a picture from above.
+    level = node(material, unreal.MaterialExpressionAbs, -2800, 2200)
+    link(pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, -3200, 2200), "z", -3000, 2200), level, "")
+    level = limited(material, level, 4.0, -2.2, -2600, 2200)
+    layers = []
+    for size, inside, y in ((420.0, 0.0, 0), (640.0, 35.0, 900)):
+        side = Walls(material, -3200, y, inside).color(Textures["ice_mask"], size, linear, y)
+        above = sample(material, Textures["ice_mask"], scaled(material, flat, 1.0 / size, -2800, y + 1900), -2500, y + 1900, linear)
+        layers.append(mix(material, side, above, level, -1800, y, "", "RGB"))
+    top, deep = layers
+    ice = add(material, scaled(material, pick(material, top, "y", -1500, 0), 0.85, -1350, 0), scaled(material, pick(material, deep, "y", -1500, 200), 0.60, -1350, 200), -1200, 100)
+    ice = add(material, ice, add(material, scaled(material, pick(material, top, "x", -1500, 400), 0.30, -1350, 400),
+                                 scaled(material, pick(material, deep, "x", -1500, 600), 0.20, -1350, 600), -1200, 500), -1050, 200)
+    rim = node(material, unreal.MaterialExpressionFresnel, -1350, 800, exponent=3.0, base_reflect_fraction=0.0)
+    ice = add(material, ice, scaled(material, rim, 0.6, -1200, 800), -900, 300)
+    whole = node(material, unreal.MaterialExpressionAdd, -800, 300, const_b=0.20)
+    link(ice, whole, "A")
+    pack = sample(material, Textures["snow_pack"], scaled(material, flat, 1.0 / 250.0, -2800, 2600), -2500, 2600, linear)
+    out(multiply(material, light, mix(material, whole, between(material, 0.72, 1.28, pack, -1000, 1000, "R"), vertex, -500, 300, "", "", "A"), -300, 0), Prop.MP_EMISSIVE_COLOR)
+
+
+def cave_plain(material):
+    out(cave_light(material)[1], Prop.MP_EMISSIVE_COLOR)
+
+
 def block(material):
     color = node(material, unreal.MaterialExpressionVectorParameter, -800, 0, parameter_name="Color")
     out(color, Prop.MP_BASE_COLOR)
@@ -860,6 +899,7 @@ make("M_Block", block)
 make("M_Snow", snow_with_textures, snow_plain)
 make("M_Mountain", mountain, mountain_plain)
 make("M_Ice", ice_with_textures, ice_plain)
+make("M_IceCave", cave_with_textures, cave_plain)
 try:
     import_models()
 except Exception as failure:

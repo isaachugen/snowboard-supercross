@@ -16,7 +16,7 @@ root = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 here = os.path.join(root, "Scripts")
 results = os.path.join(root, "Saved", "ArtImport")
 # These scripts only write a warning when a material fails, so examine the assets.
-NEEDED = {"make_materials": ("M_Snow", "M_Mountain", "M_Ice", "M_Block"),
+NEEDED = {"make_materials": ("M_Snow", "M_Mountain", "M_Ice", "M_IceCave", "M_Block"),
           "make_effect_materials": ("M_FxSnow", "M_FxGlow", "M_FxStreak", "M_FxShadow"),
           "make_sky_materials": ("M_ThinCloud", "M_CloudSea"),
           "make_rider_materials": ("M_Rider", "M_RiderHair", "M_RiderLens"),

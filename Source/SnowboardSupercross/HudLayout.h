@@ -212,7 +212,7 @@ public:
 		{
 			const double Fall = -RiderSim::Slope::Active().Grade * R.Vel.X; // The snow also goes down.
 			const double Down = std::max(1.0, Fall - R.Vel.Z);
-			GroundIn = (R.Pos.Z - RiderSim::Slope::Height(R.Pos.X, R.Pos.Y)) / Down;
+			GroundIn = (R.Pos.Z - R.Ground(R.Pos.X, R.Pos.Y)) / Down;
 		}
 
 		LastTime = R.Time;

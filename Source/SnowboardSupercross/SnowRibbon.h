@@ -8,6 +8,8 @@
 #include <array>
 
 #include "CourseMesh.h"
+#include "RiderSim.h"
+#include "TunnelMesh.h"
 
 namespace SnowRibbon
 {
@@ -28,6 +30,7 @@ constexpr double Border = 0.36;    // Flat snow at each side of the groove. It c
 struct Contact
 {
 	double Half = 0.14, Depth = 0.12, Bank = 0;
+	int Tunnel = -1; // Index of the ice tunnel, or -1 on the normal snow. One groove is only in one place.
 };
 
 /** Steer: -1 to 1. Slip: angle between the board and its path, radians. Impact: 0 to 1, after a landing. */
@@ -39,6 +42,12 @@ inline Contact BoardContact(double Steer, double Slip, double Impact)
 	// Only a clear turn moves snow, and only to the outside. A right turn (positive) has its outside on the left.
 	const double Push = std::copysign(0.05 * Slope::Smooth((Edge - 0.35) / 0.5), Steer) + 0.16 * std::copysign(Slope::Smooth((Turn - 0.08) / 0.5), Slip);
 	return {0.5 * (Wide * std::sqrt(1 - Turn * Turn) + 1.2 * Turn), 0.10 + 0.05 * Edge + 0.12 * std::clamp(Impact, 0.0, 1.0), -Push};
+}
+
+/** The tunnel whose floor is below the board, or -1. */
+inline int TunnelBelow(const RiderSim::Rider& R)
+{
+	return R.Tunnel >= 0 && R.Pos.X < Slope::ActiveTunnel(R.Tunnel).Exit ? R.Tunnel : -1;
 }
 
 /** Angle from the path to the board on the snow, degrees. */
@@ -63,6 +72,7 @@ struct Row
 	double X = 0, Y = 0, DX = 1, DY = 0; // A place on the path, and the direction of travel.
 	double Half = 0.14, Depth = 0, Bank = 0;
 	double Lift = 0;                     // The two ends of a groove go below the snow, so that no edge shows.
+	int Tunnel = -1;
 };
 
 inline double WallWidth(double Depth) { return 0.03 + 0.35 * Depth; }
@@ -94,8 +104,41 @@ struct Points
 	std::array<Color, PointsAcross> Tint;
 };
 
+/**
+ * A row on the floor of an ice tunnel. The visible floor is lower than the riding height, so the groove lies on it and needs no hole.
+ * The strip shows its own light, as the floor does: its material is M_IceCave.
+ */
+inline Points MakeTunnelPoints(const Row& R)
+{
+	const auto Left = Profile(R, -1), Right = Profile(R, 1);
+	const Slope::Tunnel& T = Slope::ActiveTunnel(R.Tunnel);
+	const Vec Across{-R.DY, R.DX, 0};
+	Points Out;
+	for (int K = 0; K < PointsAcross; ++K)
+	{
+		const size_t Index = static_cast<size_t>(K);
+		const auto& One = K < 7 ? Left[static_cast<size_t>(7 - K)] : Right[static_cast<size_t>(K - 7)];
+		const double S = K < 7 ? -One[0] : One[0], X = R.X + Across.X * S, Y = R.Y + Across.Y * S;
+		const Vec N = Slope::GroundNormal(R.Tunnel, X, Y);
+		const bool bBorder = K == 0 || K == PointsAcross - 1;
+		const double Rise = bBorder || R.Lift < 0 ? -0.05 : 0.012 + 0.45 * (One[1] + R.Depth);
+		Out.At[Index] = {X, Y, Slope::GroundHeight(R.Tunnel, X, Y) - TunnelMesh::FloorStep(T, X) + Rise / std::max(0.45, N.Z)};
+	}
+	for (int K = 0; K < PointsAcross; ++K)
+	{
+		const size_t Index = static_cast<size_t>(K), A = static_cast<size_t>(std::max(K - 1, 0)), B = static_cast<size_t>(std::min(K + 1, PointsAcross - 1));
+		const Vec Side = Out.At[B] - Out.At[A], Ahead{R.DX, R.DY, (Slope::TunnelFloor(T, R.X + 0.5) - Slope::TunnelFloor(T, R.X - 0.5)) * R.DX};
+		const Vec Up = TunnelMesh::Cross(Ahead, Side).Unit();
+		Out.Normal[Index] = Up.Z < 0 ? Up * -1 : Up;
+		const double Pressed = R.Depth > 0 && std::abs(K - 7) < 4 ? 1.0 : 0.0;
+		Out.Tint[Index] = TunnelMesh::SnowLight(R.Tunnel, Out.At[Index], Out.Normal[Index], Pressed);
+	}
+	return Out;
+}
+
 inline Points MakePoints(const Row& R)
 {
+	if (R.Tunnel >= 0) return MakeTunnelPoints(R);
 	const auto Left = Profile(R, -1), Right = Profile(R, 1);
 	const Vec Across{-R.DY, R.DX, 0};
 	const auto Place = [&](int K) { return K < 7 ? -Left[static_cast<size_t>(7 - K)][0] : Right[static_cast<size_t>(K - 7)][0]; };
@@ -151,7 +194,8 @@ inline std::array<Row, EndRows> MakeEnd(const Row& From, double Way)
 		R.Bank *= Deep[K];
 		R.Lift = Lift[K];
 		// No snow in the air in front of a lip.
-		bEdge = bEdge || Slope::IsDrop(R.X, R.Y) || std::abs(Slope::Height(R.X, R.Y) - Slope::Height(Last.X, Last.Y)) > 0.6;
+		if (R.Tunnel >= 0) bEdge = bEdge || R.X > Slope::ActiveTunnel(R.Tunnel).Exit || R.X < Slope::ActiveTunnel(R.Tunnel).Mouth - Slope::TunnelIn;
+		else bEdge = bEdge || Slope::IsDrop(R.X, R.Y) || std::abs(Slope::Height(R.X, R.Y) - Slope::Height(Last.X, Last.Y)) > 0.6;
 		if (bEdge) { R.X = Last.X; R.Y = Last.Y; }
 		else Last = R;
 		Rows[K] = R;
@@ -170,7 +214,7 @@ public:
 	void Begin(double X, double Y, double DX, double DY, const Contact& C)
 	{
 		Fixed.clear();
-		const Row First{X, Y, DX, DY, C.Half, C.Depth, C.Bank, 0};
+		const Row First{X, Y, DX, DY, C.Half, C.Depth, C.Bank, 0, C.Tunnel};
 		const auto Tail = MakeEnd(First, -1);
 		for (size_t K = EndRows; K-- > 0;) Fixed.push_back(Tail[K]);
 		Fixed.push_back(First);
@@ -191,6 +235,7 @@ public:
 			const double T = static_cast<double>(K) / Steps, U = 1 - T;
 			const double H0 = U * U * (1 + 2 * T), H1 = T * U * U * Long, H2 = T * T * (3 - 2 * T), H3 = -T * T * U * Long;
 			Row R;
+			R.Tunnel = A.Tunnel;
 			R.X = A.X * H0 + A.DX * H1 + X * H2 + DX * H3;
 			R.Y = A.Y * H0 + A.DY * H1 + Y * H2 + DY * H3;
 			const double VX = A.DX + (DX - A.DX) * T, VY = A.DY + (DY - A.DY) * T, V = std::max(std::hypot(VX, VY), 1e-6);
@@ -241,7 +286,7 @@ private:
 inline double CutHalf(const Row& R) { return R.Half + WallWidth(R.Depth) + 0.13; }
 inline double CutDepth(const Row& R) { return R.Depth + 0.07; }
 /** Only between two rows that are both pressed down, so that no hole shows at an end. */
-inline bool HasCut(const Row& A, const Row& B) { return A.Depth > 0 && B.Depth > 0; }
+inline bool HasCut(const Row& A, const Row& B) { return A.Depth > 0 && B.Depth > 0 && A.Tunnel < 0 && B.Tunnel < 0; }
 
 /** Triangles of one strip, with their upper side up. */
 inline std::vector<int> Triangles()

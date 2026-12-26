@@ -17,7 +17,7 @@ GAME = "/Game/Scans"
 TAG = "ScanHash"
 VERSION = "1"  # Change it to import everything again.
 PARENT_TAG = "ScanParent"
-PARENT_VERSION = "2"  # Change it to make the two parent materials again. The meshes stay.
+PARENT_VERSION = "3"  # Change it to make the two parent materials again. The meshes stay.
 FAR_SCREEN_SIZE = 0.15  # The far version starts when the object fills this part of the screen height.
 
 Assets = unreal.EditorAssetLibrary
@@ -66,6 +66,52 @@ def default_orm():
         raise RuntimeError("orm_default.jpg was not imported")
     fix_texture(texture, "ORM")
     return texture
+
+
+# Snow on trees: the mean colour of the snow on the ground (snow_with_textures in make_materials.py). The pictures have
+# darker snow, because their light is in them. Parts lighter than FROM become snow, and are fully snow at FROM + 1 / GAIN.
+TREE_SNOW, TREE_SNOW_FROM, TREE_SNOW_GAIN = (0.86, 0.89, 0.95), 0.16, 4.0
+
+
+def tree_snow(material, tinted, normal):
+    """Gives the snow on a tree the colour and the direction of the snow on the ground. So both match in the sun and in the shade."""
+    def node(kind, x, y, **values):
+        made = Lib.create_material_expression(material, kind, x, y)
+        for key, value in values.items():
+            made.set_editor_property(key, value)
+        return made
+
+    def link(source, target, pin):
+        if not Lib.connect_material_expressions(source, "", target, pin):
+            raise RuntimeError(f"no link from {source.get_name()} to {target.get_name()}.{pin}")
+
+    # Green needles have little red, snow has much of it.
+    red = node(unreal.MaterialExpressionComponentMask, -250, -600, r=True, g=False, b=False, a=False)
+    link(tinted, red, "")
+    less = node(unreal.MaterialExpressionSubtract, -100, -600, const_b=TREE_SNOW_FROM)
+    link(red, less, "A")
+    more = node(unreal.MaterialExpressionMultiply, 50, -600, const_b=TREE_SNOW_GAIN)
+    link(less, more, "A")
+    snow = node(unreal.MaterialExpressionSaturate, 200, -600)
+    link(more, snow, "")
+    white = node(unreal.MaterialExpressionConstant3Vector, 200, -450, constant=unreal.LinearColor(*TREE_SNOW, 1.0))
+    color = node(unreal.MaterialExpressionLinearInterpolate, 400, -400)
+    link(tinted, color, "A")
+    link(white, color, "B")
+    link(snow, color, "Alpha")
+    up = node(unreal.MaterialExpressionConstant3Vector, -100, 100, constant=unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
+    turned = node(unreal.MaterialExpressionTransform, 50, 100,
+                  transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
+                  transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
+    link(up, turned, "")
+    part = node(unreal.MaterialExpressionMultiply, 200, 200, const_b=0.75)  # A rest of the relief stays.
+    link(snow, part, "A")
+    slope = node(unreal.MaterialExpressionLinearInterpolate, 400, 100)
+    link(normal, slope, "A")
+    link(turned, slope, "B")
+    link(part, slope, "Alpha")
+    Lib.connect_material_property(color, "", Prop.MP_BASE_COLOR)
+    Lib.connect_material_property(slope, "", Prop.MP_NORMAL)
 
 
 def parent_material(name, masked):
@@ -123,6 +169,7 @@ def parent_material(name, masked):
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
         material.set_editor_property("opacity_mask_clip_value", 0.35)
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
+        attempt("snow on trees", lambda: tree_snow(material, tinted, normal))  # Only trees are cut out.
     allow_instances(material)
     Lib.recompile_material(material)
     if hasattr(Lib, "get_statistics"):

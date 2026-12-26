@@ -1,13 +1,13 @@
 """Makes the materials for snow spray, light and speed lines. Runs in the Unreal editor, after make_materials.py.
 
-All are unlit and get colour and opacity from the vertices. SnowEffects.cpp skips an effect when its material
+They get colour and opacity from the vertices. All are unlit, but M_FxSnow gets the light of the snow below it. SnowEffects.cpp skips an effect when its material
 is missing. Tests/EffectsPreview.cpp has the same formulas, to draw test pictures without Unreal.
 """
 import unreal
 
 FX_FOLDER = "/Game/Generated"
 FxLib = unreal.MaterialEditingLibrary
-FX_SNOW_GAIN = 0.85  # As bright as snow in the sun with the fixed exposure of CourseSky.cpp. Tools/preview reads it.
+FX_SNOW_GAIN = 0.85  # Light of the snow clouds in an ice tunnel, where SnowFx.h calculates it. Tools/preview reads it.
 
 
 def fx_node(material, kind, x, y, **values):
@@ -104,7 +104,30 @@ def fx_streak(material):
     return fx_multiply(material, parts[0], fx_square(material, parts[1], -750, 220), -600, 100)
 
 
-def fx_make(name, shape, gain, soft=True):
+def fx_light(material, light, color):
+    """The light of the snow below the rider: its direction, the sun and its shadows. Then spray in the shade is as dark as
+    the snow there. In an ice tunnel (Cave = 1) the vertices already have the light."""
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    material.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+    material.set_editor_property("tangent_space_normal", False)
+    up = fx_node(material, unreal.MaterialExpressionVectorParameter, -600, 400, parameter_name="GroundUp",
+                 default_value=unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
+    direction = fx_node(material, unreal.MaterialExpressionComponentMask, -400, 400, r=True, g=True, b=True, a=False)
+    fx_link(up, direction)
+    cave = fx_node(material, unreal.MaterialExpressionScalarParameter, -600, -450, parameter_name="Cave", default_value=0.0)
+    outside = fx_node(material, unreal.MaterialExpressionOneMinus, -400, -450)
+    fx_link(cave, outside)
+    prop = unreal.MaterialProperty
+    for source, target in ((fx_multiply(material, light, cave, -150, -200), prop.MP_EMISSIVE_COLOR),
+                           (fx_multiply(material, color, outside, -150, -400), prop.MP_BASE_COLOR),
+                           (direction, prop.MP_NORMAL),
+                           (fx_node(material, unreal.MaterialExpressionConstant, -150, 500, r=0.0), prop.MP_SPECULAR),
+                           (fx_node(material, unreal.MaterialExpressionConstant, -150, 600, r=1.0), prop.MP_ROUGHNESS)):
+        if not FxLib.connect_material_property(source, "", target):
+            raise RuntimeError(f"No link to {target}")
+
+
+def fx_make(name, shape, gain, soft=True, lit=False):
     path = f"{FX_FOLDER}/{name}"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         unreal.EditorAssetLibrary.delete_asset(path)
@@ -117,7 +140,10 @@ def fx_make(name, shape, gain, soft=True):
     color = fx_node(material, unreal.MaterialExpressionVertexColor, -600, -300)
     power = fx_node(material, unreal.MaterialExpressionScalarParameter, -600, -120, parameter_name="Gain", default_value=gain)
     light = fx_multiply(material, color, power, -300, -200)
-    FxLib.connect_material_property(light, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    if lit:
+        fx_light(material, light, color)
+    else:
+        FxLib.connect_material_property(light, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     opacity = fx_multiply(material, shape(material), color, -400, 100, output_b="A")
     if soft:
@@ -136,7 +162,7 @@ def fx_make(name, shape, gain, soft=True):
 for fx_name, fx_shape, fx_gain, fx_soft in (("M_FxSnow", fx_snow, FX_SNOW_GAIN, True), ("M_FxGlow", fx_round, 2.0, True),
                                             ("M_FxStreak", fx_streak, 1.0, True), ("M_FxShadow", fx_round, 1.0, False)):
     try:
-        fx_make(fx_name, fx_shape, fx_gain, fx_soft)
+        fx_make(fx_name, fx_shape, fx_gain, fx_soft, fx_name == "M_FxSnow")
     except Exception as error:  # The game also works without these materials.
         unreal.log_warning(f"{fx_name} was not made: {error}")
         unreal.EditorAssetLibrary.delete_asset(f"{FX_FOLDER}/{fx_name}")

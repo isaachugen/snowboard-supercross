@@ -51,6 +51,26 @@ The board goes from piece to piece without a stop. Q/E, jumps and rail tricks ar
 A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
 Trees, ice and rocks at the sides cause a crash.
 
+### Ice tunnels
+
+Lights and arrows show the mouth of a tunnel. You ride in, carve on the curved walls, and a small ramp at the exit throws you out further down.
+
+| Course | Tunnel | Metres | Way |
+|---|---|---|---|
+| Larch Run | Root cellar | 1822 to 1930 | Left strand |
+| Blue Hollow | Side pipe | 765 to 838 | Left strand |
+| Blue Hollow | Middle pipe | 1095 to 1170 | Middle strand |
+| Blue Hollow | The blue gate | 1762 to 1834 | All riders, below a wall of ice |
+| Hammer Ridge | Tower pipe | 1538 to 1612 | Right strand |
+| Hammer Ridge | Wind pipe | 2505 to 2615 | Left strand |
+| Lantern Cirque | The first vault | 1155 to 1245 | Right strand |
+| Lantern Cirque | The lantern hall | 2214 to 2290 | All riders, below a wall of ice |
+| Lantern Cirque | The side vault | 2392 to 2500 | Right strand |
+
+The list is at the top of `Source/SnowboardSupercross/Tunnels.h`, one entry for each tunnel: start, end, strand (or its own path), width and height.
+That file cuts the way in, puts the snow on the roof and has the walls that a rider feels. `TunnelMesh.h` makes the look and the light of the caves,
+`CourseTunnels.cpp` shows it, and `M_IceCave` adds the pictures. `Tests/TunnelTest.cpp` rides through all of them, `Tests/TunnelLookTest.cpp` examines the meshes.
+
 ### Change the mountains
 
 The designs are in `Scripts/terrain/courses.py`. `build.py` puts them on real elevation data (see `assets/CREDITS.md`)

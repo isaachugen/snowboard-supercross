@@ -523,6 +523,35 @@ def ice_textured(textures):
     return build
 
 
+def cave(textures):
+    """M_IceCave of Scripts/make_materials.py: the light is in the vertex colour, and the pictures add cracks, clouds and frost."""
+    def build(s):
+        vertex = s.node("VertexColor", layer_name="Color")
+        light = s.vec("SCALE", s.vec("MULTIPLY", vertex.outputs[0], vertex.outputs[0]), 3.0)
+        if "ice_mask" not in textures or "snow_pack" not in textures:
+            return dict(color=light, opacity=1.0)
+        walls = Walls(s)
+        x, y, _ = s.split(s.node("NewGeometry").outputs["Position"])
+        flat = lambda size: s.vec("SCALE", s.join(x, y, 0.0), 1.0 / size)
+        level = limited(s, s.math("ABSOLUTE", walls.up), 4.0, -2.2)
+        image = load(textures["ice_mask"], True)
+        top, deep = (s.split(s.mix(s.join(*walls.color(image, size, MASK_MEAN)), far_mean(s, s.picture(image, flat(size)), MASK_MEAN, size), level)) for size in (4.2, 6.4))
+        total = lambda *v: v[0] if len(v) == 1 else s.math("ADD", v[0], total(*v[1:]))
+        place = s.node("NewGeometry")
+        edge = s.math("SUBTRACT", 1.0, s.math("ABSOLUTE", s.vec("DOT_PRODUCT", place.outputs["Normal"], place.outputs["Incoming"])))
+        parts = ((top[1], 0.85), (deep[1], 0.60), (top[0], 0.30), (deep[0], 0.20), (s.math("POWER", edge, 3.0), 0.6))
+        ice = total(0.20, *(s.math("MULTIPLY", v, k) for v, k in parts))
+        pack = s.split(far_mean(s, s.picture(load(textures["snow_pack"], True), flat(2.5)), (0.5, 0.5, 0.0), 2.5))[0]
+        return dict(color=s.vec("SCALE", light, s.lerp(ice, s.lerp(0.72, 1.28, pack), vertex.outputs["Alpha"])), opacity=1.0)
+    return build
+
+
+def beam(s):
+    """M_FxStreak in the middle of its picture."""
+    vertex = s.node("VertexColor", layer_name="Color")
+    return dict(color=vertex.outputs[0], opacity=vertex.outputs["Alpha"])
+
+
 def cloud_sea(world):
     """M_CloudSea of Scripts/make_sky_materials.py, and the light that CourseSky.cpp writes into the vertices."""
     def build(s):
@@ -574,7 +603,7 @@ class Stage:
     def material(self, kind, color=None):
         key = (kind, tuple(color or ()))
         if key not in self.cache:
-            build = {"snow": self.snow_material, "mountain": lambda: mountain(self.textures, self.view["index"]) if f"mountain_{self.view['index']}_a" in self.textures else self.snow_material(), "ice": lambda: ice_textured(self.textures) if "ice_mask" in self.textures else ice_plain, "cloud": lambda: cloud_sea(self.world), "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
+            build = {"snow": self.snow_material, "mountain": lambda: mountain(self.textures, self.view["index"]) if f"mountain_{self.view['index']}_a" in self.textures else self.snow_material(), "ice": lambda: ice_textured(self.textures) if "ice_mask" in self.textures else ice_plain, "cloud": lambda: cloud_sea(self.world), "cave": lambda: cave(self.textures), "beam": lambda: beam, "block": lambda: lambda s: dict(color=tuple(color))}[kind]()
             self.cache[key] = self.world.material(kind, build)
         return self.cache[key]
 
@@ -689,6 +718,13 @@ class Stage:
             if any(m.color_attributes for m in bpy.data.meshes if m.materials.get(material.name)):
                 color = s.vec("MULTIPLY", color, s.node("VertexColor").outputs[0])
         normal = read(old.inputs["Normal"]) if old.inputs["Normal"].is_linked else None
+        if old.inputs["Alpha"].is_linked:
+            # tree_snow of Scripts/import_scans.py: snow on trees has the colour and the direction of the snow on the ground.
+            white, start, gain = (unreal_numbers(name, "import_scans") for name in ("TREE_SNOW", "TREE_SNOW_FROM", "TREE_SNOW_GAIN"))
+            snow = limited(s, s.split(color)[0], gain, -start * gain)
+            color = s.mix(color, white, snow)
+            bump = s.node("NewGeometry").outputs["Normal"] if normal is None else normal
+            normal = s.vec("NORMALIZE", s.mix(bump, (0.0, 0.0, 1.0), s.math("MULTIPLY", snow, 0.75)))
         result = self.world.surface(s, color, rough, 0.5, normal)
         power = read(old.inputs["Emission Strength"])
         if old.inputs["Emission Color"].is_linked or max(read(old.inputs["Emission Color"])) * power > 0:
