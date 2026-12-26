@@ -25,10 +25,10 @@ inline const char* StemName(int Index)
 /** Art/make_music.py makes these tracks. The names are folders in Art/music. */
 struct Track { const char* Name; const char* Title; double Bpm; int Bars; };
 constexpr std::array<Track, 4> Tracks{{
-	{"timber", "Timber Bounce", 96.0, 32},
-	{"vault", "Blue Vault", 90.0, 32},
+	{"timber", "Timber Bounce", 115.2, 32},
+	{"vault", "Blue Vault", 112.5, 32},
 	{"stone", "Stone Breaker", 112.5, 40},
-	{"lantern", "Lantern Glide", 100.0, 32},
+	{"lantern", "Lantern Glide", 120.0, 32},
 }};
 
 /** The track of a course in Course.h: 0 = Test Slope, 1 = Larch Run, 2 = Blue Hollow, 3 = Hammer Ridge, 4 = Lantern Cirque. */

@@ -23,7 +23,7 @@ GAME = "/Game/Scans"
 TAG = "ScanHash"
 VERSION = "1"  # Change it to import everything again.
 PARENT_TAG = "ScanParent"
-PARENT_VERSION = "7"  # Change it to make the two parent materials again. The meshes stay.
+PARENT_VERSION = "8"  # Change it to make the two parent materials again. The meshes stay.
 FADES = ("fir", "rock", "log", "stump")  # These fade in front of the rider: see_through.py. Cliffs do not, because they fill much of the picture.
 FAR_SCREEN_SIZE = 0.15  # The far version starts when the object fills this part of the screen height.
 
@@ -130,12 +130,12 @@ def parent_material(name, masked, fade=False):
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
         material.set_editor_property("opacity_mask_clip_value", 0.35)
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
-        attempt("snow on trees", lambda: tree_snow(material, tinted, normal, True))  # Only trees are cut out.
+        attempt("snow on trees", lambda: tree_snow(material, tinted, normal, packed, True))  # Only trees are cut out.
         attempt("boughs hang down", lambda: bend(material, False))
         attempt("see through", lambda: see_through(material, color, "A"))
     elif fade:
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-        attempt("snow on bark", lambda: tree_snow(material, tinted, normal, False))
+        attempt("snow on bark", lambda: tree_snow(material, tinted, normal, packed, False))
         attempt("boughs hang down", lambda: bend(material, True))
         attempt("see through", lambda: see_through(material, None))
     attempt("soft change of the detail levels", lambda: soft_levels(material))

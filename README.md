@@ -139,10 +139,10 @@ All music is original. `Art/make_music.py` makes it from formulas, without sampl
 
 | Track | Course | Tempo and key | Mood |
 |---|---|---|---|
-| Timber Bounce | Test Slope, Larch Run | 96 BPM, G minor | Funky, with horns and organ |
-| Blue Vault | Blue Hollow | 90 BPM, C minor | Cool and dusty, with electric piano and vibraphone |
+| Timber Bounce | Test Slope, Larch Run | 115.2 BPM, G minor | Funky, with horns and organ |
+| Blue Vault | Blue Hollow | 112.5 BPM, C minor | Cool and dusty, with electric piano and vibraphone |
 | Stone Breaker | Hammer Ridge | 112.5 BPM, E minor | Hard breakbeat with guitars |
-| Lantern Glide | Lantern Cirque | 100 BPM, A minor | Night ride with a bright plucked tune |
+| Lantern Glide | Lantern Cirque | 120 BPM, A minor | Night ride with a bright plucked tune |
 
 A track has four stems of the same length: `base`, `melody`, `energy` and `rush`. They play together, and the game changes their strength.
 It also has 35 short sounds: scratches, fills, drum solos, horns and more. They start on the beat.

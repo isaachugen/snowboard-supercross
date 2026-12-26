@@ -10,186 +10,186 @@
   {
    "name": "timber",
    "title": "Timber Bounce",
-   "bpm": 96,
+   "bpm": 115.2,
    "key": "G minor",
    "bars": 32,
-   "samples": 3840000,
+   "samples": 3200000,
    "stems": {
     "base": {
      "file": "timber/base.ogg",
-     "samples": 3840000,
+     "samples": 3200000,
      "lufs": -16.5
     },
     "melody": {
      "file": "timber/melody.ogg",
-     "samples": 3840000,
-     "lufs": -20.9
+     "samples": 3200000,
+     "lufs": -21.0
     },
     "energy": {
      "file": "timber/energy.ogg",
-     "samples": 3840000,
-     "lufs": -22.9
+     "samples": 3200000,
+     "lufs": -23.0
     },
     "rush": {
      "file": "timber/rush.ogg",
-     "samples": 3840000,
-     "lufs": -20.9
+     "samples": 3200000,
+     "lufs": -21.0
     }
    },
    "shots": {
     "fill1_a": {
      "file": "timber/fill1_a.ogg",
-     "samples": 46800,
+     "samples": 41800,
      "beats": 1
     },
     "fill1_b": {
      "file": "timber/fill1_b.ogg",
-     "samples": 46800,
+     "samples": 41800,
      "beats": 1
     },
     "fill2_a": {
      "file": "timber/fill2_a.ogg",
-     "samples": 76800,
+     "samples": 66800,
      "beats": 2
     },
     "fill2_b": {
      "file": "timber/fill2_b.ogg",
-     "samples": 76800,
+     "samples": 66800,
      "beats": 2
     },
     "fill2_c": {
      "file": "timber/fill2_c.ogg",
-     "samples": 76800,
+     "samples": 66800,
      "beats": 2
     },
     "fill4_a": {
      "file": "timber/fill4_a.ogg",
-     "samples": 136800,
+     "samples": 116800,
      "beats": 4
     },
     "fill4_b": {
      "file": "timber/fill4_b.ogg",
-     "samples": 136800,
+     "samples": 116800,
      "beats": 4
     },
     "solo2": {
      "file": "timber/solo2.ogg",
-     "samples": 264000,
+     "samples": 224000,
      "beats": 8
     },
     "solo4": {
      "file": "timber/solo4.ogg",
-     "samples": 504000,
+     "samples": 424000,
      "beats": 16
     },
     "scratch_0": {
      "file": "timber/scratch_0.ogg",
-     "samples": 33240,
+     "samples": 30740,
      "beats": 1
     },
     "scratch_1": {
      "file": "timber/scratch_1.ogg",
-     "samples": 45240,
+     "samples": 40740,
      "beats": 1
     },
     "scratch_2": {
      "file": "timber/scratch_2.ogg",
-     "samples": 44490,
+     "samples": 40115,
      "beats": 1
     },
     "scratch_3": {
      "file": "timber/scratch_3.ogg",
-     "samples": 45990,
+     "samples": 41365,
      "beats": 1
     },
     "scratch_4": {
      "file": "timber/scratch_4.ogg",
-     "samples": 46740,
+     "samples": 41990,
      "beats": 1
     },
     "scratch_5": {
      "file": "timber/scratch_5.ogg",
-     "samples": 45240,
+     "samples": 40740,
      "beats": 1
     },
     "scratch_6": {
      "file": "timber/scratch_6.ogg",
-     "samples": 47490,
+     "samples": 42615,
      "beats": 1
     },
     "scratch_7": {
      "file": "timber/scratch_7.ogg",
-     "samples": 47490,
+     "samples": 42615,
      "beats": 1
     },
     "scratch_8": {
      "file": "timber/scratch_8.ogg",
-     "samples": 46740,
+     "samples": 41990,
      "beats": 1
     },
     "scratch_9": {
      "file": "timber/scratch_9.ogg",
-     "samples": 44490,
+     "samples": 40115,
      "beats": 1
     },
     "long_0": {
      "file": "timber/long_0.ogg",
-     "samples": 142440,
+     "samples": 122940,
      "beats": 4
     },
     "long_1": {
      "file": "timber/long_1.ogg",
-     "samples": 143190,
+     "samples": 123565,
      "beats": 4
     },
     "long_2": {
      "file": "timber/long_2.ogg",
-     "samples": 143940,
+     "samples": 124190,
      "beats": 4
     },
     "rail_0": {
      "file": "timber/rail_0.ogg",
-     "samples": 120000,
+     "samples": 100000,
      "beats": 4
     },
     "rail_1": {
      "file": "timber/rail_1.ogg",
-     "samples": 120000,
+     "samples": 100000,
      "beats": 4
     },
     "horn_a": {
      "file": "timber/horn_a.ogg",
-     "samples": 81900,
+     "samples": 72650,
      "beats": 2
     },
     "horn_b": {
      "file": "timber/horn_b.ogg",
-     "samples": 108900,
+     "samples": 95150,
      "beats": 3
     },
     "horn_hit": {
      "file": "timber/horn_hit.ogg",
-     "samples": 38592,
+     "samples": 36720,
      "beats": 1
     },
     "organ": {
      "file": "timber/organ.ogg",
-     "samples": 90000,
+     "samples": 81000,
      "beats": 2
     },
     "guitar": {
      "file": "timber/guitar.ogg",
-     "samples": 90600,
+     "samples": 81100,
      "beats": 2
     },
     "riser": {
      "file": "timber/riser.ogg",
-     "samples": 120000,
+     "samples": 100000,
      "beats": 4
     },
     "backspin": {
      "file": "timber/backspin.ogg",
-     "samples": 62400,
+     "samples": 52400,
      "beats": 2
     },
     "powerdown": {
@@ -217,186 +217,186 @@
   {
    "name": "vault",
    "title": "Blue Vault",
-   "bpm": 90,
+   "bpm": 112.5,
    "key": "C minor",
    "bars": 32,
-   "samples": 4096000,
+   "samples": 3276800,
    "stems": {
     "base": {
      "file": "vault/base.ogg",
-     "samples": 4096000,
-     "lufs": -16.8
+     "samples": 3276800,
+     "lufs": -16.7
     },
     "melody": {
      "file": "vault/melody.ogg",
-     "samples": 4096000,
-     "lufs": -21.4
+     "samples": 3276800,
+     "lufs": -21.5
     },
     "energy": {
      "file": "vault/energy.ogg",
-     "samples": 4096000,
-     "lufs": -22.1
+     "samples": 3276800,
+     "lufs": -22.2
     },
     "rush": {
      "file": "vault/rush.ogg",
-     "samples": 4096000,
+     "samples": 3276800,
      "lufs": -20.7
     }
    },
    "shots": {
     "fill1_a": {
      "file": "vault/fill1_a.ogg",
-     "samples": 48800,
+     "samples": 42400,
      "beats": 1
     },
     "fill1_b": {
      "file": "vault/fill1_b.ogg",
-     "samples": 48800,
+     "samples": 42400,
      "beats": 1
     },
     "fill2_a": {
      "file": "vault/fill2_a.ogg",
-     "samples": 80800,
+     "samples": 68000,
      "beats": 2
     },
     "fill2_b": {
      "file": "vault/fill2_b.ogg",
-     "samples": 80800,
+     "samples": 68000,
      "beats": 2
     },
     "fill2_c": {
      "file": "vault/fill2_c.ogg",
-     "samples": 80800,
+     "samples": 68000,
      "beats": 2
     },
     "fill4_a": {
      "file": "vault/fill4_a.ogg",
-     "samples": 144800,
+     "samples": 119200,
      "beats": 4
     },
     "fill4_b": {
      "file": "vault/fill4_b.ogg",
-     "samples": 144800,
+     "samples": 119200,
      "beats": 4
     },
     "solo2": {
      "file": "vault/solo2.ogg",
-     "samples": 280000,
+     "samples": 228800,
      "beats": 8
     },
     "solo4": {
      "file": "vault/solo4.ogg",
-     "samples": 536000,
+     "samples": 433600,
      "beats": 16
     },
     "scratch_0": {
      "file": "vault/scratch_0.ogg",
-     "samples": 34240,
+     "samples": 31040,
      "beats": 1
     },
     "scratch_1": {
      "file": "vault/scratch_1.ogg",
-     "samples": 47040,
+     "samples": 41280,
      "beats": 1
     },
     "scratch_2": {
      "file": "vault/scratch_2.ogg",
-     "samples": 46240,
+     "samples": 40640,
      "beats": 1
     },
     "scratch_3": {
      "file": "vault/scratch_3.ogg",
-     "samples": 47840,
+     "samples": 41920,
      "beats": 1
     },
     "scratch_4": {
      "file": "vault/scratch_4.ogg",
-     "samples": 48640,
+     "samples": 42560,
      "beats": 1
     },
     "scratch_5": {
      "file": "vault/scratch_5.ogg",
-     "samples": 47040,
+     "samples": 41280,
      "beats": 1
     },
     "scratch_6": {
      "file": "vault/scratch_6.ogg",
-     "samples": 49440,
+     "samples": 43200,
      "beats": 1
     },
     "scratch_7": {
      "file": "vault/scratch_7.ogg",
-     "samples": 49440,
+     "samples": 43200,
      "beats": 1
     },
     "scratch_8": {
      "file": "vault/scratch_8.ogg",
-     "samples": 48640,
+     "samples": 42560,
      "beats": 1
     },
     "scratch_9": {
      "file": "vault/scratch_9.ogg",
-     "samples": 46240,
+     "samples": 40640,
      "beats": 1
     },
     "long_0": {
      "file": "vault/long_0.ogg",
-     "samples": 150240,
+     "samples": 125280,
      "beats": 4
     },
     "long_1": {
      "file": "vault/long_1.ogg",
-     "samples": 151040,
+     "samples": 125920,
      "beats": 4
     },
     "long_2": {
      "file": "vault/long_2.ogg",
-     "samples": 151840,
+     "samples": 126560,
      "beats": 4
     },
     "rail_0": {
      "file": "vault/rail_0.ogg",
-     "samples": 128000,
+     "samples": 102400,
      "beats": 4
     },
     "rail_1": {
      "file": "vault/rail_1.ogg",
-     "samples": 128000,
+     "samples": 102400,
      "beats": 4
     },
     "horn_a": {
      "file": "vault/horn_a.ogg",
-     "samples": 86400,
+     "samples": 74400,
      "beats": 2
     },
     "horn_b": {
      "file": "vault/horn_b.ogg",
-     "samples": 114400,
+     "samples": 96800,
      "beats": 3
     },
     "horn_hit": {
      "file": "vault/horn_hit.ogg",
-     "samples": 39360,
+     "samples": 36960,
      "beats": 1
     },
     "organ": {
      "file": "vault/organ.ogg",
-     "samples": 98400,
+     "samples": 85920,
      "beats": 2
     },
     "guitar": {
      "file": "vault/guitar.ogg",
-     "samples": 96000,
+     "samples": 83520,
      "beats": 2
     },
     "riser": {
      "file": "vault/riser.ogg",
-     "samples": 128000,
+     "samples": 102400,
      "beats": 4
     },
     "backspin": {
      "file": "vault/backspin.ogg",
-     "samples": 66400,
+     "samples": 53600,
      "beats": 2
     },
     "powerdown": {
@@ -631,186 +631,186 @@
   {
    "name": "lantern",
    "title": "Lantern Glide",
-   "bpm": 100,
+   "bpm": 120,
    "key": "A minor",
    "bars": 32,
-   "samples": 3686400,
+   "samples": 3072000,
    "stems": {
     "base": {
      "file": "lantern/base.ogg",
-     "samples": 3686400,
-     "lufs": -16.4
+     "samples": 3072000,
+     "lufs": -16.5
     },
     "melody": {
      "file": "lantern/melody.ogg",
-     "samples": 3686400,
+     "samples": 3072000,
      "lufs": -21.4
     },
     "energy": {
      "file": "lantern/energy.ogg",
-     "samples": 3686400,
+     "samples": 3072000,
      "lufs": -22.4
     },
     "rush": {
      "file": "lantern/rush.ogg",
-     "samples": 3686400,
-     "lufs": -21.0
+     "samples": 3072000,
+     "lufs": -21.1
     }
    },
    "shots": {
     "fill1_a": {
      "file": "lantern/fill1_a.ogg",
-     "samples": 45600,
+     "samples": 40800,
      "beats": 1
     },
     "fill1_b": {
      "file": "lantern/fill1_b.ogg",
-     "samples": 45600,
+     "samples": 40800,
      "beats": 1
     },
     "fill2_a": {
      "file": "lantern/fill2_a.ogg",
-     "samples": 74400,
+     "samples": 64800,
      "beats": 2
     },
     "fill2_b": {
      "file": "lantern/fill2_b.ogg",
-     "samples": 74400,
+     "samples": 64800,
      "beats": 2
     },
     "fill2_c": {
      "file": "lantern/fill2_c.ogg",
-     "samples": 74400,
+     "samples": 64800,
      "beats": 2
     },
     "fill4_a": {
      "file": "lantern/fill4_a.ogg",
-     "samples": 132000,
+     "samples": 112800,
      "beats": 4
     },
     "fill4_b": {
      "file": "lantern/fill4_b.ogg",
-     "samples": 132000,
+     "samples": 112800,
      "beats": 4
     },
     "solo2": {
      "file": "lantern/solo2.ogg",
-     "samples": 254400,
+     "samples": 216000,
      "beats": 8
     },
     "solo4": {
      "file": "lantern/solo4.ogg",
-     "samples": 484800,
+     "samples": 408000,
      "beats": 16
     },
     "scratch_0": {
      "file": "lantern/scratch_0.ogg",
-     "samples": 32640,
+     "samples": 30240,
      "beats": 1
     },
     "scratch_1": {
      "file": "lantern/scratch_1.ogg",
-     "samples": 44160,
+     "samples": 39840,
      "beats": 1
     },
     "scratch_2": {
      "file": "lantern/scratch_2.ogg",
-     "samples": 43440,
+     "samples": 39240,
      "beats": 1
     },
     "scratch_3": {
      "file": "lantern/scratch_3.ogg",
-     "samples": 44880,
+     "samples": 40440,
      "beats": 1
     },
     "scratch_4": {
      "file": "lantern/scratch_4.ogg",
-     "samples": 45600,
+     "samples": 41040,
      "beats": 1
     },
     "scratch_5": {
      "file": "lantern/scratch_5.ogg",
-     "samples": 44160,
+     "samples": 39840,
      "beats": 1
     },
     "scratch_6": {
      "file": "lantern/scratch_6.ogg",
-     "samples": 46320,
+     "samples": 41640,
      "beats": 1
     },
     "scratch_7": {
      "file": "lantern/scratch_7.ogg",
-     "samples": 46320,
+     "samples": 41640,
      "beats": 1
     },
     "scratch_8": {
      "file": "lantern/scratch_8.ogg",
-     "samples": 45600,
+     "samples": 41040,
      "beats": 1
     },
     "scratch_9": {
      "file": "lantern/scratch_9.ogg",
-     "samples": 43440,
+     "samples": 39240,
      "beats": 1
     },
     "long_0": {
      "file": "lantern/long_0.ogg",
-     "samples": 137760,
+     "samples": 119040,
      "beats": 4
     },
     "long_1": {
      "file": "lantern/long_1.ogg",
-     "samples": 138480,
+     "samples": 119640,
      "beats": 4
     },
     "long_2": {
      "file": "lantern/long_2.ogg",
-     "samples": 139200,
+     "samples": 120240,
      "beats": 4
     },
     "rail_0": {
      "file": "lantern/rail_0.ogg",
-     "samples": 115200,
+     "samples": 96000,
      "beats": 4
     },
     "rail_1": {
      "file": "lantern/rail_1.ogg",
-     "samples": 115200,
+     "samples": 96000,
      "beats": 4
     },
     "horn_a": {
      "file": "lantern/horn_a.ogg",
-     "samples": 84000,
+     "samples": 74400,
      "beats": 2
     },
     "horn_b": {
      "file": "lantern/horn_b.ogg",
-     "samples": 105600,
+     "samples": 92400,
      "beats": 3
     },
     "horn_hit": {
      "file": "lantern/horn_hit.ogg",
-     "samples": 38160,
+     "samples": 36384,
      "beats": 1
     },
     "organ": {
      "file": "lantern/organ.ogg",
-     "samples": 92160,
+     "samples": 82800,
      "beats": 2
     },
     "guitar": {
      "file": "lantern/guitar.ogg",
-     "samples": 89760,
+     "samples": 80400,
      "beats": 2
     },
     "riser": {
      "file": "lantern/riser.ogg",
-     "samples": 115200,
+     "samples": 96000,
      "beats": 4
     },
     "backspin": {
      "file": "lantern/backspin.ogg",
-     "samples": 60000,
+     "samples": 50400,
      "beats": 2
     },
     "powerdown": {

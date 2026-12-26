@@ -924,8 +924,8 @@ def shots(song, kit, base, melody, curve):
 
 # Files -------------------------------------------------------------------------------------------------------------------------
 
-SONGS = [(Song("timber", "Timber Bounce", 96, 32, 0.20, "G minor"), timber), (Song("vault", "Blue Vault", 90, 32, 0.24, "C minor"), vault),
-         (Song("stone", "Stone Breaker", 112.5, 40, 0.06, "E minor"), stone), (Song("lantern", "Lantern Glide", 100, 32, 0.12, "A minor"), lantern)]
+SONGS = [(Song("timber", "Timber Bounce", 115.2, 32, 0.20, "G minor"), timber), (Song("vault", "Blue Vault", 112.5, 32, 0.24, "C minor"), vault),
+         (Song("stone", "Stone Breaker", 112.5, 40, 0.06, "E minor"), stone), (Song("lantern", "Lantern Glide", 120, 32, 0.12, "A minor"), lantern)]
 
 
 def save(path, x, quality):
@@ -950,9 +950,13 @@ def make(song, compose, wav=None):
     for name in STEMS:
         x = stems[name]
         # The encoder does not know that this is a loop, so examine the seam.
-        back = save(os.path.join(folder, f"{name}.ogg"), x, 4.5 if name == "base" else 3.5)
-        jump = np.abs(back[0] - back[-1]).max()
-        usual = np.abs(np.diff(back, axis=0)).max()
+        for better in (0, 2, 4):
+            back = save(os.path.join(folder, f"{name}.ogg"), x, (4.5 if name == "base" else 3.5) + better)
+            jump = np.abs(back[0] - back[-1]).max()
+            usual = np.abs(np.diff(back, axis=0)).max()
+            if jump <= usual:
+                break
+            print(f"{song.name}/{name}: the seam is {jump:.3f}, usual {usual:.3f}, in the source {np.abs(x[0] - x[-1]).max():.3f}", flush=True)
         if jump > usual:
             raise RuntimeError(f"{song.name}/{name}: a click at the seam ({jump:.3f}, usual {usual:.3f})")
         entry["stems"][name] = {"file": f"{song.name}/{name}.ogg", "samples": song.n, "lufs": round(float(loudness(back)), 1)}

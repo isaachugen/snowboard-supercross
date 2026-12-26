@@ -381,7 +381,7 @@ def unreal_numbers(name, script="make_materials"):
     raise SystemExit(f"{name} is not in {script}.py")
 
 
-def snow_flakes(s, sun):
+def snow_flakes(s, sun, layers=None, at=None):
     """snow_flakes() of Scripts/make_materials.py. Metres. Unreal axes for the tilt."""
     close, most = unreal_numbers("FLAKE_CLOSE"), unreal_numbers("FLAKE_TILT")
     times = lambda *v: s.math("MULTIPLY", *v)
@@ -391,10 +391,10 @@ def snow_flakes(s, sun):
     up = s.math("MAXIMUM", mz, 0.05)
     tilt = s.math("DIVIDE", mx, up), s.math("DIVIDE", times(my, -1.0), up)
     x, y, _ = s.split(place.outputs["Position"])
-    at = x, times(y, -1.0)
+    at = at or (x, times(y, -1.0))
     away, amount = s.node("CameraData").outputs["View Z Depth"], 0.0
     length = lambda a, b: s.math("SQRT", s.math("ADD", times(a, a), times(b, b)))
-    for cell, near, far in unreal_numbers("FLAKE_LAYERS"):
+    for cell, near, far in layers or unreal_numbers("FLAKE_LAYERS"):
         spot = [times(s.math("FRACT", times(v, 100 / (256 * cell))), 256.0) for v in at]
         whole = [s.math("FLOOR", v) for v in spot]
         miss = []
@@ -720,6 +720,7 @@ class Stage:
         normal = read(old.inputs["Normal"]) if old.inputs["Normal"].is_linked else None
         named = material.name.split(".")[0]
         boughs = old.inputs["Alpha"].is_linked
+        specular, extra = 0.5, {}
         if fade and (boughs or named in unreal_numbers("BARK_MEAN", "tree_snow")):
             # tree_snow.py: snow on trees has the colour of the snow on the ground, and lies on the side of the wind.
             number = lambda name: unreal_numbers(name, "tree_snow")
@@ -739,10 +740,27 @@ class Stage:
                 gaps = times(times(wave(11.0, 9.0, 2.9), wave(-7.0, 12.0, 7.3)), number("BARK_GAPS"))
                 amount = plus(plus(times(facing, number("BARK_FACE")), number("BARK_SHIFT")), plus(plus(plates, gaps), times(heavy, number("HEAVY_BARK"))))
                 snow = limited(s, amount, number("BARK_HARD"), 0.0)
-            color = s.mix(color, number("TREE_SNOW"), snow)
+            for name in ("SNOW_INSIDE", "SNOW_THICK", "FLAKE_CLOSE", "FLAKE_TILT", "FLAKE_ROUGH"):
+                if number(name) != unreal_numbers(name):
+                    raise SystemExit(f"{name} in tree_snow.py is not the same as in make_materials.py")
+            px, py, pz = s.split(place.outputs["Position"])
+            at = plus(px, times(pz, 0.7)), plus(times(py, -1.0), times(pz, 0.7))
+            size = number("TREE_GRAIN") / 100
+            pack = s.split(far_mean(s, s.picture(load(self.textures["snow_pack"], True), s.join(times(at[0], 1 / size), times(at[1], 1 / size), 0.0)), (0.5, 0.5, 0.5), size))
+            white = s.mix(number("SNOW_DARK"), number("SNOW_LIGHT"), limited(s, pack[0], 2.0, -0.5))
+            if boughs:
+                white = s.vec("MULTIPLY", white, s.mix(number("SNOW_HOLLOW"), (1.0, 1.0, 1.0), limited(s, red, number("HOLLOW_GAIN"), 0.0)))
+            wave = s.split(far_mean(s, s.picture(load(self.textures["snow_ripple"], True), s.join(times(at[0], 1 / size), times(at[1], 1 / size), 0.0)), (0.5, 0.5, 1.0), size))
+            level = s.join(times(plus(wave[0], -0.5), 2.0), times(plus(wave[1], -0.5), -2.0), 0.0)
+            color = s.mix(color, white, snow)
+            mirror, flake = snow_flakes(s, self.world.sun, ((number("TREE_FLAKE"), None, number("TREE_FLAKE_FAR")),), at)
+            flake = times(flake, snow)
+            rough = s.lerp(s.lerp(rough, s.lerp(0.50, 0.85, pack[1]), snow), number("FLAKE_ROUGH"), flake)
+            extra = dict(inside=s.vec("SCALE", number("SNOW_INSIDE"), snow), thick=number("SNOW_THICK"))
+            specular = s.lerp(s.lerp(0.5, 0.35, snow), 1.0, flake)
             bump = place.outputs["Normal"] if normal is None else normal
-            normal = s.vec("NORMALIZE", s.mix(bump, (0.0, 0.0, 1.0) if boughs else side, times(snow, 0.75 if boughs else 0.4)))
-        result = self.world.surface(s, color, rough, 0.5, normal)
+            normal = s.vec("NORMALIZE", s.mix(s.mix(bump, s.vec("ADD", (0.0, 0.0, 1.0) if boughs else side, level), times(snow, 0.65 if boughs else 0.4)), mirror, flake))
+        result = self.world.surface(s, color, rough, specular, normal, **extra)
         power = read(old.inputs["Emission Strength"])
         if old.inputs["Emission Color"].is_linked or max(read(old.inputs["Emission Color"])) * power > 0:
             glow, sum_ = s.node("Emission"), s.node("AddShader")
