@@ -651,13 +651,26 @@ static int WantedTunnel()
 /** Aims for the next ramp or tunnel, or for the centre line. Releases a jump at the lip. */
 static RiderSim::Controls Drive(const RiderSim::Rider& R, bool bJump, bool bTunnels)
 {
-	for (const Slope::Tunnel& T : Slope::Active().Tunnels)
-	{
-		if ((!bTunnels && T.Reach <= 0) || R.Pos.X < T.Mouth - 230 || R.Pos.X > T.Exit) continue;
+	const std::shared_ptr<const Slope::LanePlan>& Lanes = Slope::Active().Lanes;
+	const auto To = [&R](double X, double Y) {
 		RiderSim::Controls C;
-		const double Ahead = std::max(R.Pos.X + 25, std::min(R.Pos.X + 60, T.Mouth - 40));
-		const double Y = Ahead < T.Mouth - 36 ? Slope::Center(Ahead) + T.Path.front().Y : Slope::TunnelMiddle(T, std::min(Ahead, T.Exit));
-		C.Steer = std::clamp((std::atan2(Y - R.Pos.Y, Ahead - R.Pos.X) / RiderSim::Rad - R.Heading) / 12, -1.0, 1.0);
+		C.Steer = std::clamp((std::atan2(Y - R.Pos.Y, X - R.Pos.X) / RiderSim::Rad - R.Heading) / 12, -1.0, 1.0);
+		return C;
+	};
+	for (int K = 0; K < static_cast<int>(Slope::Active().Tunnels.size()); ++K)
+	{
+		const Slope::Tunnel& T = Slope::ActiveTunnel(K);
+		if ((bTunnels ? K != WantedTunnel() : T.Reach <= 0) || R.Pos.X < T.Mouth - 230 || R.Pos.X > T.Exit) continue;
+		const double X = R.Pos.X + 25;
+		return To(X, X > T.Mouth - 36 && X < T.Exit ? Slope::TunnelMiddle(T, X) : Slope::Center(X) + (T.Strand >= 0 && Lanes ? Slope::StrandAt(*Lanes, T.Strand, X).Off : T.Path.front().Y));
+	}
+	if (Lanes)
+	{
+		// Stays in its lane, and jumps from the ramps of this lane.
+		const double X = R.Pos.X + 25;
+		RiderSim::Controls C = To(X, Slope::Center(X) + Slope::NearStrand(*Lanes, X, R.Pos.Y - Slope::Center(R.Pos.X)));
+		for (const Slope::Ramp& Ramp : Slope::Active().Ramps)
+			C.bCrouch |= bJump && Ramp.Lip() - R.Pos.X > 1 && Ramp.Lip() - R.Pos.X < 60 && std::abs(Ramp.Y - R.Pos.Y + Slope::Center(R.Pos.X)) < 12;
 		return C;
 	}
 	const double Off = R.Pos.Y - Slope::Center(R.Pos.X);
@@ -729,7 +742,7 @@ int main(int Count, char** Args)
 	{
 		// Starts above the tunnel, at a normal speed.
 		const Slope::Tunnel& T = C.Tunnels[static_cast<size_t>(WantedTunnel())];
-		const double X = T.Mouth - 190, Y = Slope::Center(X) + 0.5 * T.Path.front().Y;
+		const double X = T.Mouth - (C.Lanes ? 85 : 190), Y = Slope::Center(X) + (C.Lanes && T.Strand >= 0 ? Slope::StrandAt(*C.Lanes, T.Strand, X).Off : 0.5 * T.Path.front().Y);
 		V.Rider.Pos = {X, Y, Slope::Height(X, Y)};
 		V.Rider.Vel = V.Rider.Forward() * 32;
 	}
