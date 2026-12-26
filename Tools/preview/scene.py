@@ -58,6 +58,8 @@ def find_assets(folders):
                 if end.lower() == ".glb":
                     if os.path.basename(base) == "venue":  # Both folders have a finish_arch.
                         stem = "venue_" + stem
+                    elif os.path.basename(base) == "scans":
+                        stem = "scan_" + stem
                     models[stem] = os.path.join(base, name)
                 elif end.lower() in (".jpg", ".png") and os.path.basename(base) == "textures":
                     textures[stem] = os.path.join(base, name)
