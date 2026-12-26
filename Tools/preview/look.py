@@ -68,6 +68,9 @@ def read_sky(path, index):
     look["LowDensity"] = call(r"SecondFogData\.FogDensity\s*=", 0.0) if low else 0.0
     look["LowFalloff"] = call(r"SecondFogData\.FogHeightFalloff\s*=", 0.2)
     look["LowOffset"] = call(r"SecondFogData\.FogHeightOffset\s*=", 0.0) / 100
+    for name in ("CloudSeaLit", "CloudSeaShade"):
+        found = re.search(name + r"\(([^)]*)\);", code)
+        look[name] = np.array(numbers(found.group(1))[:3]) if found else np.full(3, 0.4)
     # Without a manual exposure, Unreal keeps its standard bias of 1 stop although auto exposure is off.
     look["Pinned"] = "AEM_Manual" in code
     look["Exposure"] = call(r"\.AutoExposureBias\s*=", 1.0) if look["Pinned"] else 1.0

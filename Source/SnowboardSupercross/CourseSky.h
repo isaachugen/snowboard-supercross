@@ -7,6 +7,7 @@
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
 class UPostProcessComponent;
+class UProceduralMeshComponent;
 class USkyAtmosphereComponent;
 class USkyLightComponent;
 class UStaticMeshComponent;
@@ -42,4 +43,10 @@ private:
 	/** One flat sheet of thin clouds, high above the course. Hidden without its material. */
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Clouds;
+
+	/** The top of the cloud in the valley, for a course with Slope::Course::CloudSea. Hidden without its material. */
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> CloudSea;
+
+	void BuildCloudSea(const FVector& ToSun);
 };

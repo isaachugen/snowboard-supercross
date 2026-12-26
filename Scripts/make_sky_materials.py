@@ -1,7 +1,8 @@
-"""Makes the thin clouds for CourseSky.cpp. Runs in the Unreal editor, after make_materials.py.
+"""Makes the thin clouds and the sea of cloud for CourseSky.cpp. Runs in the Unreal editor, after make_materials.py.
 
-One sheet, no texture, no volume: two noise nodes on the pixels of the sky. CourseSky.cpp shows no clouds when the
-material is missing. Tools/preview/look.py has the same formula, to see it without Unreal.
+M_ThinCloud: one sheet, no texture, no volume, two noise nodes on the pixels of the sky.
+M_CloudSea: for the mesh of CourseMesh::MakeCloudSea in the valley. The vertices have the light, so it is not lit. CourseSky.cpp shows no clouds when the
+material is missing. Tools/preview (look.py, scene.py) has the same formulas, to see them without Unreal.
 """
 import unreal
 
@@ -16,8 +17,8 @@ def sky_node(material, kind, x, y, **values):
     return made
 
 
-def sky_link(source, target, pin=""):
-    if not SkyLib.connect_material_expressions(source, "", target, pin):
+def sky_link(source, target, pin="", output=""):
+    if not SkyLib.connect_material_expressions(source, output, target, pin):
         raise RuntimeError(f"No link from {source.get_name()} to {target.get_name()}.{pin}")
 
 
@@ -35,9 +36,9 @@ def sky_step(material, value, low, high, x, y):
 
 
 def sky_noise(material, world, stretch, levels, y):
-    """stretch: size of one patch in metres, along and across the course."""
+    """stretch: size of one patch in metres, along and across the course, and up (default: the same at all heights)."""
     size = sky_node(material, unreal.MaterialExpressionConstant3Vector, -1500, y + 100,
-                    constant=unreal.LinearColor(0.01 / stretch[0], 0.01 / stretch[1], 0.0, 1.0))
+                    constant=unreal.LinearColor(0.01 / stretch[0], 0.01 / stretch[1], 0.01 / stretch[2] if len(stretch) > 2 else 0.0, 1.0))
     place = sky_join(material, unreal.MaterialExpressionMultiply, world, size, -1300, y)
     made = sky_node(material, unreal.MaterialExpressionNoise, -1100, y, scale=1.0, levels=levels, output_min=0.0, output_max=1.0)
     try:
@@ -91,23 +92,63 @@ def thin_cloud(material):
         raise RuntimeError("The colour was not connected")
 
 
-def make_thin_cloud():
-    path = f"{SKY_PATH}/M_ThinCloud"
+def cloud_sea(material):
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    material.set_editor_property("two_sided", True)
+    add, multiply, clamp = unreal.MaterialExpressionAdd, unreal.MaterialExpressionMultiply, unreal.MaterialExpressionSaturate
+
+    def changed(value, factor, shift, x, y, output=""):
+        """value x factor + shift."""
+        times = sky_node(material, multiply, x, y, const_b=factor)
+        sky_link(value, times, "A", output)
+        made = sky_node(material, add, x + 150, y, const_b=shift)
+        sky_link(times, made, "A")
+        return made
+
+    vertex = sky_node(material, unreal.MaterialExpressionVertexColor, -1100, 400)  # Red = light, alpha = opacity.
+    world = sky_node(material, unreal.MaterialExpressionWorldPosition, -1700, 0)
+    puff = sky_noise(material, world, (95, 95, 95), 3, 0)
+
+    light = sky_join(material, add, changed(vertex, 1.0, 0.0, -800, 300, "R"), changed(puff, 0.5, -0.25, -800, 0), -450, 100)
+    bright = sky_node(material, clamp, -300, 100)
+    sky_link(light, bright)
+    lit = sky_node(material, unreal.MaterialExpressionVectorParameter, -450, -250, parameter_name="LitColor",
+                   default_value=unreal.LinearColor(0.60, 0.52, 0.46, 1.0))
+    shade = sky_node(material, unreal.MaterialExpressionVectorParameter, -450, -450, parameter_name="ShadeColor",
+                     default_value=unreal.LinearColor(0.20, 0.23, 0.31, 1.0))
+    color = sky_node(material, unreal.MaterialExpressionLinearInterpolate, -100, -200)
+    sky_link(shade, color, "A")
+    sky_link(lit, color, "B")
+    sky_link(bright, color, "Alpha")
+    if not SkyLib.connect_material_property(color, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR):
+        raise RuntimeError("The colour was not connected")
+
+    thick = sky_join(material, add, changed(vertex, 1.6, -0.15, -800, 600, "A"), changed(puff, 0.8, -0.4, -800, 800), -450, 600)
+    cover = sky_node(material, clamp, -300, 600)
+    sky_link(thick, cover)
+    if not SkyLib.connect_material_property(cover, "", unreal.MaterialProperty.MP_OPACITY):
+        raise RuntimeError("The opacity was not connected")
+
+
+def make_sky(name, build):
+    path = f"{SKY_PATH}/{name}"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         return
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    material = tools.create_asset("M_ThinCloud", SKY_PATH, unreal.Material, unreal.MaterialFactoryNew())
+    material = tools.create_asset(name, SKY_PATH, unreal.Material, unreal.MaterialFactoryNew())
     try:
-        thin_cloud(material)
+        build(material)
         SkyLib.recompile_material(material)
         if not unreal.EditorAssetLibrary.save_asset(path):
             raise RuntimeError("the asset was not saved")
         unreal.log(f"Made {path}")
     except Exception as error:
-        # Without the asset, the game shows the sky without clouds.
+        # Without the asset, the game shows the sky without these clouds.
         unreal.EditorAssetLibrary.delete_asset(path)
-        unreal.log_error(f"M_ThinCloud was not made: {error}")
+        unreal.log_error(f"{name} was not made: {error}")
         raise  # The import must end with an error.
 
 
-make_thin_cloud()
+make_sky("M_ThinCloud", thin_cloud)
+make_sky("M_CloudSea", cloud_sea)

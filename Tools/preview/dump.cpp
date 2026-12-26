@@ -227,10 +227,20 @@ static void EachProp(Function Use)
 	}
 }
 
+/** ACourseNature puts scanned rocks in the places of the simple rocks. */
+static bool HasCourseRocks()
+{
+#if HAS_NATURE
+	return HasModel("scan_rock_dome") && HasModel("scan_rock_block") && HasModel("scan_rock_mossy_b");
+#else
+	return false;
+#endif
+}
+
 static void WriteScenery()
 {
 	const Slope::Scenery Kind = Slope::Active().Props;
-	if (Kind == Slope::Scenery::None) return;
+	if (Kind == Slope::Scenery::None || (Kind == Slope::Scenery::Rocks && HasCourseRocks())) return;
 	const bool bTrees = Kind == Slope::Scenery::Trees, bIce = Kind == Slope::Scenery::IceSpires;
 	std::vector<Set> Sets;
 	Sets.reserve(6); // Set writes itself when it ends, so it must not move.
@@ -331,7 +341,8 @@ static void WriteVenue(const Vec& Eye)
 		{"rail_metal", 420, true}, {"box_wood", 420, true}, {"log_rail", 420, true},
 		{"lift_tower", 1400, true}, {"lift_station", 1000, true}, {"lift_chair", 500, true}, {"lift_cable", 700, false},
 		{"groomer", 700, true}, {"chalet_a", 1600, true}, {"chalet_b", 1600, true}, {"grandstand", 900, true},
-		{"crowd_a", 240, false}, {"crowd_b", 240, false}, {"crowd_c", 240, false},
+		{"person_a", 240, true}, {"person_b", 240, true}, {"person_c", 240, true}, {"person_d", 240, true},
+		{"person_e", 240, true}, {"person_f", 240, true}, {"person_g", 240, true}, {"person_h", 240, true},
 		{"light_tower", 1200, true}, {"scoreboard", 1400, true}, {"trail_sign", 350, true}, {"helicopter", 800, true}};
 	const std::vector<VenueLayout::Item> Items = VenueLayout::Make();
 	for (const Rule& One : Rules)
@@ -358,7 +369,13 @@ static void WriteNature(const Vec& Eye)
 	struct Rule { double Cull; bool bShadow; };
 	static const Rule Rules[] = {{1800, true}, {900, true}, {500, true}, {220, false}, {260, true}, {200, true}, {1200, true}}; // In the order of NatureLayout::Class.
 	std::map<std::pair<std::string, int>, Set> Sets;
-	for (const NatureLayout::Item& I : NatureLayout::Make())
+	std::vector<NatureLayout::Item> Items = NatureLayout::Make();
+	if (HasCourseRocks())
+	{
+		const std::vector<NatureLayout::Item> Rocks = NatureLayout::CourseRocks();
+		Items.insert(Items.end(), Rocks.begin(), Rocks.end());
+	}
+	for (const NatureLayout::Item& I : Items)
 	{
 		const int Kind = static_cast<int>(I.Kind);
 		const std::string Name = std::string("scan_") + I.Model->Model;
@@ -405,7 +422,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 				const double X = Snow::StartX + CellX, Y = Snow::StartY + CellY;
 				M.Points.push_back({X, Y, Slope::Height(X, Y)});
 				M.Normals.push_back(Snow::ShadeNormal(X, Y));
-				M.Colors.push_back(Snow::SnowColor(X, Y, M.Normals.back()));
+				M.Colors.push_back(Snow::ShownColor(X, Y, M.Normals.back()));
 				if (I == Snow::BandCells || J == Snow::Across || Slope::IsDrop(X + 0.5, Y + 0.5)
 					|| Fine.count({CellX / Snow::TileCells, CellY / Snow::TileCells})) continue;
 				const int A = I * (Snow::Across + 1) + J, Down = A + Snow::Across + 1;
@@ -429,7 +446,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 				M.Points.push_back({X, Y, Slope::Height(X, Y) + Offset});
 				M.Normals.push_back(Vec{N.X / N.Z - (T.Offset(I1, J) - T.Offset(I0, J)) / ((I1 - I0) * CellSize),
 					N.Y / N.Z - (T.Offset(I, J1) - T.Offset(I, J0)) / ((J1 - J0) * CellSize), 1}.Unit());
-				Snow::Color C = Snow::SnowColor(X, Y, N);
+				Snow::Color C = Snow::ShownColor(X, Y, N);
 				const float P = static_cast<float>(0.6 * std::clamp(-Offset / 0.16, 0.0, 1.0));
 				C = {C.R + (0.42f - C.R) * P, C.G + (0.53f - C.G) * P, C.B + (0.68f - C.B) * P, C.A * (1 - P)};
 				M.Colors.push_back(C);
@@ -441,6 +458,7 @@ static void WriteSnow(const Tiles& Fine, double EyeX)
 	}
 	WriteMesh("track", "snow", M, true);
 	WriteMesh("far", "snow", Snow::MakeFar(), false);
+	WriteMesh("cloudsea", "cloud", Snow::MakeCloudSea(), false);
 }
 
 static void WriteIce()
@@ -476,7 +494,7 @@ static void WriteIce()
 				const double X = Side == 0 ? LipX - Undercut - 0.5 : LipX + Slope::DropLength, Y = RampY - Half + Column;
 				Floor.Points.push_back({X, Y, Slope::BaseHeight(X, Y)});
 				Floor.Normals.push_back(Vec{Slope::Active().Grade, 0, 1}.Unit());
-				Floor.Colors.push_back(Snow::SnowColor(X, Y, Floor.Normals.back()));
+				Floor.Colors.push_back(Snow::ShownColor(X, Y, Floor.Normals.back()));
 				const int K = FloorBase + Column, After = K + Columns + 1;
 				if (Side == 0 && Column < Columns) Floor.Triangles.insert(Floor.Triangles.end(), {K, K + 1, After, K + 1, After + 1, After});
 			}
@@ -596,7 +614,8 @@ int main(int Count, char** Args)
 		if (bNow)
 		{
 			const double Carve = std::abs(In.Steer);
-			if (!bOnSnow && V.Rider.Impact > 0.15) Press(V.Track, V.Rider.Pos, V.Rider.Pos, 0.4 + 0.6 * V.Rider.Impact, 0.16 + 0.16 * V.Rider.Impact);
+			const Vec Along = Vec{V.Rider.Vel.X, V.Rider.Vel.Y, 0}.Unit() * 0.75;
+			if (!bOnSnow && V.Rider.Impact > 0.15) Press(V.Track, V.Rider.Pos - Along, V.Rider.Pos + Along, 0.4 + 0.6 * V.Rider.Impact, 0.16 + 0.16 * V.Rider.Impact);
 			Press(V.Track, bOnSnow ? Last : V.Rider.Pos, V.Rider.Pos, 0.20 + 0.10 * Carve, 0.14 + 0.08 * Carve);
 		}
 		bOnSnow = bNow;
@@ -614,8 +633,8 @@ int main(int Count, char** Args)
 	V.Steer = In.Steer;
 
 	const RiderSim::Rider& R = V.Rider;
-	// PREVIEW_CAMERA="eye,target": other heights than 3 m and 1 m above the rider, to try another view angle.
-	double EyeUp = 3, TargetUp = 1;
+	// PREVIEW_CAMERA="eye,target": other heights than 2.5 m and 3.4 m above the rider, to try another view angle.
+	double EyeUp = 2.5, TargetUp = 3.4;
 	if (const char* Try = std::getenv("PREVIEW_CAMERA")) std::sscanf(Try, "%lf,%lf", &EyeUp, &TargetUp);
 	Vec Eye = R.Pos - V.Look * 7.5 + Vec{0, 0, EyeUp};
 	Eye.Z = std::max(Eye.Z, Slope::Height(Eye.X, Eye.Y) + 0.9);
@@ -625,9 +644,9 @@ int main(int Count, char** Args)
 	Json = Open("scene.json");
 	const double FinishZ = Slope::BaseHeight(C.Finish, Slope::Center(C.Finish));
 	std::fprintf(Json, "{\"course\":\"%s\",\"index\":%d,\"view\":\"%s\",\"x\":%.1f,\"speed\":%.0f,\"air\":%s,\n"
-		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"length\":%.1f,\"items\":[",
+		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"cloudsea\":%.1f,\"length\":%.1f,\"items\":[",
 		C.Name, Slope::Selected(), Want.c_str(), R.Pos.X, R.SpeedKmh(), R.bAir ? "true" : "false",
-		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.Length());
+		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.CloudSea, C.Length());
 	WriteSnow(V.Track, Eye.X);
 	WriteIce();
 	WritePoles();
@@ -648,8 +667,9 @@ int main(int Count, char** Args)
 		const Vec X = World(AX), Y = World(AY), Z = World(AZ), O = Origin + World(P);
 		return Placed{{X.X, X.Y, X.Z, Y.X, Y.Y, Y.Z, Z.X, Z.Y, Z.Z, O.X, O.Y, O.Z}};
 	};
+	const bool bSkin = std::getenv("PREVIEW_SKIN") != nullptr; // scene.py adds the skinned rider.
 #if HAS_POSE
-	if (HasModel("rider_torso") && HasModel("board"))
+	if (!bSkin && HasModel("rider_torso") && HasModel("board"))
 	{
 		RiderPose::State S;
 		S.bAir = R.bAir;
@@ -666,13 +686,19 @@ int main(int Count, char** Args)
 	}
 	else
 #endif
+	if (!bSkin)
 	{
 		const double Tall = R.bAir ? 1.5 : In.bCrouch ? 0.9 : 1.5;
 		Set Box = Shape("Cube", {0.5, 0.5, 0.5});
 		Box.Items.push_back(Attach({0, 0, 0.04}, {1.6, 0, 0}, {0, 0.3, 0}, {0, 0, 0.05}));
 		Box.Items.push_back(Attach({0, 0, 0.10 + 0.5 * Tall}, {0.35, 0, 0}, {0, 0.5, 0}, {0, 0, Tall}));
 	}
-	std::fprintf(Json, "],\n\"spots\":[");
+	// The pose is a picture name of Art/rider_tool.cpp.
+	const char* Pose = R.bAir ? "air" : In.bCrouch ? "crouch" : V.Steer > 0.5 ? "right" : V.Steer < -0.5 ? "left" : "ride";
+	std::fprintf(Json, "],\n\"rider\":{\"pose\":\"%s:%.0f\",\"air\":%s,\"place\":[", Pose, R.SpeedKmh(), R.bAir ? "true" : "false");
+	const Placed Base = Attach({0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1});
+	for (int K = 0; K < 12; ++K) std::fprintf(Json, "%s%.6f", K ? "," : "", Base.M[K]);
+	std::fprintf(Json, "]},\n\"spots\":[");
 	for (int K = 5; K + 1 < Count; K += 2)
 	{
 		const double X = std::atof(Args[K]);

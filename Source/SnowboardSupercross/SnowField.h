@@ -30,6 +30,10 @@ private:
 	struct FTile
 	{
 		SnowTrack::Tile Data;
+		// The snow without tracks, for each point. A rider changes a tile in each frame, and this does not change.
+		TArray<double> Heights;
+		TArray<FVector2D> Slopes;
+		TArray<FLinearColor> Tints;
 		TWeakObjectPtr<UProceduralMeshComponent> Mesh;
 	};
 

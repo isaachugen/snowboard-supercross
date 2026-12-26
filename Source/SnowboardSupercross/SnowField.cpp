@@ -175,6 +175,20 @@ void ASnowField::UpdateTile(FTile& Tile, bool bCreate)
 	Vertices.Reserve(Points * Points);
 	Normals.Reserve(Points * Points);
 	Colors.Reserve(Points * Points);
+	if (Tile.Heights.IsEmpty())
+	{
+		for (int32 I = 0; I < Points; ++I)
+		{
+			for (int32 J = 0; J < Points; ++J)
+			{
+				const double X = Tile.Data.X0 + I * CellSize, Y = Tile.Data.Y0 + J * CellSize;
+				const RiderSim::Vec Base = Shape::ShadeNormal(X, Y);
+				Tile.Heights.Add(Shape::TileHeight(Tile.Data.X0, Tile.Data.Y0, I, J));
+				Tile.Slopes.Add(FVector2D(Base.X / Base.Z, Base.Y / Base.Z));
+				Tile.Tints.Add(ToSnowColor(Shape::ShownColor(X, Y, Base)));
+			}
+		}
+	}
 	for (int32 I = 0; I < Points; ++I)
 	{
 		for (int32 J = 0; J < Points; ++J)
@@ -182,25 +196,24 @@ void ASnowField::UpdateTile(FTile& Tile, bool bCreate)
 			const double X = Tile.Data.X0 + I * CellSize;
 			const double Y = Tile.Data.Y0 + J * CellSize;
 			const double Offset = Tile.Data.Offset(I, J);
-			Vertices.Add(FVector(X, Y, Shape::TileHeight(Tile.Data.X0, Tile.Data.Y0, I, J) + Offset) * 100.0);
+			const int32 Index = I * Points + J;
+			Vertices.Add(FVector(X, Y, Tile.Heights[Index] + Offset) * 100.0);
 
 			// Add the slope of the groove to the slope of the course.
-			const RiderSim::Vec Base = Shape::ShadeNormal(X, Y);
 			const int32 I0 = FMath::Max(I - 1, 0), I1 = FMath::Min(I + 1, Cells);
 			const int32 J0 = FMath::Max(J - 1, 0), J1 = FMath::Min(J + 1, Cells);
 			const double SlopeX = (Tile.Data.Offset(I1, J) - Tile.Data.Offset(I0, J)) / ((I1 - I0) * CellSize);
 			const double SlopeY = (Tile.Data.Offset(I, J1) - Tile.Data.Offset(I, J0)) / ((J1 - J0) * CellSize);
-			Normals.Add(FVector(Base.X / Base.Z - SlopeX, Base.Y / Base.Z - SlopeY, 1.0).GetSafeNormal());
+			Normals.Add(FVector(Tile.Slopes[Index].X - SlopeX, Tile.Slopes[Index].Y - SlopeY, 1.0).GetSafeNormal());
 
 			// Pressed snow is a little darker and more blue.
 			const float Pressed = FMath::Clamp(static_cast<float>(-Offset / 0.16), 0.0f, 1.0f);
-			Colors.Add(FMath::Lerp(ToSnowColor(Shape::SnowColor(X, Y, Base)), FLinearColor(0.42f, 0.53f, 0.68f, 0.0f), 0.6f * Pressed));
+			Colors.Add(FMath::Lerp(Tile.Tints[Index], FLinearColor(0.42f, 0.53f, 0.68f, 0.0f), 0.6f * Pressed));
 
 			if (bCreate && I < Cells && J < Cells && !Slope::IsDrop(X + CellSize * 0.5, Y + CellSize * 0.5))
 			{
-				const int32 A = I * Points + J;
-				const int32 Down = A + Points;
-				Triangles.Append({A, A + 1, Down, A + 1, Down + 1, Down});
+				const int32 Down = Index + Points;
+				Triangles.Append({Index, Index + 1, Down, Index + 1, Down + 1, Down});
 			}
 		}
 	}
@@ -339,7 +352,7 @@ void ASnowField::BuildIce()
 				const double Y = RampY - Half + Column;
 				Floor.Add(FVector(X, Y, Slope::BaseHeight(X, Y)) * 100.0);
 				FloorNormals.Add(FVector(Slope::Active().Grade, 0.0, 1.0).GetSafeNormal());
-				FloorColors.Add(ToSnowColor(Shape::SnowColor(X, Y, Slope::Normal(X, Y))));
+				FloorColors.Add(ToSnowColor(Shape::ShownColor(X, Y, Slope::Normal(X, Y))));
 				if (Side == 0 && Column < Columns)
 				{
 					const int32 Next = Column + Columns + 1;
