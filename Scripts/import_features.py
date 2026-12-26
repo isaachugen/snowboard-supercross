@@ -15,14 +15,17 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from see_through import see_through  # Needs the path above.
+from keep_asset import keep_asset  # noqa: E402
+from see_through import see_through, soft_levels  # noqa: E402  Needs the path above.
+from tree_snow import BARK_MEAN, bend, set_bark, tree_snow  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Art", "features")
 GAME = "/Game/Features"
 TAG = "FeatureHash"
 VERSION = "1"  # Change it to import everything again.
+NANITE = os.environ.get("NANITE_TREES") == "1"
 PARENT_TAG = "FeatureParent"
-PARENT_VERSION = "3"  # Change it to make the two parent materials again. The meshes stay.
+PARENT_VERSION = "6"  # Change it to make the two parent materials again. The meshes stay.
 
 Assets = unreal.EditorAssetLibrary
 Lib = unreal.MaterialEditingLibrary
@@ -70,52 +73,6 @@ def default_orm():
         raise RuntimeError("orm_default.jpg was not imported")
     fix_texture(texture, "ORM")
     return texture
-
-
-# Snow on trees: the mean colour of the snow on the ground (snow_with_textures in make_materials.py). The pictures have
-# darker snow, because their light is in them. Parts lighter than FROM become snow, and are fully snow at FROM + 1 / GAIN.
-TREE_SNOW, TREE_SNOW_FROM, TREE_SNOW_GAIN = (0.86, 0.89, 0.95), 0.16, 4.0
-
-
-def tree_snow(material, tinted, normal):
-    """Gives the snow on a tree the colour and the direction of the snow on the ground. So both match in the sun and in the shade."""
-    def node(kind, x, y, **values):
-        made = Lib.create_material_expression(material, kind, x, y)
-        for key, value in values.items():
-            made.set_editor_property(key, value)
-        return made
-
-    def link(source, target, pin):
-        if not Lib.connect_material_expressions(source, "", target, pin):
-            raise RuntimeError(f"no link from {source.get_name()} to {target.get_name()}.{pin}")
-
-    # Green needles have little red, snow has much of it.
-    red = node(unreal.MaterialExpressionComponentMask, -250, -600, r=True, g=False, b=False, a=False)
-    link(tinted, red, "")
-    less = node(unreal.MaterialExpressionSubtract, -100, -600, const_b=TREE_SNOW_FROM)
-    link(red, less, "A")
-    more = node(unreal.MaterialExpressionMultiply, 50, -600, const_b=TREE_SNOW_GAIN)
-    link(less, more, "A")
-    snow = node(unreal.MaterialExpressionSaturate, 200, -600)
-    link(more, snow, "")
-    white = node(unreal.MaterialExpressionConstant3Vector, 200, -450, constant=unreal.LinearColor(*TREE_SNOW, 1.0))
-    color = node(unreal.MaterialExpressionLinearInterpolate, 400, -400)
-    link(tinted, color, "A")
-    link(white, color, "B")
-    link(snow, color, "Alpha")
-    up = node(unreal.MaterialExpressionConstant3Vector, -100, 100, constant=unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
-    turned = node(unreal.MaterialExpressionTransform, 50, 100,
-                  transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
-                  transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
-    link(up, turned, "")
-    part = node(unreal.MaterialExpressionMultiply, 200, 200, const_b=0.75)  # A rest of the relief stays.
-    link(snow, part, "A")
-    slope = node(unreal.MaterialExpressionLinearInterpolate, 400, 100)
-    link(normal, slope, "A")
-    link(turned, slope, "B")
-    link(part, slope, "Alpha")
-    Lib.connect_material_property(color, "", Prop.MP_BASE_COLOR)
-    Lib.connect_material_property(slope, "", Prop.MP_NORMAL)
 
 
 def parent_material(name, masked):
@@ -173,17 +130,21 @@ def parent_material(name, masked):
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
         material.set_editor_property("opacity_mask_clip_value", 0.35)
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
-        attempt("snow on trees", lambda: tree_snow(material, tinted, normal))  # Only trees are cut out.
+        attempt("snow on trees", lambda: tree_snow(material, tinted, normal, True))  # Only trees are cut out.
+        attempt("boughs hang down", lambda: bend(material, False))
         attempt("see through", lambda: see_through(material, color, "A"))
     else:
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        attempt("snow on bark", lambda: tree_snow(material, tinted, normal, False))
+        attempt("boughs hang down", lambda: bend(material, True))
         attempt("see through", lambda: see_through(material, None))
+    attempt("soft change of the detail levels", lambda: soft_levels(material))
     allow_instances(material)
     Lib.recompile_material(material)
     if hasattr(Lib, "get_statistics"):
         Lib.get_statistics(material)  # Raises an error if the material does not compile (UE 5.9).
     Assets.set_metadata_tag(material, PARENT_TAG, PARENT_VERSION)
-    Assets.save_loaded_asset(material)
+    keep_asset(material)
     return material
 
 
@@ -225,7 +186,18 @@ def fix_texture(texture, role):
         texture.set_editor_property("srgb", False)
     else:
         texture.set_editor_property("srgb", True)
-    Assets.save_loaded_asset(texture)
+    keep_asset(texture)
+
+
+def nanite_trees(mesh):
+    """Only for a test: NANITE_TREES=1 Scripts/mac.sh materials, with r.Nanite.ProjectEnabled=True in a copy of the project."""
+    settings = mesh.get_editor_property("nanite_settings")
+    settings.set_editor_property("enabled", True)
+    try:  # Unreal 5.7 and later: far leaves become small blocks and do not disappear.
+        settings.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.VOXELIZE)
+    except Exception:
+        settings.set_editor_property("preserve_area", True)
+    mesh.set_editor_property("nanite_settings", settings)
 
 
 def nanite_off(mesh):
@@ -263,7 +235,7 @@ def import_glb(name, folder):
     return [Assets.load_asset(p) for p in Assets.list_assets(folder, recursive=True, include_folder=False)]
 
 
-def make_instance(name, folder, info, assets):
+def make_instance(name, folder, info, assets, tree=False):
     """A material instance with the pictures that came with the same file."""
     path = f"{folder}/{name}"
     if Assets.does_asset_exist(path):
@@ -280,24 +252,27 @@ def make_instance(name, folder, info, assets):
             Lib.set_material_instance_texture_parameter_value(instance, role, texture)
         elif wanted:
             raise RuntimeError(f"the texture {wanted} was not found")
+    set_bark(instance, name.removeprefix("MI_").removesuffix("_Tree"), tree)
     Lib.update_material_instance(instance)
-    Assets.save_loaded_asset(instance)
+    keep_asset(instance)
     return instance
 
 
 def make_shared():
     """Imports materials.glb if it changed."""
     folder = f"{GAME}/Materials"
-    mark = file_hash("materials")
+    mark = file_hash("materials") + "/bark2"
     names = shared_materials()
     done = all(Assets.does_asset_exist(f"{folder}/MI_{name}") and str(Assets.get_metadata_tag(Assets.load_asset(f"{folder}/MI_{name}"), TAG)) == mark for name in names)
     if done:
         return
     assets = import_glb("materials", f"{folder}/Parts")
     for name, info in names.items():
+        if name in BARK_MEAN:
+            make_instance(f"MI_{name}_Tree", folder, info, assets, True)
         instance = make_instance(f"MI_{name}", folder, info, assets)
         Assets.set_metadata_tag(instance, TAG, mark)
-        Assets.save_loaded_asset(instance)
+        keep_asset(instance)
 
 
 def set_materials(mesh, name, file, assets, own):
@@ -309,7 +284,7 @@ def set_materials(mesh, name, file, assets, own):
         if slot_name not in described and index < len(described):
             slot_name = list(described)[index]
         if slot_name in shared:
-            material = Assets.load_asset(f"{GAME}/Materials/MI_{slot_name}")
+            material = Assets.load_asset(f"{GAME}/Materials/MI_{slot_name}" + ("_Tree" if name.startswith("big_tree") and slot_name in BARK_MEAN else ""))
         else:
             if slot_name not in own:
                 own[slot_name] = make_instance(f"MI_{slot_name}", f"{GAME}/Parts/{name}", described[slot_name], assets)
@@ -322,6 +297,8 @@ def import_one(name, info):
     files = [name] + [name + end for end in ("_lod1", "_lod2", "_far") if os.path.exists(os.path.join(ROOT, name + end + ".glb"))]
     target = f"{GAME}/{name}"
     mark = file_hash(*files) + "-".join(str(size) for size in info["screens"])
+    if name.startswith("big_tree"):
+        mark += "/tree1" + "/nanite" * NANITE  # The slots of trees changed.
     if Assets.does_asset_exist(target):
         if str(Assets.get_metadata_tag(Assets.load_asset(target), TAG)) == mark:
             return False
@@ -334,9 +311,10 @@ def import_one(name, info):
         mesh = next((a for a in assets if isinstance(a, unreal.StaticMesh)), None)
         if not mesh:
             raise RuntimeError(f"the import of {file} made no mesh")
-        attempt(f"{name}: Nanite", lambda: nanite_off(mesh))
+        dense = NANITE and name.startswith("big_tree")
+        attempt(f"{name}: Nanite", lambda: nanite_trees(mesh) if dense else nanite_off(mesh))
         set_materials(mesh, name, file, assets, own)
-        Assets.save_loaded_asset(mesh)
+        keep_asset(mesh)
         meshes.append(mesh)
     if len(meshes) - 1 != len(info["screens"]):
         raise RuntimeError("features.json does not fit the files")
@@ -348,7 +326,7 @@ def import_one(name, info):
         raise RuntimeError("the mesh could not be moved")
     mesh = Assets.load_asset(target)
     Assets.set_metadata_tag(mesh, TAG, mark)  # Last: without the mark, the next run tries again.
-    Assets.save_loaded_asset(mesh)
+    keep_asset(mesh)
     return True
 
 

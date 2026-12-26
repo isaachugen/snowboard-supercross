@@ -25,7 +25,7 @@ public:
 	void Build();
 
 	/** Moves the board on the snow. bBegin starts a new groove. Units: metres. */
-	void Ride(const FVector2D& To, const FVector2D& Direction, const SnowRibbon::Contact& Contact, bool bBegin);
+	void Ride(const FVector2D& To, const FVector2D& Direction, const SnowRibbon::Contact& Touch, bool bBegin);
 
 private:
 	struct FTile
@@ -50,6 +50,7 @@ private:
 	void RemoveOldestTile();
 	void BeginStrip(bool bInTunnel);
 	void ShowStrip(int32 From);
+	void SendStrip(int32 Index, bool bCreate);
 	void LowerSnow(int32 From);
 
 	UPROPERTY()
@@ -74,7 +75,9 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UProceduralMeshComponent>> Strips;
 	SnowRibbon::Path Path;
+	SnowRibbon::Grooves Grooves; // The points of all strips, so that a new groove fits the older ones.
 	bool bCaveStrip = false;
+	int32 LastTunnel = -1;
 	std::vector<SnowRibbon::Row> StripRows;
 	TArray<FVector> StripVertices, StripNormals;
 	TArray<FLinearColor> StripColors;

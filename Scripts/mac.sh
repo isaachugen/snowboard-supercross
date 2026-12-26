@@ -26,6 +26,7 @@ art_groups() {
 # The script of one group and its sources: Art/<name> for import_<name>, Art/models and Art/textures for make_materials.
 art_stamp() {
   local sources=("Scripts/$1.py") folder
+  case "$1" in import_scans|import_features) sources+=(Scripts/keep_asset.py Scripts/see_through.py Scripts/tree_snow.py) ;; esac
   case "$1" in
     make_materials) folder="models textures" ;;
     import_*) folder="${1#import_}" ;;

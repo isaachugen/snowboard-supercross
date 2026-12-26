@@ -10,11 +10,26 @@ import unreal
 
 RIDER_DOWN = 13.0          # Degrees below the middle of the picture: a little above the chest of the rider.
 CONE_IN, CONE_OUT = 8.0, 15.0  # Degrees around the rider: fully faded, and not faded.
-RIDER_NEAR, RIDER_FAR = 5.5, 7.0   # Metres from the camera. Things behind the rider do not fade.
+RIDER_NEAR, RIDER_FAR = 6.3, 7.3   # Metres from the camera. Things behind the rider do not fade.
 LENS_NEAR, LENS_FAR = 0.8, 2.5     # Metres. All things this near to the camera fade.
 LEAST = 0.15               # This part stays, so that the player still sees an obstacle.
 
 Lib = unreal.MaterialEditingLibrary
+
+
+def far_dots(node, link, two, dots):
+    """1 = shown. PerInstanceFadeAmount goes from 1 to 0 between the two distances of SetCullDistances."""
+    left = two(unreal.MaterialExpressionSubtract, node(unreal.MaterialExpressionPerInstanceFadeAmount, 1625), dots, 1630)
+    hard = node(unreal.MaterialExpressionMultiply, 1635, const_b=1000.0)
+    link(left, hard, "A")
+    made = node(unreal.MaterialExpressionSaturate, 1640)
+    link(hard, made)
+    return made
+
+
+def soft_levels(material):
+    """Two detail levels show together in dots for a moment, so that the change does not jump."""
+    material.set_editor_property("dithered_lod_transition", True)
 
 
 def see_through(material, alpha, alpha_output=""):
@@ -80,6 +95,8 @@ def see_through(material, alpha, alpha_output=""):
     shown = node(unreal.MaterialExpressionSaturate, 1600)
     link(hard, shown)
 
+    # At its largest distance, a thing also goes away in dots.
+    shown = two(unreal.MaterialExpressionMultiply, shown, far_dots(node, link, two, dots), 1620)
     if alpha is None:
         alpha, alpha_output = node(unreal.MaterialExpressionConstant, 1650, r=1.0), ""
     both = node(unreal.MaterialExpressionMultiply, 1700)

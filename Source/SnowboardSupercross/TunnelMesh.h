@@ -134,9 +134,10 @@ inline Tone Arrives(const Plan& P, const Vec& At, const Vec& N)
 	const Slope::Tunnel& T = *P.T;
 	const auto Facing = [&N](const Vec& To, double Soft) { return Soft + (1 - Soft) * std::max(0.0, N.Dot(To.Unit())); };
 	// Blue light comes through the ice from everywhere, and a little more from above.
-	Tone L = P.Look.Dark * (0.62 + 0.30 * N.Z);
+	Tone L = P.Look.Dark * (0.36 + 0.20 * N.Z);
 	// Day at the two ends.
-	const Tone Day{0.62, 0.76, 0.98};
+	// As bright as snow in the shade: the roof keeps the sun out. So there is no bright edge at the mouth.
+	const Tone Day{0.30, 0.37, 0.50};
 	const double In = std::max(0.0, At.X - T.Mouth), Out = std::max(0.0, T.Exit - At.X);
 	L = L + Day * ((At.X < T.Mouth ? 0.62 + 0.03 * std::min(8.0, T.Mouth - At.X) : 0.62 * std::exp(-In / 7)) * (0.72 + 0.28 * N.Z - 0.12 * N.X));
 	L = L + Day * (0.70 * std::exp(-Out / 8) * (0.70 + 0.30 * N.X));
@@ -310,7 +311,7 @@ inline Color IceLight(const Plan& P, const Vec& At, const Vec& N, double Up, dou
 	// Thin places glow. There are more of them near the roof.
 	const double High = std::clamp(Up / T.High, 0.0, 1.0);
 	const double Thin = Slope::Smooth((Slope::Patches(Along / 6.5 + 40, Up / 3.2 + (At.Y - Slope::TunnelMiddle(T, At.X)) / 5 + 40) - 0.52 + 0.20 * High) / 0.35);
-	Out = Out + P.Look.Thin * (Thin * (0.05 + 0.24 * High) * (0.55 + 1.2 * std::pow(1 - Dish, 3)));
+	Out = Out + P.Look.Thin * (Thin * (0.02 + 0.13 * High) * (0.55 + 1.2 * std::pow(1 - Dish, 3)));
 	for (const Window& W : P.Windows)
 	{
 		const double D = (At - W.At).Size() / W.Size;
@@ -398,46 +399,35 @@ inline void AddTube(Mesh& M, const Plan& P)
 		const Vec& At = M.Points[K];
 		// Riders carry snow in. It lies on the floor, with an uneven edge at the walls.
 		const double Off = std::abs(R.A) - Slope::TunnelFlat(T), Edge = 1.5 * (Slope::Patches(At.X / 3.1 + P.Seed, R.A > 0 ? 3.5 : 9.5) - 0.35);
-		double Kind = R.Up > 2 ? 0 : 1 - Slope::Smooth((Off - Edge) / 0.9);
+		// The wind blows snow in at both ends, and it lies high on the sides there.
+		const double Deep = std::min(At.X - T.Mouth, T.Exit - At.X), Drift = 1.9 * std::exp(-std::max(0.0, Deep) / 4.5);
+		double Kind = R.Up > 2 + Drift ? 0 : 1 - Slope::Smooth((Off - Edge - Drift) / 0.9);
 		M.Colors[K] = IceLight(P, At, Bent(M.Normals[K], {0, R.NA, R.NZ}, 2.0), R.Up, Dishes[K - First], Kind);
 	}
 }
 
-/** The last part of the open cut: ice walls on both sides, and snow on the floor. */
-inline void AddCheeks(Mesh& M, const Plan& P)
+/** The last part of the open cut. The sun lights it. The snow of the slope lies on the sides, and lower and lower to the mouth, so the ice comes out slowly. */
+inline void AddCheeks(Mesh& Ice, Mesh& Snow, const Plan& P)
 {
 	const Slope::Tunnel& T = *P.T;
-	constexpr int Rows = 16, Half = 22;
-	const int Base = static_cast<int>(M.Points.size());
-	const size_t First = M.Points.size(), FirstTriangle = M.Triangles.size();
-	for (int I = 0; I <= Rows; ++I)
-	{
-		const double X = T.Mouth - Slope::TunnelIn * (1 - static_cast<double>(I) / Rows);
-		const double Left = Slope::TunnelRim(T, X, -1) + 0.15, Right = Slope::TunnelRim(T, X, 1) + 0.15, Flat = Slope::TunnelFlat(T);
-		for (int K = -Half; K <= Half; ++K)
-		{
-			// More points on the walls than on the floor.
-			const double Part = std::abs(K) / static_cast<double>(Half), Rim = K < 0 ? Left : Right;
-			const double A = (Part < 0.3 ? Flat * Part / 0.3 : Flat + (Rim - Flat) * (Part - 0.3) / 0.7) * (K < 0 ? -1 : 1), Up = Slope::TunnelRise(T, X, A);
-			Point(M, Place(T, X, A, Up - FloorStep(T, X) * Slope::Smooth((2.5 - Up) / 1.5)), {}, {});
-		}
-	}
-	constexpr int Columns = 2 * Half + 1;
-	for (int I = 0; I < Rows; ++I)
-		for (int K = 0; K + 1 < Columns; ++K)
-		{
-			const int A = Base + I * Columns + K;
-			Quad(M, A, A + 1, A + 1 + Columns, A + Columns, {0, 0, 1});
-		}
-	MakeNormals(M, First, FirstTriangle);
-	for (size_t K = First; K < M.Points.size(); ++K)
-	{
-		const Vec& At = M.Points[K];
-		const double Up = At.Z - Slope::TunnelFloor(T, At.X), Off = std::abs(At.Y - Slope::TunnelMiddle(T, At.X)) - Slope::TunnelFlat(T);
-		double Kind = Up > 2.4 ? 0 : 1 - Slope::Smooth((Off - 1.2) / 1.2);
-		Kind = std::max(Kind, 1 - Slope::Smooth((At.X - T.Mouth + Slope::TunnelIn) / 1.5)); // Snow at the edge to the normal snow.
-		M.Colors[K] = IceLight(P, At, M.Normals[K], Up, 0.4 + 0.6 * Slope::Patches(At.X / 1.4, Up / 1.1), Kind);
-	}
+	constexpr int Rows = 20, Half = 26;
+	const auto Rim = [&T](double X, int K) { return Slope::TunnelRim(T, X, K < 0 ? -1 : 1) + 0.15; };
+	const auto Side = [&](double X, int K, double Deep) {
+		// More points on the walls than on the floor.
+		const double Flat = Slope::TunnelFlat(T), Part = std::abs(K) / static_cast<double>(Half);
+		const double A = (Part < 0.3 ? Flat * Part / 0.3 : Flat + (Rim(X, K) - Flat) * (Part - 0.3) / 0.7) * (K < 0 ? -1 : 1), Up = Slope::TunnelRise(T, X, A);
+		return Place(T, X, A, Up - FloorStep(T, X) * Slope::Smooth((2.5 - Up) / 1.5) - Deep);
+	};
+	const auto At = [&T](int I) { return T.Mouth - Slope::TunnelIn * (1 - static_cast<double>(I) / Rows); };
+	Sheet(Ice, Rows, 2 * Half, [&](int I, int J) { return Side(At(I), J - Half, 0.05 + 0.10 * Slope::Patches(At(I) / 1.4, J / 3.0 + 20)); }, [](int, int) { return Vec{0, 0, 1}; }, Color{1, 1, 1, 0.8f});
+	const size_t First = Snow.Points.size();
+	Sheet(Snow, Rows, 2 * Half, [&](int I, int J) {
+		const double X = At(I), Way = static_cast<double>(I) / Rows, Off = std::abs(J - Half) / static_cast<double>(Half);
+		// Up to which part of the side the snow lies. At the mouth: the floor and a small bank at the wall.
+		const double Edge = 1.12 - 0.66 * Slope::Smooth(Way * 1.15 - 0.1) + 0.16 * (Slope::Patches(X / 1.3 + 9, J < Half ? 3.5 : 8.5) - 0.5) * Slope::Smooth(Way * 4);
+		return Side(X, J - Half, 0.35 * Slope::Smooth((Off - Edge) / 0.10) - 0.02 * Slope::Smooth(Way * 6) * Slope::Smooth((1 - Off) * 8));
+	}, [](int, int) { return Vec{0, 0, 1}; }, Color{});
+	for (size_t K = First; K < Snow.Points.size(); ++K) Snow.Colors[K] = SnowOutside(Snow.Points[K].X, Snow.Points[K].Y, {0, 0, 1});
 }
 
 /** A cone from the roof. The tip is thin, so it is bright. */
@@ -812,7 +802,7 @@ inline Parts Make(int Index)
 	const Plan& P = PlanOf(Index);
 	Parts Out;
 	AddTube(Out.Cave, P);
-	AddCheeks(Out.Cave, P);
+	AddCheeks(Out.Ice, Out.Snow, P);
 	AddIcicles(Out.Cave, P);
 	AddRocks(Out.Cave, P);
 	AddLights(Out.Cave, P);

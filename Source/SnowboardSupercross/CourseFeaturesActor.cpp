@@ -70,7 +70,7 @@ void ACourseFeatures::Build()
 		Set->SetCollisionEnabled(ECollisionEnabled::NoCollision); // RiderSim.h has its own solid parts.
 		Set->SetCanEverAffectNavigation(false);
 		const int32 End = FMath::RoundToInt32(Rule.Cull * 100.0);
-		Set->SetCullDistances(End, End);
+		Set->SetCullDistances(End * 4 / 5, End); // The dots of Scripts/see_through.py hide the change.
 		Set->RegisterComponent();
 		Set->AddInstances(Places, false);
 	}

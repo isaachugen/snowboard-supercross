@@ -291,12 +291,11 @@ void ASnowField::BeginStrip(bool bInTunnel)
 			Strips[0]->DestroyComponent();
 		}
 		Strips.RemoveAt(0);
+		Grooves.RemoveFirst();
 	}
 	Strips.Add(NewMesh());
+	Grooves.Begin();
 	StripRows.clear();
-	StripVertices.Reset();
-	StripNormals.Reset();
-	StripColors.Reset();
 }
 
 /** Shows the rows of the groove. Only the rows from this one can be different from the last frame. */
@@ -304,39 +303,37 @@ void ASnowField::ShowStrip(int32 From)
 {
 	const bool bCreate = StripRows.empty();
 	StripRows = Path.Rows();
-	const int32 Count = SnowRibbon::RowsInStrip * SnowRibbon::PointsAcross;
-	StripVertices.SetNum(Count);
-	StripNormals.SetNum(Count);
-	StripColors.SetNum(Count);
-	const int32 End = static_cast<int32>(StripRows.size());
-	for (int32 Row = bCreate ? 0 : From; Row < End; ++Row)
+	Grooves.Show(StripRows, static_cast<size_t>(From));
+	const int32 Last = Strips.Num() - 1;
+	for (const size_t Changed : Grooves.Press(static_cast<size_t>(From)))
 	{
-		const int32 First = Row * SnowRibbon::PointsAcross;
-		const SnowRibbon::Row& Now = StripRows[static_cast<size_t>(Row)];
-		const bool bSame = Row > 0 && Now.X == StripRows[static_cast<size_t>(Row - 1)].X && Now.Y == StripRows[static_cast<size_t>(Row - 1)].Y;
-		if (bSame)
+		if (static_cast<int32>(Changed) != Last)
 		{
-			for (int32 K = 0; K < SnowRibbon::PointsAcross; ++K)
-			{
-				const int32 Before = First + K - SnowRibbon::PointsAcross;
-				const FVector Place = StripVertices[Before], Normal = StripNormals[Before];
-				const FLinearColor Tint = StripColors[Before];
-				StripVertices[First + K] = Place;
-				StripNormals[First + K] = Normal;
-				StripColors[First + K] = Tint;
-			}
-			continue;
-		}
-		const SnowRibbon::Points Made = SnowRibbon::MakePoints(Now);
-		for (int32 K = 0; K < SnowRibbon::PointsAcross; ++K)
-		{
-			const size_t Index = static_cast<size_t>(K);
-			StripVertices[First + K] = ToSnowPoint(Made.At[Index]);
-			StripNormals[First + K] = FVector(Made.Normal[Index].X, Made.Normal[Index].Y, Made.Normal[Index].Z);
-			StripColors[First + K] = ToSnowColor(Made.Tint[Index]);
+			SendStrip(static_cast<int32>(Changed), false);
 		}
 	}
-	UProceduralMeshComponent* Mesh = Strips.Last();
+	SendStrip(Last, bCreate);
+}
+
+void ASnowField::SendStrip(int32 Index, bool bCreate)
+{
+	UProceduralMeshComponent* Mesh = Strips[Index];
+	if (!Mesh)
+	{
+		return;
+	}
+	const SnowRibbon::Grooves::Strip& Strip = Grooves.Strips[static_cast<size_t>(Index)];
+	const int32 Count = static_cast<int32>(Strip.At.size());
+	StripVertices.SetNumUninitialized(Count);
+	StripNormals.SetNumUninitialized(Count);
+	StripColors.SetNumUninitialized(Count);
+	for (int32 K = 0; K < Count; ++K)
+	{
+		const size_t Place = static_cast<size_t>(K);
+		StripVertices[K] = ToSnowPoint(Strip.At[Place]);
+		StripNormals[K] = FVector(Strip.Normal[Place].X, Strip.Normal[Place].Y, Strip.Normal[Place].Z);
+		StripColors[K] = ToSnowColor(Strip.Tint[Place]);
+	}
 	if (bCreate)
 	{
 		static const std::vector<int> Order = SnowRibbon::Triangles();
@@ -397,10 +394,15 @@ void ASnowField::LowerSnow(int32 From)
 	}
 }
 
-void ASnowField::Ride(const FVector2D& To, const FVector2D& Direction, const SnowRibbon::Contact& Contact, bool bBegin)
+void ASnowField::Ride(const FVector2D& To, const FVector2D& Direction, const SnowRibbon::Contact& Touch, bool bBegin)
 {
-	const bool bInTunnel = Contact.Tunnel >= 0;
-	if (bBegin || Strips.IsEmpty() || bInTunnel != bCaveStrip)
+	// Before the mouth, the sun lights the floor of the tunnel. Below the roof, the floor shows the light of the cave.
+	const bool bInTunnel = Touch.Tunnel >= 0 && To.X >= Slope::ActiveTunnel(Touch.Tunnel).Mouth;
+	const bool bOtherFloor = Touch.Tunnel != LastTunnel;
+	LastTunnel = Touch.Tunnel;
+	SnowRibbon::Contact Contact = Touch;
+	Contact.bCave = bInTunnel;
+	if (bBegin || Strips.IsEmpty() || bInTunnel != bCaveStrip || bOtherFloor)
 	{
 		BeginStrip(bInTunnel);
 		Path.Begin(To.X, To.Y, Direction.X, Direction.Y, Contact);

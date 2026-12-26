@@ -520,9 +520,10 @@ def sun(material, x, y):
         return tint(material, 0.80, 0.48, 0.36, x, y), tint(material, 2.6, 2.2, 1.7, x, y + 150)
 
 
-def through_ice(material, thin, cracks, bubbles, frost):
+def through_ice(material, thin, real, cracks, bubbles, frost):
     """Light of the sun that comes through the ice to the eye. The cheap Subsurface model alone gives too little.
-    It has no shadow, so it stays below the brightness of snow in the sun, and dusk makes it weak."""
+    It has no shadow, so only really thin ice (real: from the mesh, not from the clouds in the picture) gets it, and only
+    when the eye looks toward the sun. A thick wall in the shade is dark."""
     to_sun, light = sun(material, -2600, 3000)
     view = node(material, unreal.MaterialExpressionCameraVectorWS, -2600, 3300)
 
@@ -535,7 +536,8 @@ def through_ice(material, thin, cracks, bubbles, frost):
     halo = limited(material, facing(view, 3000), -1.0, 0.0, -2250, 3000)
     halo = multiply(material, halo, halo, -1800, 3000)
     far_side = limited(material, facing(node(material, unreal.MaterialExpressionVertexNormalWS, -2600, 3450), 3300), -0.55, 0.40, -2250, 3300)
-    passing = add(material, scaled(material, halo, 0.60, -1650, 3000), scaled(material, far_side, 0.55, -1650, 3300), -1500, 3100)
+    passing = add(material, scaled(material, halo, 0.55, -1650, 3000), scaled(material, multiply(material, far_side, halo, -1750, 3400), 0.45, -1650, 3300), -1500, 3100)
+    passing = multiply(material, passing, multiply(material, real, real, -1650, 3200), -1400, 3150)
     # Deep blue, then green-blue, then pale: the ice takes red away first.
     color = mix(material, tint(material, 0.020, 0.120, 0.180, -1700, 3500), tint(material, 0.130, 0.480, 0.560, -1700, 3650),
                 limited(material, thin, 2.0, 0.0, -1700, 3800), -1300, 3500)
@@ -567,6 +569,7 @@ def ice_with_textures(material):
     rim = node(material, unreal.MaterialExpressionFresnel, -1700, 2100, exponent=2.5, base_reflect_fraction=0.03)
     thin = node(material, unreal.MaterialExpressionOneMinus, -1150, 1800)
     link(thick, thin, "")
+    real = thin
     # Ice is never the same everywhere: the clouds make lighter and darker places in a thick wall.
     uneven = add(material, scaled(material, rim, 0.60, -1300, 2100), scaled(material, pick(material, deep, "y", -1450, 2250), 0.55, -1300, 2250), -1100, 2150)
     thin = limited(material, add(material, thin, uneven, -1000, 1900), 1.0, -0.20, -850, 1900)
@@ -589,13 +592,13 @@ def ice_with_textures(material):
     out(mix(material, smooth, node(material, unreal.MaterialExpressionConstant, -600, 2750, r=0.75), frost, -100, 500), Prop.MP_ROUGHNESS)
     constant(material, 0.7, Prop.MP_SPECULAR, 650)
 
-    glow = mix(material, tint(material, 0.020, 0.090, 0.140, -800, 1500), tint(material, 0.40, 0.66, 0.66, -800, 1650), thin, -400, 1500)
+    glow = mix(material, tint(material, 0.020, 0.090, 0.140, -800, 1500), tint(material, 0.40, 0.66, 0.66, -800, 1650), multiply(material, thin, between(material, 0.25, 1.0, real, -900, 1750), -700, 1750), -400, 1500)
     veil = between(material, 1.0, 0.45, pick(material, deep, "y", -1450, 1250), -600, 1350)  # Dark clouds inside.
     out(multiply(material, glow, veil, -200, 1500), Prop.MP_SUBSURFACE_COLOR)
     # Low opacity lets more light through.
     out(limited(material, add(material, between(material, 0.90, 0.12, thin, -600, 1800), frost, -400, 1800), 1.0, 0.0, -250, 1800), Prop.MP_OPACITY)
     cracks = add(material, pick(material, deep, "x", -1450, 3900), scaled(material, pick(material, top, "x", -1450, 4000), 0.5, -1350, 4000), -1200, 4000)
-    out(through_ice(material, thin, cracks, pick(material, deep, "z", -1450, 4100), frost), Prop.MP_EMISSIVE_COLOR)
+    out(through_ice(material, thin, real, cracks, pick(material, deep, "z", -1450, 4100), frost), Prop.MP_EMISSIVE_COLOR)
 
 
 def ice_plain(material):

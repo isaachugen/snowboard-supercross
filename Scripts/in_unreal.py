@@ -59,6 +59,9 @@ def run_group(group):
     finally:
         after = generated()
         write(group, ".assets", "".join(f"{path}\n" for path in sorted(after - before)))
+    unsaved = [p for p in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages() if str(p.get_name()).startswith("/Game/")]
+    if unsaved and not unreal.EditorLoadingAndSavingUtils.save_packages(unsaved, True):
+        raise RuntimeError("not saved: " + " ".join(str(p.get_name()) for p in unsaved[:5]))
     missing = [name for name in NEEDED.get(group, ()) if f"/Game/Generated/{name}" not in after]
     if missing:
         raise RuntimeError("not made: " + " ".join(missing))

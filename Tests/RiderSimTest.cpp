@@ -499,7 +499,7 @@ static void FeelTests()
 		CHECK(BoardContact(0, 0, 1).Bank == 0 && BoardContact(1, 0.3, 0).Bank < -0.06 && BoardContact(-1, -0.3, 0).Bank > 0.06);
 		for (const double Side : {-1.0, 1.0}) for (size_t K = 1; K < 8; ++K)
 		{
-			const auto Turned = Profile({0, 0, 1, 0, 0.4, 0.15, -0.18, 0}, Side);
+			const auto Turned = Profile({0, 0, 1, 0, 0.4, 0.15, -0.18, 0, -1, false, 0}, Side);
 			CHECK(Turned[K][0] > Turned[K - 1][0]);
 			// The inner side of a turn has no steep cut.
 			if (Side > 0) CHECK(std::abs(Turned[K][1] - Turned[K - 1][1]) < 0.8 * (Turned[K][0] - Turned[K - 1][0]));
@@ -583,7 +583,57 @@ static void FeelTests()
 		std::printf("groove: bend %.4f, off the path %.1f mm, snow above it %.1f mm, %d strips\n", Bent, Off * 1000, Above * 1000, static_cast<int>(Strips.size()));
 		CHECK(Bent < 0.02 && Off < 0.01 && Above < 0);
 		const Points Flat = MakePoints(Strips[1][20]);
-		CHECK(Flat.At[7].Z < Slope::Height(Flat.At[7].X, Flat.At[7].Y) - 0.08);
+		CHECK(Flat.At[MiddlePoint].Z < Slope::Height(Flat.At[MiddlePoint].X, Flat.At[MiddlePoint].Y) - 0.08);
+		// A second groove across the first one. From above, the visible snow must be as low as the deeper of the two, without a bridge or a step.
+		for (const double Angle : {75.0, 40.0, 15.0, 4.0}) for (const double Steer : {0.0, 1.0})
+		{
+			Grooves G;
+			SnowRibbon::Path Q;
+			const double CX = 170, CY = Slope::Center(CX) + 3, C1 = std::cos(Angle * Rad), S1 = std::sin(Angle * Rad);
+			const auto Line = [&](double DX, double DY, const Contact& C)
+			{
+				bool bNew = true;
+				for (double T = -9; T <= 9; T += 0.31)
+				{
+					const double X = CX + DX * T, Y = CY + DY * T;
+					if (bNew) { G.Begin(); Q.Begin(X, Y, DX, DY, C); G.Show(Q.Rows(), 0); G.Press(0); bNew = false; continue; }
+					bool bFull = Q.Go(X, Y, DX, DY, C);
+					G.Show(Q.Rows(), Q.FirstNew());
+					G.Press(Q.FirstNew());
+					while (bFull) { Q.Next(); G.Begin(); bFull = Q.Go(X, Y, DX, DY, C); G.Show(Q.Rows(), 0); G.Press(0); }
+				}
+			};
+			const Contact First = BoardContact(0, 0, 0), Second = BoardContact(Steer, 0.25 * Steer, 0);
+			Line(1, 0, First);
+			Line(C1, S1, Second);
+			const std::vector<int> Order = Triangles();
+			// The height of the highest visible snow at a place.
+			const auto Top = [&](double X, double Y)
+			{
+				double Best = -1e9;
+				for (const Grooves::Strip& S : G.Strips) for (size_t K = 0; K < Order.size(); K += 3)
+				{
+					const Vec &A = S.At[static_cast<size_t>(Order[K])], &B = S.At[static_cast<size_t>(Order[K + 1])], &C = S.At[static_cast<size_t>(Order[K + 2])];
+					if (std::abs(A.X - X) > 0.8 || std::abs(A.Y - Y) > 0.8) continue;
+					const double D = (B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y);
+					if (std::abs(D) < 1e-9) continue;
+					const double U = ((X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (Y - A.Y)) / D, V = ((B.X - A.X) * (Y - A.Y) - (X - A.X) * (B.Y - A.Y)) / D;
+					if (U >= 0 && V >= 0 && U + V <= 1) Best = std::max(Best, A.Z + (B.Z - A.Z) * U + (C.Z - A.Z) * V);
+				}
+				return Best;
+			};
+			double High = 0;
+			for (double T = -2; T <= 2; T += 0.083)
+			{
+				// Along the middle of both grooves.
+				const double Z1 = Top(CX + T, CY) - Slope::Height(CX + T, CY), Z2 = Top(CX + T * C1, CY + T * S1) - Slope::Height(CX + T * C1, CY + T * S1);
+				High = std::max(High, Z2 + Second.Depth);
+				// The bank of a hard turn can fall into the old groove, so that place has no fixed height.
+				if (Steer == 0) High = std::max(High, Z1 + First.Depth);
+			}
+			std::printf("crossed grooves at %.0f deg, turn %.0f: at most %.1f mm above the floor\n", Angle, Steer, High * 1000);
+			CHECK(High < 0.025);
+		}
 		SnowTrack::Tile A;
 		CHECK(A.Lower(1, 2.5, 4, 2.5, 0.25, 0.16) && !A.Lower(1, 2.5, 4, 2.5, 0.25, 0.16) && !A.Lower(50, 50, 51, 50, 0.25, 0.16));
 	}

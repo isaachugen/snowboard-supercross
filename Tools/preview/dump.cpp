@@ -461,10 +461,15 @@ struct Groove
 	Tiles Fine;
 	SnowRibbon::Path Path;
 	std::vector<std::vector<SnowRibbon::Row>> Strips;
+	SnowRibbon::Grooves All;
+	int LastTunnel = -1;
 
 	void Show()
 	{
 		Strips.back() = Path.Rows();
+		if (All.Strips.size() < Strips.size()) All.Begin();
+		All.Show(Strips.back(), Path.FirstNew());
+		All.Press(Path.FirstNew());
 		const auto& Rows = Strips.back();
 		const auto Cell = [](double V, double Start) { return static_cast<int>(std::floor((V - Start) / SnowTrack::TileSize)); };
 		for (size_t K = Path.FirstNew() + 1; K < Rows.size(); ++K)
@@ -490,9 +495,11 @@ struct Groove
 		const double Slip = SnowRibbon::SlipAngle(R.Heading, R.Vel), Angle = (R.Heading - Slip) * RiderSim::Rad;
 		auto C = SnowRibbon::BoardContact(Steer, SnowRibbon::ShownSlip(Slip) * RiderSim::Rad, R.Impact);
 		C.Tunnel = SnowRibbon::TunnelBelow(R);
-		if (bBegin || Strips.empty() || Strips.back().front().Tunnel != C.Tunnel)
+		C.bCave = C.Tunnel >= 0 && R.Pos.X >= Slope::ActiveTunnel(C.Tunnel).Mouth;
+		if (bBegin || Strips.empty() || LastTunnel != C.Tunnel || Strips.back().back().bCave != C.bCave)
 		{
 			Strips.emplace_back();
+			LastTunnel = C.Tunnel;
 			Path.Begin(R.Pos.X, R.Pos.Y, std::cos(Angle), std::sin(Angle), C);
 			Show();
 			return;
@@ -513,18 +520,14 @@ static void WriteGroove(const Groove& G, double EyeX)
 {
 	Snow::Mesh Two[2]; // On the snow, and in a tunnel.
 	const std::vector<int> Order = SnowRibbon::Triangles();
-	for (const auto& Rows : G.Strips)
+	for (const SnowRibbon::Grooves::Strip& P : G.All.Strips)
 	{
-		if (Rows.back().X < EyeX - 40) continue;
-		Snow::Mesh& M = Two[Rows.front().Tunnel >= 0];
+		if (P.Rows.back().X < EyeX - 40) continue;
+		Snow::Mesh& M = Two[P.Rows.back().bCave];
 		const int Base = static_cast<int>(M.Points.size());
-		for (const SnowRibbon::Row& R : Rows)
-		{
-			const SnowRibbon::Points P = SnowRibbon::MakePoints(R);
-			M.Points.insert(M.Points.end(), P.At.begin(), P.At.end());
-			M.Normals.insert(M.Normals.end(), P.Normal.begin(), P.Normal.end());
-			M.Colors.insert(M.Colors.end(), P.Tint.begin(), P.Tint.end());
-		}
+		M.Points.insert(M.Points.end(), P.At.begin(), P.At.end());
+		M.Normals.insert(M.Normals.end(), P.Normal.begin(), P.Normal.end());
+		M.Colors.insert(M.Colors.end(), P.Tint.begin(), P.Tint.end());
 		for (const int K : Order) M.Triangles.push_back(Base + K);
 	}
 	WriteMesh("groove", "snow", Two[0], true);

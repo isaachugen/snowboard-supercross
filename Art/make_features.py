@@ -1987,7 +1987,7 @@ def main():
     if not names or "materials" in names:
         write_materials()
     for name in [n for n in names if n != "materials"] or ([] if names else [*MODELS, *TREES]):
-        screens = [1.6, 0.7, 0.16] if name in TREES else [0.30, 0.09] if MODELS[name]["far"] else [0.30]
+        screens = [1.6, 0.7, 0.09] if name in TREES else [0.30, 0.09] if MODELS[name]["far"] else [0.30]
         known[name] = (make_tree if name in TREES else make)(name, sheet)
         known[name]["screens"] = screens
         size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.startswith(name) and f.endswith(".glb"))

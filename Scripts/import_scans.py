@@ -14,14 +14,16 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from see_through import see_through  # Needs the path above.
+from keep_asset import keep_asset  # noqa: E402
+from see_through import see_through, soft_levels  # noqa: E402  Needs the path above.
+from tree_snow import bend, set_bark, tree_snow  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Art", "scans")
 GAME = "/Game/Scans"
 TAG = "ScanHash"
 VERSION = "1"  # Change it to import everything again.
 PARENT_TAG = "ScanParent"
-PARENT_VERSION = "4"  # Change it to make the two parent materials again. The meshes stay.
+PARENT_VERSION = "7"  # Change it to make the two parent materials again. The meshes stay.
 FADES = ("fir", "rock", "log", "stump")  # These fade in front of the rider: see_through.py. Cliffs do not, because they fill much of the picture.
 FAR_SCREEN_SIZE = 0.15  # The far version starts when the object fills this part of the screen height.
 
@@ -71,52 +73,6 @@ def default_orm():
         raise RuntimeError("orm_default.jpg was not imported")
     fix_texture(texture, "ORM")
     return texture
-
-
-# Snow on trees: the mean colour of the snow on the ground (snow_with_textures in make_materials.py). The pictures have
-# darker snow, because their light is in them. Parts lighter than FROM become snow, and are fully snow at FROM + 1 / GAIN.
-TREE_SNOW, TREE_SNOW_FROM, TREE_SNOW_GAIN = (0.86, 0.89, 0.95), 0.16, 4.0
-
-
-def tree_snow(material, tinted, normal):
-    """Gives the snow on a tree the colour and the direction of the snow on the ground. So both match in the sun and in the shade."""
-    def node(kind, x, y, **values):
-        made = Lib.create_material_expression(material, kind, x, y)
-        for key, value in values.items():
-            made.set_editor_property(key, value)
-        return made
-
-    def link(source, target, pin):
-        if not Lib.connect_material_expressions(source, "", target, pin):
-            raise RuntimeError(f"no link from {source.get_name()} to {target.get_name()}.{pin}")
-
-    # Green needles have little red, snow has much of it.
-    red = node(unreal.MaterialExpressionComponentMask, -250, -600, r=True, g=False, b=False, a=False)
-    link(tinted, red, "")
-    less = node(unreal.MaterialExpressionSubtract, -100, -600, const_b=TREE_SNOW_FROM)
-    link(red, less, "A")
-    more = node(unreal.MaterialExpressionMultiply, 50, -600, const_b=TREE_SNOW_GAIN)
-    link(less, more, "A")
-    snow = node(unreal.MaterialExpressionSaturate, 200, -600)
-    link(more, snow, "")
-    white = node(unreal.MaterialExpressionConstant3Vector, 200, -450, constant=unreal.LinearColor(*TREE_SNOW, 1.0))
-    color = node(unreal.MaterialExpressionLinearInterpolate, 400, -400)
-    link(tinted, color, "A")
-    link(white, color, "B")
-    link(snow, color, "Alpha")
-    up = node(unreal.MaterialExpressionConstant3Vector, -100, 100, constant=unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
-    turned = node(unreal.MaterialExpressionTransform, 50, 100,
-                  transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
-                  transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
-    link(up, turned, "")
-    part = node(unreal.MaterialExpressionMultiply, 200, 200, const_b=0.75)  # A rest of the relief stays.
-    link(snow, part, "A")
-    slope = node(unreal.MaterialExpressionLinearInterpolate, 400, 100)
-    link(normal, slope, "A")
-    link(turned, slope, "B")
-    link(part, slope, "Alpha")
-    Lib.connect_material_property(color, "", Prop.MP_BASE_COLOR)
-    Lib.connect_material_property(slope, "", Prop.MP_NORMAL)
 
 
 def parent_material(name, masked, fade=False):
@@ -174,17 +130,21 @@ def parent_material(name, masked, fade=False):
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
         material.set_editor_property("opacity_mask_clip_value", 0.35)
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
-        attempt("snow on trees", lambda: tree_snow(material, tinted, normal))  # Only trees are cut out.
+        attempt("snow on trees", lambda: tree_snow(material, tinted, normal, True))  # Only trees are cut out.
+        attempt("boughs hang down", lambda: bend(material, False))
         attempt("see through", lambda: see_through(material, color, "A"))
     elif fade:
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        attempt("snow on bark", lambda: tree_snow(material, tinted, normal, False))
+        attempt("boughs hang down", lambda: bend(material, True))
         attempt("see through", lambda: see_through(material, None))
+    attempt("soft change of the detail levels", lambda: soft_levels(material))
     allow_instances(material)
     Lib.recompile_material(material)
     if hasattr(Lib, "get_statistics"):
         Lib.get_statistics(material)  # Raises an error if the material does not compile (UE 5.9).
     Assets.set_metadata_tag(material, PARENT_TAG, PARENT_VERSION)
-    Assets.save_loaded_asset(material)
+    keep_asset(material)
     return material
 
 
@@ -226,7 +186,7 @@ def fix_texture(texture, role):
         texture.set_editor_property("srgb", False)
     else:
         texture.set_editor_property("srgb", True)
-    Assets.save_loaded_asset(texture)
+    keep_asset(texture)
 
 
 def set_materials(mesh, name, path, assets):
@@ -253,8 +213,9 @@ def set_materials(mesh, name, path, assets):
             elif wanted:
                 unreal.log_warning(f"Scans: {name}: texture {wanted} was not found")
         Lib.set_material_instance_vector_parameter_value(instance, "Glow", unreal.LinearColor(*info["glow"], 1.0))
+        set_bark(instance, slot_name, name.startswith("fir"))
         Lib.update_material_instance(instance)
-        Assets.save_loaded_asset(instance)
+        keep_asset(instance)
         mesh.set_material(index, instance)
 
 
@@ -275,7 +236,7 @@ def import_one(name, far=None):
     path = os.path.join(ROOT, name + ".glb")
     target, parts, new_hash = f"{GAME}/{name}", f"{GAME}/Parts/{name}", file_hash(path)
     if name.startswith(FADES):
-        new_hash += "/fades"
+        new_hash += "/fades3"
     if far:
         new_hash += file_hash(os.path.join(ROOT, far + ".glb"))
     if Assets.does_asset_exist(target):
@@ -302,7 +263,7 @@ def import_one(name, far=None):
     set_materials(mesh, name, path, assets)
     if not Assets.rename_loaded_asset(mesh, target):
         raise RuntimeError("the mesh could not be moved")
-    Assets.save_loaded_asset(Assets.load_asset(target))
+    keep_asset(Assets.load_asset(target))
     return new_hash
 
 
@@ -312,7 +273,7 @@ def finish(name, far, mark):
     if far:
         add_far(mesh, Assets.load_asset(f"{GAME}/{far}"))
     Assets.set_metadata_tag(mesh, TAG, mark)
-    Assets.save_loaded_asset(mesh)
+    keep_asset(mesh)
 
 
 def add_far(near, far):

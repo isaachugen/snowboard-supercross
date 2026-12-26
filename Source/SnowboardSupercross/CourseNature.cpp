@@ -83,7 +83,7 @@ void ACourseNature::Build(bool bCourseRocks)
 		Part->SetCanEverAffectNavigation(false);
 		Part->SetCastShadow(Rule.bShadow);
 		const int32 End = FMath::RoundToInt32(Rule.Cull * 100.0f);
-		Part->SetCullDistances(End, End);
+		Part->SetCullDistances(End * 4 / 5, End); // The dots of Scripts/see_through.py hide the change.
 		Part->RegisterComponent();
 		Part->AddInstances(Set.Value, false);
 	}

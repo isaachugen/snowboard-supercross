@@ -158,6 +158,7 @@ void ASlopeHUD::DrawWords(const HudLayout::Text& Text)
 	}
 	FCanvasTextItem Item(Place, FText::FromString(Words), Font, SlopeHudData::ToCanvasColor(Text.EdgeColor));
 	Item.Scale = FVector2D(Text.Scale, Text.Scale);
+	Item.Font = GEngine->GetMediumFont(); // Without a UFont the engine draws nothing. The letters still come from the Slate font.
 	Item.BlendMode = SE_BLEND_Translucent;
 	// Dark copies around the letters make the outline.
 	const int32 Copies = bMarker ? 12 : 4;

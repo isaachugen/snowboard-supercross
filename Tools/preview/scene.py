@@ -718,13 +718,30 @@ class Stage:
             if any(m.color_attributes for m in bpy.data.meshes if m.materials.get(material.name)):
                 color = s.vec("MULTIPLY", color, s.node("VertexColor").outputs[0])
         normal = read(old.inputs["Normal"]) if old.inputs["Normal"].is_linked else None
-        if old.inputs["Alpha"].is_linked:
-            # tree_snow of Scripts/import_scans.py: snow on trees has the colour and the direction of the snow on the ground.
-            white, start, gain = (unreal_numbers(name, "import_scans") for name in ("TREE_SNOW", "TREE_SNOW_FROM", "TREE_SNOW_GAIN"))
-            snow = limited(s, s.split(color)[0], gain, -start * gain)
-            color = s.mix(color, white, snow)
-            bump = s.node("NewGeometry").outputs["Normal"] if normal is None else normal
-            normal = s.vec("NORMALIZE", s.mix(bump, (0.0, 0.0, 1.0), s.math("MULTIPLY", snow, 0.75)))
+        named = material.name.split(".")[0]
+        boughs = old.inputs["Alpha"].is_linked
+        if fade and (boughs or named in unreal_numbers("BARK_MEAN", "tree_snow")):
+            # tree_snow.py: snow on trees has the colour of the snow on the ground, and lies on the side of the wind.
+            number = lambda name: unreal_numbers(name, "tree_snow")
+            times, plus = (lambda a, b: s.math("MULTIPLY", a, b)), (lambda a, b: s.math("ADD", a, b))
+            place, side = s.node("NewGeometry"), number("WIND_SIDE")
+            side = (side[0], -side[1], side[2])
+            facing = s.vec("DOT_PRODUCT", place.outputs["Normal"], side)
+            heavy = limited(s, s.split(s.node("ObjectInfo").outputs["Color"])[0], 25.0, -25.0 * number("HEAVY_FROM"))
+            red = s.split(color)[0]
+            if boughs:
+                open_part = limited(s, s.split(place.outputs["Normal"])[2], 1.0, 0.6)
+                more = plus(times(facing, number("WIND_BOUGH")), times(times(heavy, open_part), number("HEAVY_BOUGH")))
+                snow = limited(s, plus(red, more), number("TREE_SNOW_GAIN"), -number("TREE_SNOW_FROM") * number("TREE_SNOW_GAIN"))
+            else:
+                plates = times(plus(s.math("DIVIDE", red, number("BARK_MEAN")[named]), -1.0), number("BARK_PLATES"))
+                wave = lambda x, y, z: s.math("SINE", times(s.vec("DOT_PRODUCT", place.outputs["Position"], (1 / x, -1 / y, 1 / z)), 2 * math.pi))
+                gaps = times(times(wave(11.0, 9.0, 2.9), wave(-7.0, 12.0, 7.3)), number("BARK_GAPS"))
+                amount = plus(plus(times(facing, number("BARK_FACE")), number("BARK_SHIFT")), plus(plus(plates, gaps), times(heavy, number("HEAVY_BARK"))))
+                snow = limited(s, amount, number("BARK_HARD"), 0.0)
+            color = s.mix(color, number("TREE_SNOW"), snow)
+            bump = place.outputs["Normal"] if normal is None else normal
+            normal = s.vec("NORMALIZE", s.mix(bump, (0.0, 0.0, 1.0) if boughs else side, times(snow, 0.75 if boughs else 0.4)))
         result = self.world.surface(s, color, rough, 0.5, normal)
         power = read(old.inputs["Emission Strength"])
         if old.inputs["Emission Color"].is_linked or max(read(old.inputs["Emission Color"])) * power > 0:
@@ -753,6 +770,10 @@ class Stage:
             clear = s.math("MAXIMUM", ramp(facing, *(math.cos(math.radians(number(name))) for name in ("CONE_IN", "CONE_OUT"))),
                            ramp(view.outputs["View Distance"], number("RIDER_NEAR"), number("RIDER_FAR")))
             clear = s.math("MULTIPLY", s.math("MAXIMUM", clear, number("LEAST")), ramp(view.outputs["View Distance"], number("LENS_NEAR"), number("LENS_FAR")))
+            # The same dots for all layers, as in the game. 1600 x 900 is the picture of the game.
+            pixel = s.vec("FLOOR", s.vec("MULTIPLY", s.node("TexCoord").outputs["Window"], (1600.0, 900.0, 0.0)))
+            dots = s.math("FRACT", s.math("MULTIPLY", s.math("FRACT", s.vec("DOT_PRODUCT", pixel, (0.06711056, 0.00583715, 0.0))), 52.9829189))
+            clear = s.math("GREATER_THAN", clear, dots)
             gone, both = s.node("BsdfTransparent"), s.node("MixShader")
             s.put(s.math("MULTIPLY", s.math("SUBTRACT", 1.0, clear), s.node("LightPath").outputs["Is Camera Ray"]), both.inputs[0])
             s.put(result, both.inputs[1])
@@ -760,14 +781,38 @@ class Stage:
             result = both.outputs[0]
         s.put(result, out.inputs["Surface"])
 
-    def place(self, parts, unreal, cast):
+    def place(self, parts, unreal, cast, random=0.0):
         """unreal: three axes and a position, in rows."""
         world = np.eye(4)
         world[:3, :3] = FLIP @ unreal[:3].T @ FLIP
         world[:3, 3] = FLIP @ unreal[3]
         near = np.linalg.norm(world[:2, 3] - self.eye[:2]) < self.world.sky["ShadowFar"]
         for mesh, local in parts:
-            self.add(mesh, Matrix(world.tolist()) @ local, cast, near)
+            self.add(mesh, Matrix(world.tolist()) @ local, cast, near).color = (random, 0, 0, 1)
+
+    def bent(self, parts, random, size):
+        """bend() of tree_snow.py: boughs hang down. Four steps, so that few meshes are made."""
+        number = lambda name: unreal_numbers(name, "tree_snow")
+        heavy = random > number("HEAVY_FROM")
+        step = 3 if heavy else int(random / number("HEAVY_FROM") * 2.999)
+        key = ("bent", parts[0][0].name, step)
+        if key not in self.cache:
+            most = number("BEND_LEAST") + number("BEND_RANDOM") * (0.9 if heavy else (step + 0.5) / 3 * number("HEAVY_FROM")) + heavy * number("HEAVY_BEND")
+            made = []
+            for mesh, local in parts:
+                mesh, turn = mesh.copy(), np.array(local)
+                v = np.empty(len(mesh.vertices) * 3)
+                mesh.vertices.foreach_get("co", v)
+                v = v.reshape(-1, 3) @ turn[:3, :3].T + turn[:3, 3]
+                long = np.linalg.norm(v[:, :2], axis=1)
+                slope = most * long / (long + number("BEND_SOFT") / size)
+                v[:, 2] -= slope * long
+                v[:, :2] *= (1 - slope ** 2 / 2)[:, None]
+                mesh.vertices.foreach_set("co", ((v - turn[:3, 3]) @ np.linalg.inv(turn[:3, :3]).T).ravel())
+                mesh.update()
+                made.append((mesh, local))
+            self.cache[key] = made
+        return self.cache[key]
 
     def instances(self, folder, item):
         rows = np.fromfile(os.path.join(folder, item["name"] + ".bin"), np.float64).reshape(-1, 4, 3)
@@ -785,12 +830,15 @@ class Stage:
             for end, part in sizes:
                 if name + end in self.models:
                     levels.append((tall / (2 * part * math.tan(math.radians(self.view["fov"] / 2))) * 16 / 9, self.model(name + end)))
-        for row in rows:
+        tree = item["shape"].startswith(("feature_big_tree", "scan_fir"))
+        chance = np.random.default_rng(len(rows)).random(len(rows))
+        for row, random in zip(rows, chance):
             size = np.abs(row[:3]).sum()
             if row[3][0] + size * 20 < self.eye[0] - 60:
                 continue  # Far behind the camera.
             away = np.linalg.norm(row[3] * [1, -1, 1] - self.eye) / np.linalg.norm(row[0])
-            self.place([level for start, level in levels if away >= start][-1], row, item["cast"])
+            fits = [level for start, level in levels if away >= start][-1]
+            self.place(self.bent(fits, random, np.linalg.norm(row[0])) if tree else fits, row, item["cast"], random)
 
     def skinned_rider(self, art, folder, rider):
         """The rider of Art/make_rider.py. Art/render_rider.py moves it with the code of the game."""
