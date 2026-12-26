@@ -55,13 +55,17 @@ Lights and arrows show the mouth of a tunnel. You ride in, carve on the curved w
 
 | Course | Tunnel | Metres | Way |
 |---|---|---|---|
-| Larch Run | Root cellar | 1890 to 2040, left | Optional |
-| Blue Hollow | The blue gate | 2060 to 2162 | On the main line, below a wall of ice. The high ledge on the right goes past it |
-| Hammer Ridge | Wind pipe | 2570 to 2702, left | Optional |
-| Lantern Cirque | The lantern hall | 1760 to 1852 | On the main line, below a wall of ice. A very long jump goes over it |
-| Lantern Cirque | The side vault | 2540 to 2640, right | Optional |
+| Larch Run | Root cellar | 1822 to 1930 | Left strand |
+| Blue Hollow | Side pipe | 765 to 838 | Left strand |
+| Blue Hollow | Middle pipe | 1095 to 1170 | Middle strand |
+| Blue Hollow | The blue gate | 1762 to 1834 | All riders, below a wall of ice |
+| Hammer Ridge | Tower pipe | 1538 to 1612 | Right strand |
+| Hammer Ridge | Wind pipe | 2505 to 2615 | Left strand |
+| Lantern Cirque | The first vault | 1155 to 1245 | Right strand |
+| Lantern Cirque | The lantern hall | 2214 to 2290 | All riders, below a wall of ice |
+| Lantern Cirque | The side vault | 2392 to 2500 | Right strand |
 
-The list is at the top of `Source/SnowboardSupercross/Tunnels.h`: path, width, height and depth, measured from the course line and the hill.
+The list is at the top of `Source/SnowboardSupercross/Tunnels.h`, one entry for each tunnel: start, end, strand (or its own path), width and height.
 That file cuts the way in, puts the snow on the roof and has the walls that a rider feels. `TunnelMesh.h` makes the look and the light of the caves,
 `CourseTunnels.cpp` shows it, and `M_IceCave` adds the pictures. `Tests/TunnelTest.cpp` rides through all of them, `Tests/TunnelLookTest.cpp` examines the meshes.
 
