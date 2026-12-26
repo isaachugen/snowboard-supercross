@@ -19,6 +19,21 @@ Poly Haven publishes all its assets as CC0. The licence page itself was not reac
 
 Pose reference only (no file or picture is in this repository): The Camp of Champions Snowboard & Ski Summer Camp, Flickr, CC BY 2.0.
 
+### Mine railways, trunks, wrecks and giant trees
+
+All models in `Art/features` are our own, and so are the vehicles, the names on them and the graffiti: `Art/make_features.py` makes them.
+Its shared surfaces in `materials.glb` use these scans (2K, colours changed). The timber, paint, steel and glass are painted by the script.
+The branches of the giant trees come from the picture of the firs in `Art/scans` (see the list of scans).
+
+| Scan | Use | Author | Licence | Date |
+|---|---|---|---|---|
+| https://polyhaven.com/a/pine_bark | bark of the grey giants, trunks and logs | Dimitrios Savva | CC0 1.0 | 2026-12-26 |
+| https://polyhaven.com/a/metasequoia_bark | bark of the red giants | Charlotte Baglioni | CC0 1.0 | 2026-12-26 |
+| https://polyhaven.com/a/rust_coarse_01 | rust | Dimitrios Savva, Rico Cilliers | CC0 1.0 | 2026-12-26 |
+| https://polyhaven.com/a/rusty_metal_04 | old sheet metal | Amal Kumar | CC0 1.0 | 2026-12-26 |
+| https://polyhaven.com/a/snow_02 | snow on the models | Rob Tuytel | CC0 1.0 | 2026-12-26 |
+| https://polyhaven.com/a/rock_08 | stones and earth | Rob Tuytel | CC0 1.0 | 2026-12-26 |
+
 ## Terrain
 
 The shape of the mountains in `Source/SnowboardSupercross/CourseData.h` comes from real elevation data, changed by

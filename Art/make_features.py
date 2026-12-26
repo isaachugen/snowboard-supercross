@@ -413,7 +413,7 @@ class Graph:
         return self.step(d.outputs["Value"], 0.985, 0.80)
 
     def shade(self, distance=0.7):
-        a = self.node("ShaderNodeAmbientOcclusion", samples=8)
+        a = self.node("ShaderNodeAmbientOcclusion", samples=5)
         a.inputs["Distance"].default_value = distance
         return a.outputs["AO"]
 
@@ -750,6 +750,9 @@ def make_pictures():
     tile("earth", tint(c, (92, 66, 48), 0.9, 0.62), n, 0.95, light=a[..., 0] / 255)
     c, n, a = scanned("snow_02", 1024)
     c = c * (np.array([228, 236, 246]) / c.mean((0, 1)))
+    # The scan has deep folds. Fallen snow on things is softer.
+    c = c.mean((0, 1)) + 0.45 * (c - c.mean((0, 1)))
+    n = np.array([127.5, 127.5, 255.0]) + 0.45 * (n - np.array([127.5, 127.5, 255.0]))
     tile("snow", c, n, 0.72)
     s = 1024
     scratch = venue.cloud(s, 0.6, 121, (40.0, 1.0))
@@ -1635,15 +1638,13 @@ def tree(name, level):
             return start_at + out * long * a + side * long * bend * math.sin(a * 2.6) + Vector((0, 0, long * (lift * a - fall * a * a + 0.10 * a ** 4)))
         steps = 3 if level == 0 else 2
         thick = min(0.05 + 0.026 * long * (1.5 if old else 1), girth(z, second) * 0.55)
-        if level == 2 and k % 5 in (1, 3):
-            continue
         if level == 0 or (level == 1 and long > 3):
             m.tube([limb(i / steps) for i in range(steps + 1)], [thick * (1 - 0.86 * (i / steps) ** 0.8) for i in range(steps + 1)], t["bark"], 4 if level == 0 else 3, (False, False), 0.10 if level == 0 else 0)
         if level == 0:
             spots = [0.24, 0.48, 0.72, 0.95] if long > 4.6 else [0.30, 0.62, 0.92] if long > 2.2 else [0.6]
             spots = [0.52, 0.66, 0.78, 0.88, 0.97] if old else spots
         else:
-            spots = [0.42, 0.82] if long > 2.6 and level == 1 else [0.4]
+            spots = [0.42, 0.82] if long > 2.6 and level == 1 else [0.4] if level == 1 else [0.10]
         for i, a in enumerate(spots):
             s = 0 if i == len(spots) - 1 else (1 if i % 2 else -1)
             size = min(5.0, max(1.7, 0.34 * long + 2.0)) * rnd.uniform(0.85, 1.15) * (1.0 if a > 0.4 else 0.85)
@@ -1652,7 +1653,7 @@ def tree(name, level):
             if level:
                 size = min(size * 1.55, long * 1.05 + 0.6) if level == 1 else long * 1.0 + 0.6
             way = (out + side * s * rnd.uniform(0.6, 1.0) + Vector((0, 0, rnd.uniform(-0.30, -0.02) + 0.55 * go))).normalized()
-            spread = size * (1.0 if s else 0.9) * (1.2 if level else 1.0)
+            spread = size * (1.0 if s else 0.9) * (1.0, 1.2, 1.15)[level]
             b.add(limb(a) - way * size * 0.10, way, size, spread, size * (0.34 * (1 - go) + 0.08), rnd, 3 - max(1, level), m if level == 0 and size > 1.4 else None)
     if not old:
         for second in ((False, True) if t["top"] == "twin" else (False,)):
@@ -1800,7 +1801,7 @@ def bake(o, name, size):
             t.nodes.active = target
             if kind != "normal":
                 t.links.new(t.nodes["bake_" + kind].outputs[0], t.nodes["shader"].inputs["Emission Color"])
-        scene.cycles.samples = dict(color=5, orm=3, normal=2)[kind]
+        scene.cycles.samples = dict(color=3, orm=1, normal=2)[kind]
         scene.cycles.use_denoising = False
         scene.render.bake.margin = max(3, size // 256)
         bpy.ops.object.bake(type="NORMAL" if kind == "normal" else "EMIT", margin=max(3, size // 256))

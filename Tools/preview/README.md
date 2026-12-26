@@ -16,8 +16,8 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 | `--source DIR` | Folder with `Course.h` and `RiderSim.h`. Uses `RiderPose.h`, `VenueLayout.h` and `NatureLayout.h` when they exist |
 | `--pose DIR` | Folder with `RiderPose.h`, when it is in a different place |
 | `--sky FILE` | Another `CourseSky.cpp`, for before and after |
-| `--assets DIR ...` | Folders with `.glb` files and a `textures` folder. Also looks in subfolders. A later folder has priority. Models in a folder `venue` get the name `venue_...`, in `scans` the name `scan_...` |
-| `--view` | `start`, `jump`, `bend`, `drift` (a hard turn), `finish`, or metres from the start |
+| `--assets DIR ...` | Folders with `.glb` files and a `textures` folder. Also looks in subfolders. A later folder has priority. Models in a folder `venue` get the name `venue_...`, in `scans` the name `scan_...`, in `features` the name `feature_...` |
+| `--view` | `start`, `jump`, `bend`, `drift` (a hard turn), `finish`, `mine` (a mine railway), `grind` (the rider on it), `wreck`, `bigtree`, or metres from the start |
 | `--snow` | `plain`, `textured` (the material with textures), or `auto` |
 | `--rider DIR` | Folder with `render_rider.py` and `rider/rider.glb`: the skinned rider. Without it, separate parts or a box |
 | `--swap tree_a=fir_01` | Uses one model in the place of another |
@@ -31,7 +31,7 @@ One picture of 960x540 takes 20 to 90 s with 2 threads. Never commit the picture
 ## Files
 
 - `dump.cpp` compiles with the real course and movement code. It repeats the layout of `SnowField.cpp`, `CourseProps.cpp`,
-  the model rules of `CourseVenue.cpp` and `CourseNature.cpp` and the camera of `SnowRiderPawn.cpp`. **Change it when one of these files changes**: it does not read them.
+  the model rules of `CourseVenue.cpp`, `CourseNature.cpp` and `CourseFeaturesActor.cpp` and the camera of `SnowRiderPawn.cpp`. **Change it when one of these files changes**: it does not read them.
 - `top.py` draws the cliffs, rocks, wood, firs and the venue of one course from above: `Tests/nature.sh dump 1 > n.json && python Tools/preview/top.py n.json map.png`.
 - `look.py` reads the values of `CourseSky.cpp`, and has the sky, the height fog, bloom and the filmic curve of Unreal.
 - `scene.py` builds the scene. `snow_textured()` repeats `M_Snow` with textures.

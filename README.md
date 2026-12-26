@@ -46,6 +46,8 @@ All courses are original. Change the course in the debug menu, or set `StartCour
 Rails catch the board when you land on them or ride onto the start. Linked tricks make a combo.
 The combo is counted after 3.5 s on the snow without a trick, at up to 4 times the points. A crash loses it.
 The side of a rail is solid: a slow touch pushes you away, a fast one is a crash.
+Long lines work in the same way: old mine railways with curves and high trestles, fallen giant trees, a bus, and the wing of a crashed aeroplane.
+The board goes from piece to piece without a stop. Q/E, jumps and rail tricks are the same. The broken end of a railway throws you into the air.
 A full boost meter starts a RUSH: 10 s of unlimited boost. Tricks make it longer. Rails and air stop its clock.
 Trees, ice and rocks at the sides cause a crash.
 
@@ -86,6 +88,17 @@ Only a group with a changed file runs again. If a group fails, `mac.sh` prints i
 If a model is missing, the game uses simple shapes. To see problems, search the log for `SNOW ART` and `ART IMPORT`.
 To import a group again, delete `Content/Generated/Stamps/<group>.txt`.
 The models come from code (needs `pip install bpy`): `python Art/make_foliage.py branches surfaces`, then `python Art/make_models.py`, then `python Art/make_foliage.py far`. `python Art/render_sheets.py FOLDER` makes check pictures.
+
+### Mine railways, trunks, wrecks and giant trees
+
+`python Art/make_features.py` makes `Art/features` (the start of the file tells how to get the scans), and `Scripts/import_features.py` imports it to `/Game/Features`.
+The places are data at the end of `CourseFeatures.h`: one line for each thing, as X from the start and Y from the centre line.
+
+- `Lines`: long grind lines. A railway is a list of points {X, Y, height above the snow}. Trestles, gate, broken end and solid parts follow from it.
+- `Marks`: one large solid thing: a wreck, a cart, a hollow log, a tree.
+- `Stands`: a box with giant trees and their distance. The trees keep all routes, ramps, rails and lines free, also after these move.
+
+`FeatureLayout.h` turns this into models, and `CourseFeaturesActor.cpp` shows them. `Tests/features.sh` rides each line and examines each place by the rules in `BadPlace()`: a lane of 12 m on each route, free ramps, landings and ways to a line, and the number of triangles in view.
 
 ## Effects and race display
 
