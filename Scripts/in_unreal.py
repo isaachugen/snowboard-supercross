@@ -18,7 +18,9 @@ results = os.path.join(root, "Saved", "ArtImport")
 # These scripts only write a warning when a material fails, so examine the assets.
 NEEDED = {"make_materials": ("M_Snow", "M_Ice", "M_Block"),
           "make_effect_materials": ("M_FxSnow", "M_FxGlow", "M_FxStreak", "M_FxShadow"),
-          "make_sky_materials": ("M_ThinCloud",)}
+          "make_sky_materials": ("M_ThinCloud", "M_CloudSea"),
+          "make_rider_materials": ("M_Rider", "M_RiderHair", "M_RiderLens"),
+          "import_rider": ("SK_Rider",)}
 
 
 # The folder with the parent materials of each group.

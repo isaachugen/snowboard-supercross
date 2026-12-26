@@ -29,6 +29,7 @@ art_stamp() {
   case "$1" in
     make_materials) folder="models textures" ;;
     import_*) folder="${1#import_}" ;;
+    make_rider_materials) folder=""; sources+=("Source/SnowboardSupercross/ClothWind.h") ;;
     *) folder="" ;;
   esac
   (cd "$ROOT" && {
