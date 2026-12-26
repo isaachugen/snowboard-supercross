@@ -1,13 +1,17 @@
 #include "SnowRiderPawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ReferenceSkeleton.h"
 #include "SlopeGameMode.h"
 #include "SlopeHUD.h"
 #include "SnowField.h"
@@ -20,6 +24,11 @@ namespace
 	FVector ToUnreal(const RiderSim::Vec& V)
 	{
 		return FVector(V.X, V.Y, V.Z) * 100.0; // Metres to centimetres.
+	}
+
+	FQuat ToUnrealTurn(const RiderPose::Quat& Q)
+	{
+		return FQuat(Q.X, Q.Y, Q.Z, Q.W).GetNormalized();
 	}
 }
 
@@ -43,6 +52,13 @@ ASnowRiderPawn::ASnowRiderPawn()
 	};
 	Board = MakeBox(TEXT("Board"), FVector(0.0, 0.0, 4.0), FVector(1.6, 0.3, 0.05));
 	Body = MakeBox(TEXT("Body"), FVector(0.0, 0.0, 85.0), FVector(0.35, 0.5, 1.5));
+
+	Skin = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("Skin"));
+	Skin->SetupAttachment(Base);
+	Skin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Skin->SetCanEverAffectNavigation(false);
+	Skin->SetBoundsScale(1.8f); // The box of the mesh does not know the poses, the hair and the scarf.
+	Skin->SetVisibility(false);
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(Base);
@@ -81,6 +97,10 @@ void ASnowRiderPawn::LoadModels()
 		}
 		Meshes.Add(Found);
 	}
+	if (LoadSkin())
+	{
+		Meshes.SetNum(RiderPose::Board + 1); // The clothes hide the other parts.
+	}
 	for (UStaticMesh* PartMesh : Meshes)
 	{
 		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
@@ -94,6 +114,51 @@ void ASnowRiderPawn::LoadModels()
 	Board->SetVisibility(false);
 	Body->SetVisibility(false);
 	bHasModels = true;
+}
+
+bool ASnowRiderPawn::LoadSkin()
+{
+	// Scripts/import_rider.py makes this asset. Without it, the rider has separate body parts.
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Generated/SK_Rider.SK_Rider"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Mesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RIDER: SK_Rider is missing. The rider has separate parts."));
+		return false;
+	}
+	TMap<FName, int32> Known;
+	for (int32 Index = 0; Index < ClothWind::BoneCount; ++Index)
+	{
+		char Name[32];
+		ClothWind::BoneName(Index, Name);
+		Known.Add(FName(ANSI_TO_TCHAR(Name)), Index);
+	}
+	const FReferenceSkeleton& Bones = Mesh->GetRefSkeleton();
+	int32 Found = 0;
+	SkinBones.Reset();
+	SkinRest.Reset();
+	for (int32 Index = 0; Index < Bones.GetNum(); ++Index)
+	{
+		const int32* Number = Known.Find(Bones.GetBoneName(Index));
+		const int32 Parent = Bones.GetParentIndex(Index);
+		const FTransform& Local = Bones.GetRefBonePose()[Index];
+		SkinRest.Add(Parent == INDEX_NONE ? Local : Local * SkinRest[Parent]);
+		SkinBones.Add(Number ? *Number : INDEX_NONE);
+		Found += Number ? 1 : 0;
+	}
+	if (Found != ClothWind::BoneCount)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RIDER: SK_Rider has %d of %d bones. Import it again. The rider has separate parts."), Found, ClothWind::BoneCount);
+		return false;
+	}
+	SkinNow = SkinRest;
+	Skin->SetSkinnedAssetAndUpdate(Mesh);
+	SkinLooks.Reset();
+	for (int32 Slot = 0; Slot < Skin->GetNumMaterials(); ++Slot)
+	{
+		SkinLooks.Add(Skin->CreateAndSetMaterialInstanceDynamic(Slot));
+	}
+	Skin->SetVisibility(true);
+	return true;
 }
 
 FString ASnowRiderPawn::GetGrabName() const
@@ -279,20 +344,20 @@ void ASnowRiderPawn::UpdateBody(const FRiderInput& Input, float DeltaSeconds, bo
 		Now.Near = FMath::Clamp(1.4 - 4.0 * Above / FMath::Max(Closing, 1.0), 0.0, 1.0);
 	}
 
-	const RiderPose::Pose Wanted = RiderPose::Target(Now);
+	Now.Speed = Rider.Vel.Size();
+	Now.Rise = Rider.Vel.Z;
+	Now.Charge = Rider.Charge;
+	Now.AirTime = Rider.AirTime;
+	Now.bRest = Rider.bFinished;
 	if (bSnap)
 	{
-		Pose.Snap(Wanted);
+		Pose.Snap(Now);
 	}
 	else
 	{
-		// Time for most of the way: fast for a grab, a landing or a crash, slower for the rest.
-		const bool bGrabs = Rider.GrabNow != RiderSim::Grab::None;
-		const double Seconds = bCrashed || Rider.Impact > 0.2 ? 0.10 : RiderSim::Info(Rider.GrabNow).bSignature || Pose.Now.Loose > 0.02 ? 0.25 : bGrabs ? 0.12 : Rider.bAir ? 0.20 : 0.25;
-		Pose.Step(Wanted, Seconds, FMath::Min(DeltaSeconds, 0.1f));
-		Pose.StepSpin(Rider.GrabNow == RiderSim::Grab::PolarTwist, FMath::Min(DeltaSeconds, 0.1f));
+		Pose.Step(Now, DeltaSeconds);
 	}
-	const RiderPose::Body Placed = RiderPose::Solve(Pose.Now, Pose.Spin);
+	Placed = RiderPose::Solve(Pose.Now, Pose.Spin);
 	for (int32 Index = 0; Index < Parts.Num(); ++Index)
 	{
 		const RiderPose::Placed& One = Placed[Index];
@@ -357,6 +422,58 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 	const FVector Location = ToUnreal(Rider.Pos) + BaseRotation.RotateVector(Middle) - Rotation.RotateVector(Middle)
 		- FVector(0.0, 0.0, Sink);
 	SetActorLocationAndRotation(Location, Rotation);
+	UpdateCloth(DeltaSeconds, bSnap);
+}
+
+void ASnowRiderPawn::UpdateCloth(float DeltaSeconds, bool bSnap)
+{
+	if (SkinBones.IsEmpty() || !Skin->GetSkinnedAsset())
+	{
+		return;
+	}
+	const FQuat Turn = GetActorQuat();
+	ClothWind::Input Air;
+	Air.Pose = &Placed;
+	Air.Rot = {Turn.X, Turn.Y, Turn.Z, Turn.W};
+	Air.Middle = {0.0, 0.0, FMath::Lerp(0.85, 0.20, CrashView)}; // As in UpdateRider.
+	Air.Vel = Rider.Vel;
+	if (bSnap)
+	{
+		Cloth.Reset(Air);
+	}
+	else
+	{
+		Cloth.Step(Air, DeltaSeconds);
+	}
+
+	// ClothWind.h gives how each bone moves from its rest place. So the directions of the bones in the file have no effect.
+	TArray<FTransform>& Local = Skin->BoneSpaceTransforms;
+	if (Local.Num() != SkinBones.Num())
+	{
+		return;
+	}
+	const FReferenceSkeleton& Bones = Skin->GetSkinnedAsset()->GetRefSkeleton();
+	for (int32 Index = 0; Index < SkinBones.Num(); ++Index)
+	{
+		if (SkinBones[Index] != INDEX_NONE)
+		{
+			const ClothWind::Move& Way = Cloth.Bones[static_cast<size_t>(SkinBones[Index])];
+			SkinNow[Index] = SkinRest[Index] * FTransform(ToUnrealTurn(Way.Rot), ToUnreal(Way.Pos));
+		}
+		const int32 Parent = Bones.GetParentIndex(Index);
+		Local[Index] = Parent == INDEX_NONE ? SkinNow[Index] : SkinNow[Index].GetRelativeTransform(SkinNow[Parent]);
+	}
+	Skin->RefreshBoneTransforms();
+
+	for (UMaterialInstanceDynamic* Look : SkinLooks)
+	{
+		if (Look)
+		{
+			Look->SetScalarParameterValue(TEXT("RipplePhase"), static_cast<float>(Cloth.Phase));
+			Look->SetScalarParameterValue(TEXT("RippleSize"), static_cast<float>(100.0 * ClothWind::RippleSize * Cloth.Strength));
+			Look->SetScalarParameterValue(TEXT("InflateSize"), static_cast<float>(100.0 * ClothWind::InflateSize * Cloth.Inflate));
+		}
+	}
 }
 
 void ASnowRiderPawn::UpdateCamera(float DeltaSeconds, bool bSnap)
