@@ -333,20 +333,20 @@ private:
 				// In a turn, the inner side is in the air.
 				const double Part = Cut * (Edge == Out ? 1.0 : std::max(0.0, 1.0 - 1.6 * CarveNow));
 				double& Rest = Edge < 0 ? LeftRest : RightRest;
-				for (int I = Owed(Rest, 340 * Part * Finger, Dt); I > 0; --I)
+				for (int I = Owed(Rest, 680 * Part * Finger, Dt); I > 0; --I)
 				{
 					const double Far = Rand();
 					const Vec At = OnPath(0.55 - 1.2 * Rand()) + Side * (0.13 * Edge);
 					const Vec Throw = R.Vel * Rand(0.66, 0.88) + (Side * (Edge * (0.6 + 2.2 * Far)) + N * (0.4 + 1.2 * Far * Rand(0.4, 1.0))) * (0.6 + 0.4 * Part);
-					if (I % 2 == 0) Puff(At, Throw, Rand(0.03, 0.065), Rand(2.0, 3.2), Rand(0.35, 0.65), Rand(0.20, 0.45));
+					if (I % 2 == 0) Puff(At, Throw, Rand(0.025, 0.06), Rand(2.0, 3.6), Rand(0.16, 0.34), Rand(0.20, 0.45));
 					else Grain(At, Throw + N * Rand(0.0, 1.2), Rand(0.008, 0.022), Rand(0.20, 0.40));
 				}
 			}
 			// The tail always lifts a little snow. In a tuck it is a thin, long trail.
-			for (int I = Owed(TailRest, (R.bTucked ? 70 : 45) * Fast, Dt); I > 0; --I)
+			for (int I = Owed(TailRest, (R.bTucked ? 420 : 300) * Fast, Dt); I > 0; --I)
 			{
 				Puff(OnPath(-0.8) + Side * Rand(-0.12, 0.12), R.Vel * (R.bTucked ? 0.72 : 0.7) + Side * Rand(-0.6, 0.6) + N * Rand(0.3, 1.3),
-					0.05, 3.0, R.bTucked ? 0.60 : 0.40, R.bTucked ? 0.9 : 0.6);
+					Rand(0.03, 0.06), Rand(2.5, 4.0), (R.bTucked ? 0.20 : 0.13) * Rand(0.6, 1.4), (R.bTucked ? 0.9 : 0.6) * Rand(0.6, 1.0)); // Many thin clouds: no separate balls.
 			}
 		}
 

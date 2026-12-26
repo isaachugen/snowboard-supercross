@@ -659,6 +659,20 @@ def model(material):
     out(node(material, unreal.MaterialExpressionScalarParameter, -400, 300, parameter_name="Roughness", default_value=0.6), Prop.MP_ROUGHNESS)
 
 
+def model_snow(material):
+    """Snow on our own models: the colour, grain and inner light of the snow on the ground, without the rock."""
+    need("snow_pack")
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+    world = node(material, unreal.MaterialExpressionWorldPosition, -1900, 0)
+    picture = sample(material, Textures["snow_pack"], scaled(material, pick(material, world, "xy", -1700, 0), 1.0 / 400.0, -1500, 0),
+                     -1250, 0, Sampler.SAMPLERTYPE_LINEAR_COLOR)
+    out(mix(material, tint(material, 0.73, 0.80, 0.91, -900, 200), tint(material, 0.98, 0.98, 0.98, -900, 350), picture, -500, 100, part_output="R"), Prop.MP_BASE_COLOR)
+    out(between(material, 0.50, 0.85, picture, -500, 400, "G"), Prop.MP_ROUGHNESS)
+    constant(material, 0.35, Prop.MP_SPECULAR, 600)
+    out(tint(material, *SNOW_INSIDE, -500, 750), Prop.MP_SUBSURFACE_COLOR)
+    constant(material, SNOW_THICK, Prop.MP_OPACITY, 900)
+
+
 def cloth(material):
     """Color x vertex colour, with small folds. Parent of the clothes."""
     need("cloth_normal")
@@ -754,7 +768,8 @@ def model_materials(info):
     parent = make("M_Model", model)
     fabric = make("M_Cloth", cloth, model)
     # These slots have a material of their own. The plain colour is only for a missing texture.
-    own = {"Rock": ("M_Rock", rock_with_textures, ("cliff", "cliff_normal")),
+    own = {"Snow": ("M_ModelSnow", model_snow, ("snow_pack",)),
+           "Rock": ("M_Rock", rock_with_textures, ("cliff", "cliff_normal")),
            "Ice": ("M_Ice", None, ("ice_mask",)),
            "Branch": ("M_Tree", leaves("tree"), ("tree_color", "tree_mask")),
            "FarTree": ("M_FarTree", leaves("far"), ("far_color", "far_mask"))}

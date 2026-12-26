@@ -294,10 +294,12 @@ bool ACourseProps::BuildSceneryModels()
 		return false;
 	}
 	// The models have their hit radius of 0.9 m at size 1, so the scale is the size.
-	EachProp([&Sets, &Scales](const Course::Prop& P, const FVector& Ground)
+	// The ice stands a little deeper, so that its snow does not stick out on a steep slope.
+	const double Deeper = Kind == Course::Scenery::IceSpires ? 0.25 : 0.0;
+	EachProp([&Sets, &Scales, Deeper](const Course::Prop& P, const FVector& Ground)
 	{
 		const int32 Pick = FMath::FloorToInt32(P.Turn * 10.0) % Sets.Num();
-		Place(Sets[Pick], Ground, FVector(P.Size * Scales[Pick]), FRotator(0.0, P.Turn, 0.0));
+		Place(Sets[Pick], Ground - FVector(0.0, 0.0, Deeper * P.Size), FVector(P.Size * Scales[Pick]), FRotator(0.0, P.Turn, 0.0));
 	});
 	return true;
 }
