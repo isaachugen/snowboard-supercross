@@ -381,8 +381,9 @@ static void Film(std::ofstream& Out, const Mesh& M, int& Frames)
 		}
 		if (R.bAir)
 		{
-			C.SpinYaw = R.Yaw < 470 ? 1 : 0;
-			C.bGrabRear = R.AirTime > 0.25 && R.Yaw < 440;
+			// The spin takes the whole jump, with the hand on the board in the middle.
+			C.SpinYaw = std::clamp((540 * std::min(1.0, (R.AirTime + 0.25) / 1.9) - R.Yaw) / 70, 0.0, 1.0);
+			C.bGrabRear = R.AirTime > 0.2 && R.AirTime < 1.45;
 		}
 		if (Landed >= 0) C.Steer = std::clamp(0.7 * std::sin((Time - Landed) * 2.6), -1.0, 1.0);
 		Left += Frame;

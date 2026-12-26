@@ -326,19 +326,30 @@ def main():
 
 def film(out, work, same):
     """The ride, the jump with a 540 Indy, and the landing. The camera is behind the rider, as in the game."""
-    ground = scene(10)
+    ground = scene(7)
+    bpy.context.scene.cycles.max_bounces = 3
     rider = Rider(work)
     frames = rider.frames(["film"])
     print(len(frames), "frames", flush=True)
-    eye, wide, high = None, 640, 640
-    for i, frame in enumerate(frames):
+    eye, wide, high, eyes = None, 512, 512, []
+    for frame in frames:
+        vel = Vector((frame[13], -frame[14], 0)).normalized()
+        # Behind the rider and 1.6 m above the snow at that place, also on a steep slope.
+        up = Vector((frame[10], -frame[11], frame[12]))
+        behind = -vel * 4.3
+        snow = -float(frame[9]) - (behind.x * up.x + behind.y * up.y) / up.z
+        snow = min(snow, 1.6)   # Not over the edge of a ramp.
+        want = behind + Vector((0, 0, max(snow + 1.6, 0.9)))
+        eye = want if eye is None else eye.lerp(want, 0.18)
+        eye.z = max(eye.z, snow + 0.9)
+        eyes.append(eye.copy())
+    # First each 16th picture, so that faults show early.
+    for i in sorted(range(len(frames)), key=lambda n: (n % 16 != 0, n % 4 != 0, n)):
+        frame, eye = frames[i], eyes[i]
         head = frame[:HEAD_FLOATS]
         file = os.path.join(work, f"film_{i:04d}.png")
-        up, vel = Vector((head[10], -head[11], head[12])), Vector((head[13], -head[14], head[15]))
-        flat = Vector((vel.x, vel.y, 0)).normalized()
+        up = Vector((head[10], -head[11], head[12]))
         target = Vector((0, 0, 0.85))
-        want = -flat * 4.3 + Vector((0, 0, 1.75))
-        eye = want if eye is None else eye.lerp(want, 0.18)
         # The rider stays in the middle and the snow moves below.
         slide = Matrix.Translation((-(head[7] % 100), (head[8] % 100), 0))
         turn = Vector((0, 0, 1)).rotation_difference(up).to_matrix().to_4x4()

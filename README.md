@@ -91,6 +91,21 @@ It does this again when one of these files changes. If a model is missing, the g
 To see problems, search the log for `SNOW ART`.
 The models come from code: `python Art/make_models.py` (needs `pip install bpy`). `python Art/render_sheets.py FOLDER` makes check pictures.
 
+## Rider
+
+The rider is one mesh with 114 bones: jacket, trousers, hood, scarf, gloves, boots, hat, goggles and long hair. `RiderPose.h` moves the body.
+`ClothWind.h` moves the hem, hood, hair, scarf, sleeves and trouser legs in the wind. The material adds small ripples with the wave formula of `ClothWind.h`.
+If `SK_Rider` is missing, the game shows the rider of separate parts.
+
+```bash
+python3 -m venv /tmp/art && /tmp/art/bin/pip install bpy numpy pillow imageio-ffmpeg
+/tmp/art/bin/python Art/make_rider.py                      # Sews the clothes, lets them hang on the body, paints, and writes Art/rider
+/tmp/art/bin/python Art/render_rider.py /tmp/rider sheet   # Pictures of all poses in the wind, without Unreal
+/tmp/art/bin/python Art/render_rider.py /tmp/rider film    # Carve, charge, 540 Indy and landing as MP4
+```
+
+`Scripts/import_rider.py` imports the result. `Tests/run.sh` examines the cloth and the body motion.
+
 ## Slope test
 
 Poles: blue = course edge, red = ramp, green = finish.
