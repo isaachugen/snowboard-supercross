@@ -42,6 +42,7 @@ def options():
     p.add_argument("--camera", help="eye,target: other heights above the rider than 2.5,3.4 metres")
     p.add_argument("--no-clouds", action="store_true", help="the sky when M_ThinCloud does not exist")
     p.add_argument("--samples", type=int, default=8)
+    p.add_argument("--raw", action="store_true", help="no noise filter: it makes small detail soft. Use 16 samples or more")
     p.add_argument("--size", default="960x540")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--tag", default="")
@@ -415,8 +416,8 @@ def snow_textured(textures, sun):
         total = lambda *v: v[0] if len(v) == 1 else s.math("ADD", v[0], total(*v[1:]))
         times = lambda *v: s.math("MULTIPLY", *v)
         pack = load(textures["snow_pack"], True)
-        near = s.split(far_mean(s, s.picture(pack, flat(2.5)), (0.5, 0.5, 0.0), 2.5))
-        far = s.split(far_mean(s, s.picture(pack, flat(17.3)), (0.5, 0.5, 0.0), 17.3))[0]
+        near = s.split(far_mean(s, s.picture(pack, flat(4.0)), (0.5, 0.5, 0.5), 4.0))
+        far = s.split(far_mean(s, s.picture(pack, flat(17.3)), (0.5, 0.5, 0.5), 17.3))[0]
         grain = limited(s, times(near[0], far), 4.0, -0.5)
         vertex = s.node("VertexColor", layer_name="Color")
         white = s.vec("MULTIPLY", vertex.outputs[0], s.mix((0.73, 0.80, 0.91), (0.98, 0.98, 0.98), grain))
@@ -430,7 +431,7 @@ def snow_textured(textures, sun):
         cover = limited(s, total(times(walls.up, 8.0), gully), 1.0, -3.65)
         rock = limited(s, total(times(vertex.outputs["Alpha"], 1.1), times(cover, -1.2)), 5.0, 0.0)
 
-        n = s.split(far_mean(s, s.picture(load(textures["snow_ripple"], True), flat(5.0)), (0.5, 0.5, 1.0), 5.0))
+        n = s.split(far_mean(s, s.picture(load(textures["snow_ripple"], True), flat(4.0)), (0.5, 0.5, 1.0), 4.0))
         slope = [*(times(s.math("SUBTRACT", n[k], 0.5), 2.0) for k in (0, 1)), 0.0]
         relief = load(textures["cliff_normal"], True)
         stone = [s.math("ADD", *pair) for pair in zip(walls.slope(relief, 8.0), walls.slope(relief, 140.0))]
@@ -759,7 +760,7 @@ def render(view, folder, o, models, textures):
     scene.world = bpy.data.worlds.new("black")
     scene.render.engine = "CYCLES"
     c = scene.cycles
-    c.samples, c.use_denoising, c.use_adaptive_sampling = o.samples, True, False
+    c.samples, c.use_denoising, c.use_adaptive_sampling = o.samples, not o.raw, False
     c.max_bounces = 0
     c.transparent_max_bounces = 48  # Many tree cards stand behind each other.
     scene.render.threads_mode, scene.render.threads = "FIXED", o.threads

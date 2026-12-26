@@ -344,11 +344,11 @@ def snow_with_textures(material):
     # The snow meshes have no UVs, so the position in the world is the UV.
     world = node(material, unreal.MaterialExpressionWorldPosition, -2600, 0)
     flat = pick(material, world, "xy", -2400, 0)
-    near_uv = scaled(material, flat, 1.0 / 250.0, -2200, 0)
+    near_uv = scaled(material, flat, 1.0 / 400.0, -2200, 0)
     linear, normals = Sampler.SAMPLERTYPE_LINEAR_COLOR, Sampler.SAMPLERTYPE_NORMAL
     near = sample(material, Textures["snow_pack"], near_uv, -1900, 0, linear)
     far = sample(material, Textures["snow_pack"], scaled(material, flat, 1.0 / 1730.0, -2200, 250), -1900, 250, linear)
-    ripple = sample(material, Textures["snow_ripple"], scaled(material, flat, 1.0 / 500.0, -2200, 500), -1900, 500, normals)
+    ripple = sample(material, Textures["snow_ripple"], near_uv, -1900, 500, normals)
 
     # Colour: the light parts are pure white x tint, the dark parts are a little blue. Middle grey of the picture is 0.5.
     grain_part = limited(material, multiply(material, near, far, -1600, 100, "R", "R"), 4.0, -0.5, -1450, 100)
