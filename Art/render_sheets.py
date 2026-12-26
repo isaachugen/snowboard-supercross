@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 import bpy
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector, noise
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, "models")
@@ -135,70 +135,177 @@ def cloth(tree, shader):
     shader.inputs["Sheen Weight"].default_value = 0.15
 
 
+def xyz(tree, source):
+    parts = tree.nodes.new("ShaderNodeSeparateXYZ")
+    tree.links.new(source, parts.inputs[0])
+    return parts.outputs
+
+
+def total(tree, *values):
+    made = values[0]
+    for value in values[1:]:
+        made = math_node(tree, "ADD", made, value)
+    return made
+
+
+def times(tree, *values):
+    made = values[0]
+    for value in values[1:]:
+        made = math_node(tree, "MULTIPLY", made, value)
+    return made
+
+
+def limited(tree, source, gain, shift):
+    return math_node(tree, "MULTIPLY_ADD", source, gain, shift, clamp=True)
+
+
+class Walls:
+    """The same as in Scripts/make_materials.py."""
+
+    def __init__(self, tree, inside=0.0):
+        self.tree = tree
+        where = tree.nodes.new("ShaderNodeNewGeometry")
+        place_out = where.outputs["Position"]
+        if inside:
+            back = tree.nodes.new("ShaderNodeVectorMath")
+            back.operation = "MULTIPLY_ADD"
+            back.inputs[1].default_value = (-inside,) * 3
+            tree.links.new(where.outputs["Incoming"], back.inputs[0])
+            tree.links.new(place_out, back.inputs[2])
+            place_out = back.outputs[0]
+        self.place = xyz(tree, place_out)
+        self.normal = xyz(tree, where.outputs["Normal"])
+        self.face = limited(tree, math_node(tree, "ABSOLUTE", self.normal[0], 0), 5.0, -2.9)
+
+    def both(self, name, size):
+        made = []
+        for axis in (1, 0):
+            uv = self.tree.nodes.new("ShaderNodeCombineXYZ")
+            self.tree.links.new(times(self.tree, self.place[axis], 1 / size), uv.inputs[0])
+            self.tree.links.new(times(self.tree, self.place[2], 1 / size), uv.inputs[1])
+            node = picture(self.tree, name, True)
+            self.tree.links.new(uv.outputs[0], node.inputs[0])
+            made.append(node.outputs[0])
+        return made
+
+    def color(self, name, size):
+        a, b = self.both(name, size)
+        return split(self.tree, mix_color(self.tree, self.face, b, a))
+
+    def slope(self, name, size):
+        tree = self.tree
+        a, b = (split(tree, side) for side in self.both(name, size))
+        num = lambda v: math_node(tree, "MULTIPLY_ADD", v, 2.0, -1.0)
+        both = tree.nodes.new("ShaderNodeCombineXYZ")
+        tree.links.new(times(tree, num(b[0]), math_node(tree, "SUBTRACT", 1.0, self.face)), both.inputs[0])
+        tree.links.new(times(tree, num(a[0]), self.face), both.inputs[1])
+        up = total(tree, times(tree, num(a[1]), self.face), times(tree, num(b[1]), math_node(tree, "SUBTRACT", 1.0, self.face)))
+        tree.links.new(times(tree, up, -1.0), both.inputs[2])
+        return both.outputs[0]
+
+
+def bent_normal(tree, shader, slope, part=1.0):
+    where = tree.nodes.new("ShaderNodeNewGeometry")
+    made = tree.nodes.new("ShaderNodeVectorMath")
+    made.operation = "MULTIPLY_ADD"
+    tree.links.new(slope, made.inputs[0])
+    spread = tree.nodes.new("ShaderNodeCombineXYZ")
+    for socket in spread.inputs:
+        if isinstance(part, float):
+            socket.default_value = part
+        else:
+            tree.links.new(part, socket)
+    tree.links.new(spread.outputs[0], made.inputs[1])
+    tree.links.new(where.outputs["Normal"], made.inputs[2])
+    unit = tree.nodes.new("ShaderNodeVectorMath")
+    unit.operation = "NORMALIZE"
+    tree.links.new(made.outputs[0], unit.inputs[0])
+    relink(tree, unit.outputs[0], shader.inputs["Normal"])
+
+
+def grey(tree, value, color):
+    """color x number"""
+    made = tree.nodes.new("ShaderNodeVectorMath")
+    made.operation = "SCALE"
+    made.inputs[0].default_value = color
+    tree.links.new(value, made.inputs["Scale"])
+    return made.outputs[0]
+
+
+STONE = (0.170, 0.155, 0.155)
+
+
 def stone(tree, shader, shade):
-    uv = tree.nodes.new("ShaderNodeUVMap")
-    size = tree.nodes.new("ShaderNodeVectorMath")
-    size.operation = "SCALE"
-    size.inputs["Scale"].default_value = 0.30
-    tree.links.new(uv.outputs[0], size.inputs[0])
-    color, normal = picture(tree, "rock_color"), picture(tree, "rock_normal", True)
-    tree.links.new(size.outputs[0], color.inputs[0])
-    tree.links.new(size.outputs[0], normal.inputs[0])
+    walls = Walls(tree)
+    layers = walls.color("cliff", 4.2)
     tint = tree.nodes.new("ShaderNodeVertexColor")
     tint.layer_name = shade
-    dark = mix_color(tree, 1.0, color.outputs[0], tint.outputs[0], "MULTIPLY")
-    where = tree.nodes.new("ShaderNodeNewGeometry")
-    parts = tree.nodes.new("ShaderNodeSeparateXYZ")
-    tree.links.new(where.outputs["Normal"], parts.inputs[0])
-    # Snow where the normal looks up. The rock picture makes the edge irregular.
-    up = math_node(tree, "ADD", parts.outputs[2], math_node(tree, "MULTIPLY", split(tree, color.outputs[0])[0], -1.1))
-    snow = math_node(tree, "MULTIPLY", math_node(tree, "SUBTRACT", up, 0.36), 7.0, clamp=True)
+    dark = mix_color(tree, 1.0, grey(tree, times(tree, layers[0], 2.0), STONE), tint.outputs[0], "MULTIPLY")
+    snow = total(tree, times(tree, layers[1], 0.9), limited(tree, walls.normal[2], 3.0, -1.65), times(tree, layers[0], -0.5))
+    snow = limited(tree, snow, 5.0, -1.0)
     relink(tree, mix_color(tree, snow, dark, (0.80, 0.85, 0.92, 1)), shader.inputs["Base Color"])
-    tree.links.new(bend(tree, normal.outputs[0], 0.8), shader.inputs["Normal"])
+    bent_normal(tree, shader, walls.slope("cliff_normal", 4.2), math_node(tree, "SUBTRACT", 1.0, snow))
+    shader.inputs["Roughness"].default_value = 0.86
 
 
 def frozen(tree, shader, shade):
-    where = tree.nodes.new("ShaderNodeNewGeometry")
-    parts = tree.nodes.new("ShaderNodeSeparateXYZ")
-    tree.links.new(where.outputs["Normal"], parts.inputs[0])
-    sides = []
-    for axes in ((1, 2), (0, 2)):
-        mask = picture(tree, "ice_mask", True)
-        tree.links.new(ground_uv(tree, 2.6, axes), mask.inputs[0])
-        sides.append(mask.outputs[0])
-    facing = math_node(tree, "GREATER_THAN", math_node(tree, "ABSOLUTE", parts.outputs[1], 0), math_node(tree, "ABSOLUTE", parts.outputs[0], 0))
-    crack, cloud, bump = split(tree, mix_color(tree, facing, *sides))[:3]
-    rim = tree.nodes.new("ShaderNodeLayerWeight")
-    rim.inputs[0].default_value = 0.35
-    pale = math_node(tree, "ADD", math_node(tree, "MULTIPLY", rim.outputs["Facing"], 0.75), math_node(tree, "MULTIPLY", crack, 0.55))
-    pale = math_node(tree, "ADD", pale, math_node(tree, "MULTIPLY", cloud, 0.22), clamp=True)
-    color = mix_color(tree, pale, (0.050, 0.170, 0.270, 1), (0.66, 0.82, 0.90, 1))
+    """M_Ice. Cycles has no Subsurface model of Unreal, so a translucent layer shows the light from behind."""
+    walls = Walls(tree)
+    top, deep = walls.color("ice_mask", 2.6), Walls(tree, 0.35).color("ice_mask", 3.3)
     tint = tree.nodes.new("ShaderNodeVertexColor")
     tint.layer_name = shade
-    relink(tree, mix_color(tree, 1.0, color, tint.outputs[0], "MULTIPLY"), shader.inputs["Base Color"])
-    tree.links.new(math_node(tree, "MULTIPLY_ADD", bump, 0.22, 0.05), shader.inputs["Roughness"])
+    layer = tree.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs[0].default_value = 0.5
+    rim = math_node(tree, "POWER", layer.outputs["Facing"], 2.5)
+    thin = total(tree, math_node(tree, "SUBTRACT", 1.0, tint.outputs["Alpha"]), times(tree, rim, 0.45))
+    thin = limited(tree, thin, 1.0, 0.0)
+    pale = total(tree, times(tree, rim, 0.55), times(tree, top[0], 0.50), times(tree, deep[0], 0.28), times(tree, deep[2], 0.40), times(tree, thin, 0.30))
+    inner = mix_color(tree, deep[1], (0.015, 0.075, 0.150, 1), (0.070, 0.230, 0.350, 1))
+    color = mix_color(tree, limited(tree, pale, 1.0, 0.0), inner, (0.62, 0.82, 0.90, 1))
+    color = mix_color(tree, 1.0, color, tint.outputs[0], "MULTIPLY")
+    frost = limited(tree, total(tree, limited(tree, walls.normal[2], 2.2, -1.1), times(tree, top[1], 0.6)), 4.0, -2.8)
+    relink(tree, mix_color(tree, frost, color, (0.82, 0.88, 0.95, 1)), shader.inputs["Base Color"])
+    tree.links.new(total(tree, math_node(tree, "MULTIPLY_ADD", top[1], 0.20, 0.04), times(tree, frost, 0.55)), shader.inputs["Roughness"])
+    glow = tree.nodes.new("ShaderNodeBsdfTranslucent")
+    tree.links.new(mix_color(tree, thin, (0.010, 0.100, 0.260, 1), (0.42, 0.86, 0.96, 1)), glow.inputs[0])
+    both = tree.nodes.new("ShaderNodeMixShader")
+    tree.links.new(times(tree, math_node(tree, "MULTIPLY_ADD", thin, 0.55, 0.15), math_node(tree, "SUBTRACT", 1.0, frost)), both.inputs[0])
+    tree.links.new(shader.outputs[0], both.inputs[1])
+    tree.links.new(glow.outputs[0], both.inputs[2])
+    end = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL")
+    relink(tree, both.outputs[0], end.inputs[0])
 
 
-def snow_ground(tree, shader):
-    """Same as M_Snow, without the camera part of the sparkle."""
+def snow_ground(tree, shader, rock=None):
+    """Same as M_Snow, without the camera part of the sparkle. Rock: name of the colour layer with the rock in alpha."""
     near, far = picture(tree, "snow_pack", True), picture(tree, "snow_pack", True)
     tree.links.new(ground_uv(tree, 2.5), near.inputs[0])
     tree.links.new(ground_uv(tree, 17.3), far.inputs[0])
     ripple, fine = picture(tree, "snow_ripple", True), picture(tree, "snow_normal", True)
     tree.links.new(ground_uv(tree, 5.0), ripple.inputs[0])
     tree.links.new(ground_uv(tree, 1.7), fine.inputs[0])
-    light = math_node(tree, "MULTIPLY", split(tree, near.outputs[0])[0], split(tree, far.outputs[0])[0])
-    part = math_node(tree, "MULTIPLY", light, 4.0)
-    part = math_node(tree, "SUBTRACT", part, 0.5, clamp=True)
-    relink(tree, mix_color(tree, part, (0.66, 0.74, 0.85, 1), (0.87, 0.91, 0.96, 1)), shader.inputs["Base Color"])
+    light = times(tree, split(tree, near.outputs[0])[0], split(tree, far.outputs[0])[0])
+    white = mix_color(tree, limited(tree, light, 4.0, -0.5), (0.80 * 0.80, 0.84 * 0.87, 0.90 * 0.97, 1), (0.80 * 1.08, 0.84 * 1.08, 0.90 * 1.08, 1))
     a, b = split(tree, ripple.outputs[0]), split(tree, fine.outputs[0])
-    both = tree.nodes.new("ShaderNodeCombineColor")
+    slope = tree.nodes.new("ShaderNodeCombineXYZ")
     for k in range(2):
-        # The middle of the two pictures.
-        tree.links.new(math_node(tree, "ADD", math_node(tree, "MULTIPLY", a[k], 0.62), math_node(tree, "MULTIPLY", b[k], 0.38)), both.inputs[k])
-    both.inputs[2].default_value = 0.98
-    tree.links.new(bend(tree, both.outputs[0], 1.0, space="WORLD"), shader.inputs["Normal"])
-    glint = math_node(tree, "MULTIPLY", split(tree, near.outputs[0])[2], 1.2)
+        made = total(tree, math_node(tree, "MULTIPLY_ADD", a[k], 2.0, -1.0), times(tree, math_node(tree, "MULTIPLY_ADD", b[k], 2.0, -1.0), 0.45))
+        tree.links.new(made, slope.inputs[k])
+    glint = times(tree, split(tree, near.outputs[0])[2], 1.2)
+    slope, color = slope.outputs[0], white
+    if rock:
+        walls = Walls(tree)
+        small, large = walls.color("cliff", 8.0), walls.color("cliff", 90.0)
+        dark = grey(tree, times(tree, small[0], large[0], 4.0), STONE)
+        cover = total(tree, times(tree, small[1], 0.9), large[1], limited(tree, walls.normal[2], 1.5, -0.75))
+        amount = tree.nodes.new("ShaderNodeVertexColor")
+        amount.layer_name = rock
+        rocky = limited(tree, total(tree, times(tree, amount.outputs["Alpha"], 1.1), times(tree, cover, -1.0)), 5.0, 0.0)
+        color = mix_color(tree, rocky, white, dark)
+        slope = mix_color(tree, rocky, slope, walls.slope("cliff_normal", 8.0))
+        glint = times(tree, glint, math_node(tree, "SUBTRACT", 1.0, rocky))
+    relink(tree, color, shader.inputs["Base Color"])
+    bent_normal(tree, shader, slope)
     tree.links.new(glint, shader.inputs["Emission Strength"])
     shader.inputs["Emission Color"].default_value = (1, 1, 1, 1)
     shader.inputs["Roughness"].default_value = 0.65
@@ -261,7 +368,7 @@ def label(text, x, y, size, z=0.003):
     curve.materials.append(ink)
 
 
-def scene(sky=0.75, height=40, power=3.6, warm=(1, 1, 1)):
+def scene(sky=0.75, height=40, power=3.6, warm=(1, 1, 1), side=60):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     Meshes.clear()
     s = bpy.context.scene
@@ -284,8 +391,8 @@ def scene(sky=0.75, height=40, power=3.6, warm=(1, 1, 1)):
     sun.data.color = warm
     sun.data.angle = 0.02
     s.collection.objects.link(sun)
-    # The same direction as in SlopeGameMode.cpp: 60 degrees to the right of +X.
-    d = Vector((math.cos(math.radians(height)) * math.cos(math.radians(60)), -math.cos(math.radians(height)) * math.sin(math.radians(60)), -math.sin(math.radians(height))))
+    # The same direction as in SlopeGameMode.cpp: side = degrees to the right of +X.
+    d = Vector((math.cos(math.radians(height)) * math.cos(math.radians(side)), -math.cos(math.radians(height)) * math.sin(math.radians(side)), -math.sin(math.radians(height))))
     sun.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
     ground = bpy.data.meshes.new("Ground")
     ground.from_pydata([(-400, -400, 0), (400, -400, 0), (400, 400, 0), (-400, 400, 0)], [], [(0, 1, 2, 3)])
@@ -295,6 +402,60 @@ def scene(sky=0.75, height=40, power=3.6, warm=(1, 1, 1)):
     snow_ground(white.node_tree, next(n for n in white.node_tree.nodes if n.type == "BSDF_PRINCIPLED"))
     ground.materials.append(white)
     s.collection.objects.link(bpy.data.objects.new("Ground", ground))
+
+
+def grid(name, columns, rows, point, material_of, shade=None):
+    """A sheet for the preview only. point(u, v) gives a place in Unreal axes, shade(place, normal) the colour with alpha."""
+    points = [point(i / columns, k / rows) for k in range(rows + 1) for i in range(columns + 1)]
+    faces = [(k * (columns + 1) + i, k * (columns + 1) + i + 1, (k + 1) * (columns + 1) + i + 1, (k + 1) * (columns + 1) + i) for k in range(rows) for i in range(columns)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(x, -y, z) for x, y, z in points], [], [f[::-1] for f in faces])
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    layer = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
+    for i, v in enumerate(mesh.vertices):
+        layer.data[i].color = shade(v.co, v.normal) if shade else (1, 1, 1, 1)
+    made = bpy.data.materials.new(name)
+    made.use_nodes = True
+    material_of(made.node_tree, next(n for n in made.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), "Shade")
+    mesh.materials.append(made)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def mountain():
+    """A test mountain 500 m away. The rock amount follows the steepness, as in CourseMesh.h."""
+    def point(u, v):
+        x, y = 380 + 420 * v, -420 + 840 * u
+        top = 190 * math.exp(-((y + 60) / 190) ** 2) + 120 * math.exp(-((y - 210) / 130) ** 2)
+        crest = 1 - abs(noise.noise(Vector((x / 120, y / 95, 3.1)))) * 1.3
+        small = noise.fractal(Vector((x / 45, y / 38, 7.7)), 1.0, 2.1, 5)
+        z = top * min(1, v * 1.7) ** 1.15 * (0.62 + 0.38 * crest) + 17 * small * min(1, v * 3)
+        return x, y, z
+
+    def shade(p, n):
+        steep = math.hypot(n.x, n.y) / max(n.z, 0.05)
+        chute = noise.noise(Vector((p.y / 16, p.z / 110, 1.0)))
+        return (1, 1, 1, min(1, max(0, (steep - 1.05 + 0.75 * chute) / 0.35)))
+    grid("Mountain", 420, 260, point, lambda tree, shader, name: snow_ground(tree, shader, name), shade)
+
+
+def ice_wall(x, y0, y1, height):
+    """An ice wall with icicles, like the ones in SnowField.cpp."""
+    def point(u, v):
+        y, z = y0 + (y1 - y0) * u, height * v
+        return x + 1.6 * v ** 2 * -1 + 0.8 * noise.noise(Vector((y * 0.5, z * 0.35, 2))) + 0.25 * noise.noise(Vector((y * 1.7, z * 1.1, 5))), y, z
+    grid("Wall", 160, 60, point, frozen)
+    for k in range(int((y1 - y0) / 0.7)):
+        y, length = y0 + 0.3 + k * 0.7 + 0.2 * math.sin(k * 5.1), 0.7 + 1.1 * abs(math.sin(k * 2.3))
+        wide = 0.05 + length * 0.05
+        def cone(u, v, y=y, length=length, wide=wide):
+            a = 2 * math.pi * u
+            far = wide * (1 - v) ** 0.8
+            return x - 1.75 + far * math.cos(a), y + far * math.sin(a), height - length * v
+        # In Unreal the small object radius makes them thin.
+        grid("Icicle", 14, 10, cone, frozen, lambda p, n, part=min(1, length / 4.4): (1, 1, 1, part))
 
 
 def shoot(path, eye, target, lens, width, height, ortho=None):
