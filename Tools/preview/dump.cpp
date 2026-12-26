@@ -17,6 +17,12 @@
 #else
 #define HAS_POSE 0
 #endif
+#if __has_include("NatureLayout.h")
+#include "NatureLayout.h"
+#define HAS_NATURE 1
+#else
+#define HAS_NATURE 0
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -213,10 +219,34 @@ static void EachProp(Function Use)
 	}
 }
 
-static void WriteScenery()
+/** The venue and the natural scenery, as in CourseVenue.cpp and CourseNature.cpp. */
+static void WriteLayouts(bool bCourseRocks)
+{
+#if HAS_NATURE
+	std::map<std::string, Set> Sets;
+	const auto Get = [&Sets](const char* Name) -> Set& { return Sets.try_emplace(Name, Model(Name)).first->second; };
+	for (const VenueLayout::Item& I : VenueLayout::Make())
+	{
+		if (HasModel(I.Model)) Get(I.Model).Add({I.X, I.Y, I.Z}, {I.ScaleX, I.ScaleY, I.ScaleZ}, {I.Pitch, I.Yaw, I.Roll});
+	}
+	std::vector<NatureLayout::Item> Nature = NatureLayout::Make();
+	if (bCourseRocks)
+	{
+		const std::vector<NatureLayout::Item> Rocks = NatureLayout::CourseRocks();
+		Nature.insert(Nature.end(), Rocks.begin(), Rocks.end());
+	}
+	for (const NatureLayout::Item& I : Nature)
+	{
+		if (HasModel(I.Model->Model)) Get(I.Model->Model).Add({I.X, I.Y, I.Z}, {I.Scale, I.Scale, I.Scale}, {I.Pitch, I.Yaw, I.Roll});
+	}
+#endif
+}
+
+/** Returns true if the scans of WriteLayouts() must stand in the place of the simple rocks. */
+static bool WriteScenery()
 {
 	const Slope::Scenery Kind = Slope::Active().Props;
-	if (Kind == Slope::Scenery::None) return;
+	if (Kind == Slope::Scenery::None) return false;
 	const bool bTrees = Kind == Slope::Scenery::Trees, bIce = Kind == Slope::Scenery::IceSpires;
 	std::vector<Set> Sets;
 	Sets.reserve(6); // Set writes itself when it ends, so it must not move.
@@ -230,8 +260,9 @@ static void WriteScenery()
 		EachProp([&](const Slope::Prop& P) {
 			Sets[static_cast<size_t>(std::floor(P.Turn * 10)) % Sets.size()].Add(Ground(P.X, P.Y), {P.Size, P.Size, P.Size}, {0, P.Turn, 0});
 		});
-		return;
+		return false;
 	}
+	if (HAS_NATURE && Kind == Slope::Scenery::Rocks && HasModel("rock_dome") && HasModel("rock_block") && HasModel("rock_mossy_b")) return true;
 	Set Trunks = Shape("Cylinder", {0.10, 0.05, 0.03});
 	Set Snowy = Shape(bTrees || bIce ? "Cone" : "Sphere", {0.80, 0.84, 0.90});
 	Set Main = bTrees ? Shape("Cone", {0.02, 0.09, 0.05}) : bIce ? Shape("Cone", {0.16, 0.45, 0.70}, "ice") : Shape("Sphere", {0.13, 0.12, 0.12});
@@ -257,6 +288,7 @@ static void WriteScenery()
 			Snowy.Add(Up(1.5), Vec{2.8, 2.1, 2.2} * S, T);
 		}
 	});
+	return false;
 }
 
 static void WriteForest()
@@ -524,7 +556,7 @@ int main(int Count, char** Args)
 	WriteIce();
 	WritePoles();
 	WriteRails();
-	WriteScenery();
+	WriteLayouts(WriteScenery());
 	WriteForest();
 
 	// The rider. Without models it is a box on a box.
