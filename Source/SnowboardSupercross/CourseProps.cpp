@@ -3,6 +3,7 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CourseMesh.h"
+#include "CourseVenue.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -68,9 +69,10 @@ UInstancedStaticMeshComponent* ACourseProps::NewSet(const TCHAR* Shape, const FL
 	return Set;
 }
 
-UInstancedStaticMeshComponent* ACourseProps::NewModel(const TCHAR* Name, bool bMany)
+UInstancedStaticMeshComponent* ACourseProps::NewModel(const TCHAR* Name, bool bMany, bool bScan)
 {
-	const FString Path = FString::Printf(TEXT("/Game/Generated/SM_%s.SM_%s"), Name, Name);
+	const FString Path = bScan ? FString::Printf(TEXT("/Game/Scans/%s.%s"), Name, Name)
+		: FString::Printf(TEXT("/Game/Generated/SM_%s.SM_%s"), Name, Name);
 	UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Model)
 	{
@@ -90,9 +92,16 @@ UInstancedStaticMeshComponent* ACourseProps::NewModel(const TCHAR* Name, bool bM
 
 void ACourseProps::Build()
 {
-	BuildPoles();
-	BuildGates();
-	BuildRails();
+	// The venue has better versions. These simple ones stay for a project without the imported models.
+	if (!ACourseVenue::HasModel(TEXT("finish_arch")))
+	{
+		BuildPoles();
+		BuildGates();
+	}
+	if (!ACourseVenue::HasModel(TEXT("rail_metal")))
+	{
+		BuildRails();
+	}
 	BuildScenery();
 	BuildMountains();
 }
@@ -239,17 +248,40 @@ void ACourseProps::BuildScenery()
 bool ACourseProps::BuildSceneryModels()
 {
 	const Course::Scenery Kind = Course::Active().Props;
-	const TCHAR* const Trees[] = {TEXT("tree_a"), TEXT("tree_b"), TEXT("tree_c")};
+	const TCHAR* const Trees[] = {TEXT("tree_a"), TEXT("tree_b"), TEXT("tree_c"), TEXT("tree_d")};
 	const TCHAR* const Spires[] = {TEXT("ice_a"), TEXT("ice_b"), TEXT("ice_c")};
 	const TCHAR* const Rocks[] = {TEXT("rock_a"), TEXT("rock_b"), TEXT("rock_c")};
 	const TArrayView<const TCHAR* const> Names = Kind == Course::Scenery::Trees ? MakeArrayView(Trees)
 		: Kind == Course::Scenery::IceSpires ? MakeArrayView(Spires) : MakeArrayView(Rocks);
 	TArray<UInstancedStaticMeshComponent*> Sets;
+	TArray<double> Scales;
+	if (Kind == Course::Scenery::Trees)
+	{
+		// The scanned firs look best near the course. The scales make them about 10 m high at size 1, as our own trees.
+		UInstancedStaticMeshComponent* Tall = NewModel(TEXT("fir_tall"), true, true);
+		UInstancedStaticMeshComponent* Mid = NewModel(TEXT("fir_mid"), true, true);
+		if (Tall)
+		{
+			Sets.Add(Tall);
+			Scales.Add(0.80);
+		}
+		if (Mid)
+		{
+			Sets.Add(Mid);
+			Scales.Add(1.10);
+		}
+	}
+	const bool bScans = !Sets.IsEmpty();
 	for (const TCHAR* Name : Names)
 	{
+		if (bScans)
+		{
+			break;
+		}
 		if (UInstancedStaticMeshComponent* Set = NewModel(Name, true))
 		{
 			Sets.Add(Set);
+			Scales.Add(1.0);
 		}
 	}
 	if (Sets.IsEmpty())
@@ -257,10 +289,10 @@ bool ACourseProps::BuildSceneryModels()
 		return false;
 	}
 	// The models have their hit radius of 0.9 m at size 1, so the scale is the size.
-	EachProp([&Sets](const Course::Prop& P, const FVector& Ground)
+	EachProp([&Sets, &Scales](const Course::Prop& P, const FVector& Ground)
 	{
 		const int32 Pick = FMath::FloorToInt32(P.Turn * 10.0) % Sets.Num();
-		Place(Sets[Pick], Ground, FVector(P.Size), FRotator(0.0, P.Turn, 0.0));
+		Place(Sets[Pick], Ground, FVector(P.Size * Scales[Pick]), FRotator(0.0, P.Turn, 0.0));
 	});
 	return true;
 }
@@ -270,6 +302,47 @@ void ACourseProps::BuildMountains()
 	// SnowField shows the mountains. Only the trees on the slopes outside the course are here.
 	const std::vector<CourseMesh::FarTree> Forest = CourseMesh::FarTrees();
 	if (Forest.empty()) return;
+	// Crossed pictures of a complete tree: 6 or 8 triangles each, less than a cone.
+	// First the pictures of the firs that are near the course, so that the forest has one look. The scales are for 10 m.
+	TArray<UInstancedStaticMeshComponent*> FarModels;
+	TArray<double> FarScales;
+	const TPair<const TCHAR*, double> FarFirs[] = {{TEXT("fir_tall_far"), 0.80}, {TEXT("fir_mid_far"), 1.10}};
+	for (const TPair<const TCHAR*, double>& Fir : FarFirs)
+	{
+		if (UInstancedStaticMeshComponent* Set = NewModel(Fir.Key, true, true))
+		{
+			Set->SetCastShadow(false);
+			FarModels.Add(Set);
+			FarScales.Add(Fir.Value);
+		}
+	}
+	const bool bFirs = !FarModels.IsEmpty();
+	for (const TCHAR* Name : {TEXT("tree_a_lod2"), TEXT("tree_b_lod2"), TEXT("tree_c_lod2")})
+	{
+		if (bFirs)
+		{
+			break;
+		}
+		if (UInstancedStaticMeshComponent* Set = NewModel(Name, true))
+		{
+			Set->SetCastShadow(false);
+			FarModels.Add(Set);
+			FarScales.Add(1.0);
+		}
+	}
+	if (!FarModels.IsEmpty())
+	{
+		int32 Count = 0;
+		for (const CourseMesh::FarTree& Tree : Forest)
+		{
+			// Neighbours get different directions.
+			const double Turn = FMath::Fmod(Count * 137.5, 360.0);
+			Place(FarModels[Count % FarModels.Num()], FVector(Tree.Foot.X, Tree.Foot.Y, Tree.Foot.Z) - FVector(0.0, 0.0, 0.2),
+				FVector(Tree.Size * FarScales[Count % FarScales.Num()]), FRotator(0.0, Turn, 0.0));
+			++Count;
+		}
+		return;
+	}
 	UInstancedStaticMeshComponent* Trees = NewSet(TEXT("Cone"), FLinearColor(0.03f, 0.09f, 0.06f));
 	Trees->SetCastShadow(false);
 	for (const CourseMesh::FarTree& Tree : Forest)

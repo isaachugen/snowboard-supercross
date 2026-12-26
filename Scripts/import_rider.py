@@ -1,11 +1,12 @@
 """Puts the skinned rider in the project: Art/rider/rider.glb -> /Game/Generated/SK_Rider.
 
-Runs in the Unreal editor (also with -run=pythonscript), after make_materials.py. It is safe to run it again: a finished
-rider stays. Delete Content/Generated to make it new. It uses no editor subsystems, because the command line has none.
-Search the log for "SNOW ART". An error stops the script, and then the game shows the rider of separate parts.
+One group of Scripts/in_unreal.py, after make_rider_materials.py. It is safe to run it again: a finished rider stays, and
+Scripts/mac.sh removes it first when a file in Art/rider changes. It uses no editor subsystems, because the command line
+has none. Search the log for "SNOW ART". An error stops the script, and then the game shows the rider of separate parts.
 """
 import json
 import os
+import runpy
 
 import unreal
 
@@ -24,24 +25,6 @@ def ir_import(file, folder, name):
         task.set_editor_property(key, value)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     return [str(p).split(".")[0] for p in IrAssets.list_assets(folder, recursive=True, include_folder=False)]
-
-
-def ir_textures():
-    normal, plain = unreal.TextureCompressionSettings.TC_NORMALMAP, unreal.TextureCompressionSettings.TC_DEFAULT
-    made = {}
-    for name, srgb, kind in (("rider_color", True, plain), ("rider_normal", False, normal), ("rider_rough", False, plain),
-                             ("weave_normal", False, normal), ("hair_color", True, plain), ("hair_mask", False, plain)):
-        folder = f"{IR_FOLDER}/Textures"
-        ir_import(name + ".jpg", folder, name)
-        texture = unreal.load_asset(f"{folder}/{name}")
-        if not isinstance(texture, unreal.Texture2D):
-            raise RuntimeError(f"no texture {name} was made")
-        texture.set_editor_property("compression_settings", kind)
-        texture.set_editor_property("srgb", srgb)
-        texture.set_editor_property("flip_green_channel", False)   # The files already use the DirectX direction.
-        IrAssets.save_asset(f"{folder}/{name}")
-        made[name] = texture
-    return made
 
 
 def ir_check(mesh, info):
@@ -75,12 +58,14 @@ def ir_no_nanite(mesh):
 
 
 def import_rider():
+    # The pictures can be new, so import them also here. The materials keep their links.
+    look = runpy.run_path(os.path.join(IR_ROOT, "Scripts", "make_rider_materials.py"), run_name="rider_materials")
+    looks = look["make_rider_materials"](look["import_rider_textures"]())
     if IrAssets.does_asset_exist(IR_FINAL):
         unreal.log("SNOW ART: the skinned rider is ready")
         return
     with open(os.path.join(IR_ART, "rider.json"), encoding="utf-8") as file:
         info = json.load(file)
-    looks = make_rider_materials(ir_textures())
     if IrAssets.does_directory_exist(IR_WORK):
         IrAssets.delete_directory(IR_WORK)   # Left from a run that failed.
     made = ir_import("rider.glb", IR_WORK, "SK_Rider")
@@ -98,5 +83,5 @@ def import_rider():
     unreal.log(f"SNOW ART: the skinned rider is ready: {info['triangles']} triangles, {info['bones']} bones")
 
 
-exec(compile(open(os.path.join(IR_ROOT, "Scripts", "make_rider_materials.py"), encoding="utf-8").read(), "make_rider_materials.py", "exec"))
-import_rider()
+if __name__ == "__main__":
+    import_rider()

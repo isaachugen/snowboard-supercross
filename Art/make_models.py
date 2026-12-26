@@ -1,4 +1,4 @@
-"""Makes all Cornice Rush models again. Our own designs; no textures and no outside files.
+"""Makes all Cornice Rush models again. Our own designs, no outside files.
 
     python Art/make_models.py            (Python with the "bpy" module), or
     blender -b -P Art/make_models.py
@@ -19,7 +19,6 @@ import sys
 import bpy
 import bmesh
 from mathutils import Matrix, Vector, noise
-from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "models")
@@ -27,8 +26,10 @@ OUT = os.path.join(HERE, "models")
 # Linear colours and roughness. The vertex colour makes the ice blue.
 COLORS = {
     "Snow": (0.80, 0.85, 0.92, 0.75),
-    "Ice": (0.80, 0.92, 1.00, 0.18),
+    "Ice": (0.30, 0.58, 0.76, 0.16),
     "Needles": (0.030, 0.108, 0.070, 0.85),
+    "Branch": (0.30, 0.33, 0.30, 0.80),   # Unreal uses tree_color.jpg.
+    "FarTree": (0.30, 0.33, 0.30, 0.85),  # Unreal uses far_color.jpg.
     "Bark": (0.085, 0.045, 0.028, 0.90),
     "Rock": (0.115, 0.105, 0.105, 0.90),
     "Steel": (0.30, 0.32, 0.35, 0.35),
@@ -40,10 +41,17 @@ COLORS = {
     "Cream": (0.82, 0.76, 0.62, 0.55),
     "Navy": (0.012, 0.030, 0.075, 0.55),
     "Teal": (0.010, 0.17, 0.19, 0.55),
-    "Jacket": (0.86, 0.31, 0.015, 0.70),
-    "Trousers": (0.045, 0.040, 0.075, 0.80),
-    "Helmet": (0.78, 0.76, 0.70, 0.30),
-    "Lens": (0.42, 0.055, 0.16, 0.10),
+    # The rider: muted colours of real outdoor clothes. The first five use the cloth texture.
+    "Jacket": (0.46, 0.185, 0.040, 0.82),
+    "Panel": (0.030, 0.036, 0.048, 0.80),
+    "Trousers": (0.115, 0.100, 0.076, 0.86),
+    "Glove": (0.020, 0.021, 0.024, 0.72),
+    "Tube": (0.055, 0.095, 0.105, 0.90),
+    "Accent": (0.56, 0.13, 0.025, 0.60),
+    "Boot": (0.040, 0.041, 0.045, 0.62),
+    "Sole": (0.38, 0.36, 0.32, 0.75),
+    "Helmet": (0.52, 0.51, 0.48, 0.42),
+    "Lens": (0.20, 0.050, 0.035, 0.07),
 }
 
 
@@ -57,9 +65,16 @@ class Model:
     def __init__(self, name, sharp=40.0):
         self.name, self.sharp = name, sharp
         self.points, self.shades, self.faces, self.mats = [], [], [], []
+        self.uvs, self.normals = {}, {}  # Face number: UVs. Point number: a fixed normal.
 
-    def add(self, points, faces, mat, shade=1.0, at=None):
+    def add(self, points, faces, mat, shade=1.0, at=None, uvs=None, normals=None):
         first = len(self.points)
+        if uvs:
+            for index, f in enumerate(faces):
+                self.uvs[len(self.faces) + index] = [uvs[i] for i in f]
+        if normals:
+            for index, n in enumerate(normals):
+                self.normals[first + index] = n
         for index, p in enumerate(points):
             p = Vector(p)
             self.points.append(at @ p if at else p)
@@ -147,18 +162,28 @@ class Model:
             poly.use_smooth = True
         layer = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
         for i, s in enumerate(self.shades):
-            r, g, b = s if isinstance(s, tuple) else (s, s, s)
-            layer.data[i].color = (min(1, r), min(1, g), min(1, b), 1.0)
+            r, g, b, a = (tuple(s) + (1.0,))[:4] if isinstance(s, tuple) else (s, s, s, 1.0)
+            layer.data[i].color = (min(1, r), min(1, g), min(1, b), min(1, a))
         mesh.color_attributes.active_color = layer
         mesh.color_attributes.render_color_index = 0
-        # Simple box UVs: 1 unit = 1 m. Nothing uses them now, but tangents need them.
+        # Simple box UVs: 1 unit = 1 m.
         uv = mesh.uv_layers.new(name="UVMap")
         for poly in mesh.polygons:
             n = [abs(c) for c in poly.normal]
             keep = [(1, 2), (0, 2), (0, 1)][n.index(max(n))]
+            own = self.uvs.get(poly.index)
+            if own:
+                # finish() turns the face, so its UVs turn too.
+                for loop, value in zip(poly.loop_indices, reversed(own)):
+                    uv.data[loop].uv = value
+                continue
             for loop in poly.loop_indices:
                 p = mesh.vertices[mesh.loops[loop].vertex_index].co
                 uv.data[loop].uv = (p[keep[0]], p[keep[1]])
+        if self.normals:
+            fixed = mesh.attributes.new("Fixed", "FLOAT_VECTOR", "POINT")
+            for i, n in self.normals.items():
+                fixed.data[i].vector = (n[0], -n[1], n[2])
         bm = bmesh.new()
         bm.from_mesh(mesh)
         bmesh.ops.triangulate(bm, faces=bm.faces[:], quad_method="BEAUTY", ngon_method="BEAUTY")
@@ -169,6 +194,10 @@ class Model:
             mesh.set_sharp_from_angle(angle=math.radians(self.sharp))
             self.soften_snow(mesh)
         mesh.validate()
+        if self.normals:
+            # A zero normal means: calculate it from the faces.
+            mesh.normals_split_custom_set_from_vertices([tuple(d.vector) for d in mesh.attributes["Fixed"].data])
+            mesh.attributes.remove(mesh.attributes["Fixed"])
         obj = bpy.data.objects.new(self.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
         return obj
@@ -211,7 +240,7 @@ def turn(axis, degrees):
 
 # ---------------------------------------------------------------- Trees
 
-def mound(m, rng, radius=0.95, top=0.42, deep=-0.9, n=10):
+def mound(m, rng, radius=0.95, top=0.36, deep=-0.9, n=10):
     """Snow around the foot. Its size shows the hit radius, 0.9 m at size 1. It goes below the ground for slopes."""
     bumps = [rng.uniform(0.9, 1.1) for _ in range(n)]
     rings = []
@@ -221,86 +250,189 @@ def mound(m, rng, radius=0.95, top=0.42, deep=-0.9, n=10):
     m.rings(rings, "Snow", caps=(False, True), shade=[0.75, 0.88, 1, 1])
 
 
-def tier(m, rng, center, radius, rise, droop, spikes, snow, phase):
-    """One ring of branches: a star that hangs down, dark below, with a smaller star of snow on top."""
-    n = spikes * 2
-    tips, mids, snow_out, snow_mid = [], [], [], []
-    for i in range(n):
-        a = phase + 2 * math.pi * (i + rng.uniform(-0.22, 0.22)) / n
-        tip = i % 2 == 0
-        r = radius * (rng.uniform(0.88, 1.12) if tip else rng.uniform(0.58, 0.70))
-        z = -droop * (rng.uniform(0.85, 1.25) if tip else rng.uniform(0.25, 0.45))
-        d = Vector((math.cos(a), math.sin(a), 0))
-        tips.append(center + d * r + Vector((0, 0, z)))
-        mids.append(center + d * r * 0.52 + Vector((0, 0, lerp(rise, z, 0.42) + (0.05 if tip else -0.04) * radius)))
-        k = snow * (rng.uniform(0.74, 0.90) if tip else rng.uniform(0.62, 0.80))
-        up = 0.055 * radius + 0.04
-        # The edge of the snow goes into the branches, so no gap shows.
-        edge = lerp(mids[-1], tips[-1], max(0.0, (k - 0.52) / 0.48))
-        snow_out.append(edge + Vector((0, 0, -0.02)))
-        snow_mid.append(center + d * r * 0.46 * min(1, k + 0.3) + Vector((0, 0, lerp(rise, z, 0.36) + 0.05 * radius + up)))
-    apex = center + Vector((0, 0, rise))
-    under = center + Vector((0, 0, rise * 0.15))
-    points = tips + mids + [apex, under]
+COLUMNS, ROWS = 3, 2  # Branches in tree_color.jpg, from little snow to much snow. See make_foliage.py.
+
+
+def branch_uv(cell, side, t):
+    """Side -1 to 1 across the branch, t 0 to 1 along it."""
+    column, row = cell % COLUMNS, cell // COLUMNS
+    return ((column + 0.5 + 0.49 * side) / COLUMNS, (row + 0.015 + 0.965 * t) / ROWS)
+
+
+def branch(m, rng, foot, yaw, length, pitch, cell, segments, axis, dark, pad=False, wide=0.33, fold=None):
+    """A branch bends down below its snow and up at the tip. The twigs hang at both sides, like a roof."""
+    out = Vector((math.cos(yaw), math.sin(yaw), 0))
+    flat = Vector((-out.y, out.x, 0))
+    fold = fold if fold is not None else rng.uniform(0.55, 0.95)
+    sag, lift = rng.uniform(0.10, 0.22), rng.uniform(0.05, 0.16)
+    points, uvs, shades, normals, spine = [], [], [], [], []
+    for k in range(segments + 1):
+        t = k / segments
+        p = foot + out * (length * t * math.cos(pitch)) + Vector((0, 0, length * (t * math.sin(pitch) - sag * math.sin(math.pi * min(1, t * 1.15)) + lift * t ** 3)))
+        spine.append(p)
+        half = wide * length
+        for side in (-1, 0, 1):
+            q = p + (flat * side * math.cos(fold) + Vector((0, 0, -abs(side) * math.sin(fold)))) * half
+            points.append(q)
+            uvs.append(branch_uv(cell, side, t))
+            shades.append(dark * lerp(0.42, 1.0, min(1, t * 1.5)) * (1.0 if side else 0.92))
+            away = q - axis
+            away.z = 0
+            n = (away.normalized() if away.length > 0.05 else out) * 0.75 + Vector((0, 0, 0.62)) + flat * side * 0.35
+            normals.append(n.normalized())
     faces = []
-    for i in range(n):
-        j = (i + 1) % n
-        faces += [(i, j, n + j, n + i), (n + i, n + j, 2 * n), (j, i, 2 * n + 1)]
-    m.add(points, faces, "Needles", [1.0 if i % 2 == 0 else 0.56 for i in range(n)] + [0.5] * n + [0.4, 0.13])
-    if snow > 0:
-        faces = []
-        for i in range(n):
-            j = (i + 1) % n
-            faces += [(i, j, n + j, n + i), (n + i, n + j, 2 * n)]
-        m.add(snow_out + snow_mid + [apex + Vector((0, 0, 0.05 * radius + 0.05))], faces, "Snow",
-              [0.78] * n + [1.0] * (n + 1))
+    for k in range(segments):
+        a, b = k * 3, (k + 1) * 3
+        faces += [(a, b, b + 1, a + 1), (a + 1, b + 1, b + 2, a + 2)]
+    m.add(points, faces, "Branch", shades, uvs=uvs, normals=normals)
+    if pad:
+        # A cushion of snow on the branch.
+        first, last = rng.uniform(0.15, 0.40), rng.uniform(0.74, 0.97)
+        steps, across = 6, 4
+        rings, soft = [], []
+        for k in range(steps):
+            u = k / (steps - 1)
+            t = lerp(first, last, u)
+            x = t * segments
+            i = min(segments - 1, int(x))
+            p = spine[i].lerp(spine[i + 1], x - i)
+            body = math.sin(math.pi * lerp(0.05, 0.95, u)) ** 0.7
+            half = wide * length * body * rng.uniform(0.26, 0.52)
+            high = min(0.15, 0.07 + 0.05 * length) * body * rng.uniform(0.8, 1.25)
+            shift = rng.uniform(-0.15, 0.15) * half
+            for c in range(across):
+                side = c / (across - 1) * 2 - 1
+                drop = abs(side) * half * math.sin(fold) * 0.92
+                z = high * (1 - abs(side) ** 2.2) - drop - (0.035 if abs(side) == 1 else 0) + rng.uniform(-0.015, 0.015)
+                if k in (0, steps - 1):
+                    z = -drop - 0.02
+                rings.append(p + flat * (side * half * math.cos(fold) + shift) + Vector((0, 0, z)))
+                soft.append(0.80 if abs(side) == 1 else 1.0)
+        faces = [(k * across + c, (k + 1) * across + c, (k + 1) * across + c + 1, k * across + c + 1) for k in range(steps - 1) for c in range(across - 1)]
+        m.add(rings, faces, "Snow", soft)
 
 
-def tree(name, seed, height, width, tiers, spikes, snow, first=1.5, lean=0.0, curve=1.0, trunk=0.24):
+def conifer(name, seed, height, reach, first=1.35, whorl=0.42, per=6, snow=0.5, lean=0.0, thin=0.0, light=False):
+    """A spruce from single branches. Light = the version for the middle distance."""
     rng = random.Random(seed)
-    m = Model(name, sharp=62)
+    m = Model(name, sharp=80)
+    bend = rng.uniform(0, 6.28)
 
     def spine(z):
         t = max(0.0, z) / height
-        return Vector((lean * t * t, lean * 0.25 * t * t, z))
+        x = lean * t ** 1.6 + 0.10 * math.sin(t * 5 + bend) * t
+        return Vector((x, 0.08 * math.sin(t * 4 + 2 * bend) * t, z))
 
-    m.rings([[spine(z) + Vector((r * math.cos(2 * math.pi * i / 6), r * math.sin(2 * math.pi * i / 6), 0)) for i in range(6)]
-             for z, r in ((-0.6, trunk * 1.25), (first + 0.8, trunk * 0.9), (height * 0.9, 0.05))], "Bark", caps=(False, False))
-    mound(m, rng)
-    for i in range(tiers):
-        t = i / (tiers - 1)
-        z = lerp(first, height * 0.88, t ** 0.92)
-        r = width * (1 - t) ** curve + 0.34
-        r *= rng.uniform(0.93, 1.07)
-        gap = (height - first) / tiers
-        tier(m, rng, spine(z), r, gap * lerp(1.15, 1.35, t), 0.30 * r, max(5, round(spikes * lerp(1, 0.62, t))), snow, rng.uniform(0, 6.28))
-    m.rings([[spine(height + z) + Vector((r * math.cos(2 * math.pi * i / 5), r * math.sin(2 * math.pi * i / 5), 0)) for i in range(5)]
-             for z, r in ((-0.55, 0.16), (-0.1, 0.13), (0.15, 0.03))], "Snow")
+    girth = 0.017 * height
+    sides, levels = (4, 3) if light else (8, 7)
+    rings = []
+    for k in range(levels):
+        t = k / (levels - 1)
+        z = lerp(-0.7, height * 0.97, t)
+        r = girth * (1 - 0.93 * t) * (1.25 if k == 0 else 1)
+        c = spine(z)
+        rings.append([Vector((c.x + r * math.cos(2 * math.pi * i / sides), c.y + r * math.sin(2 * math.pi * i / sides), z)) for i in range(sides)])
+    m.rings(rings, "Bark", caps=(False, False), shade=[0.8] * levels)
+    mound(m, rng, n=6 if light else 12)
+
+    holes = [(rng.uniform(0.15, 0.75) * height, rng.uniform(0, 6.28)) for _ in range(3)]  # Places with few branches.
+    z = first
+    turn_now = rng.uniform(0, 6.28)
+    step = whorl * (1.9 if light else 1.0)
+    while z < height - 0.35:
+        t = (z - first) / (height - first)
+        count = max(3, round(per * (1 - 0.35 * t))) - (1 if light and t < 0.7 else 0)
+        size = reach * (1 - t) ** 0.80 * (0.80 + 0.20 * min(1, t * 6)) + 0.30
+        turn_now += 2.4
+        for b in range(count):
+            yaw = turn_now + 2 * math.pi * (b + rng.uniform(-0.28, 0.28)) / count
+            if rng.random() < thin:
+                continue
+            length = size * rng.uniform(0.74, 1.16)
+            for hole_z, hole_yaw in holes:
+                if abs(z - hole_z) < 0.7 and math.cos(yaw - hole_yaw) > 0.7:
+                    length *= 0.60
+            pitch = math.radians(lerp(-20, 42, t ** 1.3) + rng.uniform(-9, 9))
+            level = z + rng.uniform(-0.45, 0.45) * step
+            cell = min(5, max(0, int(rng.gauss(snow * 5 + 1.2, 1.1))))
+            pad = not light and length > 0.55 and rng.random() < 0.25 + 0.45 * snow
+            branch(m, rng, spine(level) , yaw, length * (1.12 if light else 1.0), pitch, cell, 2 if light else 3, spine(level), lerp(0.72, 1.0, t), pad,
+                   wide=0.50 if light else 0.40)
+            if length > (1.0 if light else 0.45):
+                # Short branches close to the stem fill the middle.
+                branch(m, rng, spine(level + 0.5 * step), yaw + rng.uniform(0.3, 0.7), length * 0.62, pitch - 0.10, rng.choice((0, 0, 1)), 1, spine(level), 0.62, False, wide=0.50, fold=0.7)
+        z += step * lerp(1.0, 0.72, t)
+    # The top: steep small branches and a cap of snow.
+    for b in range(6 if light else 9):
+        part = b / (5 if light else 8)
+        foot = spine(height - 0.85 + 0.45 * part)
+        branch(m, rng, foot, 2.4 * b, 0.42 - 0.10 * part, math.radians(lerp(40, 86, part)), 1 if snow < 0.6 else 3, 1, foot, 1.0, False, wide=0.26, fold=0.5)
     return m
+
+
+def far_tree(name, index, height):
+    """Three crossed pictures of the complete tree, for the far distance."""
+    m = Model(name)
+    half = height / 4
+    for k in range(3):
+        a = math.pi * k / 3 + 0.2
+        d = Vector((math.cos(a), math.sin(a), 0))
+        points = [d * -half, d * half, d * half + Vector((0, 0, height)), d * -half + Vector((0, 0, height))]
+        u0, u1 = index / 4 + 0.002, (index + 1) / 4 - 0.002
+        uvs = [(u0, 0.003), (u1, 0.003), (u1, 0.997), (u0, 0.997)]
+        normals = [(-d * 0.6 + Vector((0, 0, 0.7))).normalized(), (d * 0.6 + Vector((0, 0, 0.7))).normalized()]
+        m.add(points, [(0, 1, 2, 3)], "FarTree", uvs=uvs, normals=[normals[0], normals[1], normals[1], normals[0]])
+    return m
+
+
+TREES = {
+    "tree_a": dict(seed=3, height=10.6, reach=2.15, snow=0.42),
+    "tree_b": dict(seed=12, height=12.6, reach=1.55, snow=0.62, whorl=0.40, per=6),
+    "tree_c": dict(seed=27, height=9.2, reach=2.3, snow=0.25, lean=0.55, thin=0.20, whorl=0.46),
+    "tree_d": dict(seed=41, height=6.4, reach=1.75, snow=0.85, whorl=0.34, per=7, first=0.9),
+}
+
+
+def trees():
+    made = []
+    for index, (name, look) in enumerate(TREES.items()):
+        made += [conifer(name, **look), conifer(name + "_lod1", light=True, **look), far_tree(name + "_lod2", index, look["height"])]
+    return made
 
 
 # ---------------------------------------------------------------- Ice and rock
 
 def crystal(m, rng, foot, height, radius, lean, sides=6):
-    """A tall ice blade with flat sides and an off-centre tip."""
-    phase = rng.uniform(0, 6.28)
-    wide = [rng.uniform(0.75, 1.2) for _ in range(sides)]
-    bend = Vector(lean)
-
-    def ring(t, k):
-        return [Vector(foot) + bend * (t ** 1.3) + Vector((radius * k * wide[i] * math.cos(phase + 2 * math.pi * i / sides),
-                radius * k * wide[(i + 1) % sides] * math.sin(phase + 2 * math.pi * i / sides) * 0.85, height * t + (rng.uniform(-0.03, 0.03) * height if t > 0.1 else 0)))
-                for i in range(sides)]
-
-    rings = [ring(0.0, 1.0), ring(0.28, 0.90), ring(0.60, 0.64), ring(0.85, 0.32), ring(1.0, 0.03)]
-    rings[0] = [p - Vector((0, 0, 1.0)) for p in rings[0]]
-    m.rings(rings, "Ice", caps=(False, True),
-            shade=[(0.03, 0.14, 0.36), (0.07, 0.28, 0.56), (0.20, 0.50, 0.76), (0.50, 0.77, 0.92), (0.95, 0.99, 1.0)])
+    """A tall ice blade: flat broken sides, small steps and an off-centre tip."""
+    phase, n, rows = rng.uniform(0, 6.28), 18, 13
+    planes = [(phase + 2 * math.pi * (i + rng.uniform(-0.25, 0.25)) / sides, rng.uniform(0.74, 0.98), rng.uniform(-0.10, 0.10)) for i in range(sides)]
+    bend, shift = Vector(lean), Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
+    tip = (rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3))
+    rings, shades = [], []
+    for k in range(rows):
+        t = k / (rows - 1)
+        size = radius * ((1 - t) ** 0.62 * 0.96 + 0.035)
+        ring = []
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            far = 1.12
+            for side, near, tilt in planes:
+                c = math.cos(a - side)
+                if c > 0.05:
+                    far = min(far, (near + tilt * math.sin(t * 7 + side)) / c)
+            spot = Vector((math.cos(a) * 1.3, math.sin(a) * 1.3, height * t * 1.1)) + shift
+            far *= 1 + 0.10 * noise.noise(spot) + 0.05 * noise.noise(spot * 3.1)
+            z = height * t - (1.0 if k == 0 else 0) + height * 0.030 * noise.noise(spot * 1.7) * (k > 0)
+            ring.append(Vector(foot) + bend * (t ** 1.3) + Vector((size * far * math.cos(a) + tip[0] * size * t, size * far * math.sin(a) * 0.88 + tip[1] * size * t, z)))
+        rings.append(ring)
+        # Alpha is the thickness for the light inside the ice: 1 = 0.8 m or more.
+        shades.append(tuple(lerp(low, high, t ** 1.4) for low, high in ((0.55, 1.0), (0.70, 1.0), (0.82, 1.0))) + (min(1, size / 0.8),))
+    m.rings(rings, "Ice", caps=(False, True), shade=shades)
 
 
 def spire(name, seed, blades, base=1.35):
     rng = random.Random(seed)
-    m = Model(name, sharp=22)
+    m = Model(name, sharp=24)
     for foot, height, radius, lean in blades:
         crystal(m, rng, foot, height, radius, lean, sides=6 if height > 4 else 5)
     n = 12
@@ -311,24 +443,36 @@ def spire(name, seed, blades, base=1.35):
     return m
 
 
-def rock(name, seed, lumps, faces=230):
-    """Balls cut by random flat planes, with thick snow on the faces that look up."""
+def rock(name, seed, lumps, faces):
+    """Broken stone: balls cut by planes in three main directions, with layers and small breaks.
+    The material puts snow on the faces that look up."""
     rng = random.Random(seed)
-    m = Model(name, sharp=16)
+    m = Model(name, sharp=32)
+    bpy.ops.object.select_all(action="DESELECT")
+    # Real rock breaks along a few directions.
+    # The first one is almost level, like the layers in the picture.
+    a = rng.uniform(0, math.pi)
+    grain = [Vector((rng.uniform(-0.14, 0.14), rng.uniform(-0.14, 0.14), 1)).normalized(), Vector((math.cos(a), math.sin(a), 0.12)), Vector((-math.sin(a), math.cos(a), -0.1))]
     for center, size in lumps:
         bm = bmesh.new()
-        bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+        bmesh.ops.create_icosphere(bm, subdivisions=5, radius=1.0)
         cuts = []
-        for _ in range(15):
-            d = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 0.8))).normalized()
-            cuts.append((d, rng.uniform(0.62, 0.88)))
+        for k in range(20):
+            wild = Vector((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))).normalized()
+            d = (grain[k % 3] * rng.choice((-1, 1)) + wild * (0.60 if k < 11 else 2.5)).normalized()
+            cuts.append((d, rng.uniform(0.60, 0.90)))
         shift = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
+        shade = {}
         for v in bm.verts:
             for d, far in cuts:
                 over = v.co.dot(d) - far
                 if over > 0:
                     v.co -= d * over
-            v.co *= 1 + 0.07 * noise.noise(v.co * 2.6 + shift)
+            layer = v.co.dot(grain[0]) * 5.5 + 1.2 * noise.noise(v.co * 1.4 + shift)
+            step = layer - math.floor(layer)
+            crack = max(0.0, 1 - abs(step - 0.5) * 9)          # Narrow lines between the layers.
+            rough = noise.noise(v.co * 3.0 + shift) * 0.055 + noise.noise(v.co * 8.0 + shift) * 0.022
+            v.co *= 1 + rough + 0.055 * (math.floor(layer) % 2) - 0.05 * crack
             v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2])) + Vector(center)
         mesh = bpy.data.meshes.new("work")
         bm.to_mesh(mesh)
@@ -339,66 +483,11 @@ def rock(name, seed, lumps, faces=230):
         less.ratio = min(1.0, faces / len(mesh.polygons))
         mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
         bpy.data.objects.remove(obj)
-
         points = [v.co.copy() for v in mesh.vertices]
-        polys = [tuple(p.vertices) for p in mesh.polygons]
         low = min(p.z for p in points)
-        shade = [lerp(0.55, 1.0, min(1, max(0, (p.z - low) / (2 * size[2])))) for p in points]
-        m.add(points, polys, "Rock", shade)
-
+        m.add(points, [tuple(p.vertices) for p in mesh.polygons], "Rock", [lerp(0.60, 1.0, min(1, max(0, (p.z - low) / (1.6 * size[2])))) for p in points])
         bpy.data.meshes.remove(mesh)
-
-    # Snow lies on top of all lumps together.
-    tree_of_faces = BVHTree.FromPolygons(m.points, m.faces)
-
-    def surface(x, y):
-        hit, normal, _, _ = tree_of_faces.ray_cast(Vector((x, y, 50)), Vector((0, 0, -1)))
-        return (hit.z, normal.z) if hit else (None, 0.0)
-
-    for center, size in lumps:
-        snow_cap(m, rng, surface, center, size)
     return m
-
-
-def snow_cap(m, rng, surface, center, size, around=14):
-    """A thick round cushion. It ends where the rock becomes steep, and its edge is inside the rock."""
-    best = max(((surface(center[0] + a * size[0] * 0.12, center[1] + b * size[1] * 0.12)[0] or -9, a, b)
-                for a in range(-3, 4) for b in range(-3, 4)), key=lambda e: e[0])
-    top, cx, cy = best[0], center[0] + best[1] * size[0] * 0.08, center[1] + best[2] * size[1] * 0.08
-    if top > center[2] + size[2] * 1.05:
-        return  # The top of this lump is inside another lump.
-    reach = []
-    for i in range(around):
-        a = 2 * math.pi * i / around
-        far = 0.0
-        for step in range(1, 40):
-            r = step * 0.04
-            z, up = surface(cx + r * math.cos(a), cy + r * math.sin(a))
-            if z is None or top - z > 0.72 * r + 0.10 or z - top > 0.4:
-                break
-            far = r
-        reach.append(min(far, 0.95 * max(size[0], size[1])))
-    for _ in range(3):
-        reach = [(reach[i - 1] + 2 * reach[i] + reach[(i + 1) % around]) / 4 for i in range(around)]
-    if max(reach) < 0.25:
-        return
-    thick = 0.10 + 0.13 * min(size[0], size[1])
-    rings = []
-    for part, lift in ((1.05, -0.10), (1.07, 0.35), (0.92, 0.80), (0.62, 1.0), (0.28, 1.08)):
-        ring = []
-        for i in range(around):
-            a = 2 * math.pi * i / around
-            x, y = cx + reach[i] * part * math.cos(a), cy + reach[i] * part * math.sin(a)
-            z = surface(x, y)[0]
-            low = top - 0.72 * reach[i] * part - 0.1
-            z = low if z is None else max(z, low)
-            ring.append(Vector((x, y, z + thick * lift)))
-        rings.append(ring)
-    for ring in rings[1:]:  # Round off bumps of the rock below.
-        old = [p.z for p in ring]
-        for i in range(around):
-            ring[i].z = max(old[i], (old[i - 1] + old[i] + old[(i + 1) % around]) / 3)
-    m.rings(rings, "Snow", caps=(False, True), shade=[0.72, 0.86, 1, 1, 1])
 
 
 # ---------------------------------------------------------------- Course objects
@@ -662,11 +751,11 @@ def snowboard():
         for j in range(k - 1):
             y = (across[j] + across[j + 1]) / 2
             faces.append((a + j, a + j + 1, b + j + 1, b + j))  # Base.
-            mats.append("Orange" if (abs(x) < 0.45) == (j in (1, 2, 3)) else "Navy")
+            mats.append("Accent" if (abs(x) < 0.45) == (j in (1, 2, 3)) else "Navy")
             faces.append((a + k + j, b + k + j, b + k + j + 1, a + k + j + 1))  # Top.
-            top = "Teal"
+            top = "Panel"
             if x > 0.52:
-                top = "Orange"
+                top = "Accent"
             elif x < -0.60:
                 top = "Navy"
             elif j == 2 or 0.40 < x < 0.52:
@@ -692,7 +781,7 @@ def snowboard():
         for z, w, d in ((0.0, 0.060, 0.030), (0.08, 0.062, 0.034), (0.18, 0.056, 0.030), (0.245, 0.034, 0.018)):
             rings.append([(-0.012 + 0.0, -w, z), (0.010, -w * 0.96, z), (-0.008 - d * 0.35, -w * 0.35, z), (-0.008 - d * 0.35, w * 0.35, z), (0.010, w * 0.96, z),
                           (-0.012, w, z), (-0.028 - d * 0.35, w * 0.4, z), (-0.028 - d * 0.35, -w * 0.4, z)])
-        m.rings([r[::-1] for r in rings][::1], "Orange", at=back)
+        m.rings([r[::-1] for r in rings][::1], "Dark", at=back)
         # Straps over the ankle and the toes.
         for x, high, wide in ((0.035, 0.125, 0.045), (0.125, 0.098, 0.034)):
             half = 0.062
@@ -701,7 +790,7 @@ def snowboard():
             for y, z in arc:
                 n = Vector((y, z - 0.05)).normalized() * 0.012
                 rings.append([(x - wide / 2, y, z), (x + wide / 2, y, z), (x + wide / 2, y + n.x, z + n.y), (x - wide / 2, y + n.x, z + n.y)])
-            m.rings([r[::-1] for r in rings], ["Dark", "Orange", "Dark", "Dark", "Dark"], at=at)
+            m.rings([r[::-1] for r in rings], ["Dark", "Accent", "Dark", "Dark", "Dark"], at=at)
     return m
 
 
@@ -710,23 +799,82 @@ def boot():
     m = Model("rider_boot", sharp=50)
     def foot(z, back, front, half, power=2.6):
         ring = []
-        for i in range(16):
-            a = 2 * math.pi * i / 16
+        for i in range(24):
+            a = 2 * math.pi * i / 24
             c, s = math.cos(a), math.sin(a)
             wide = half * (1.0 if c > -0.2 else 0.88)
             ring.append((lerp(back, front, 0.5) + (front - back) / 2 * math.copysign(abs(c) ** (2 / power), c), wide * math.copysign(abs(s) ** (2 / power), s), z))
         return ring
-    m.rings([foot(-0.100, -0.092, 0.190, 0.048), foot(-0.092, -0.098, 0.198, 0.054), foot(-0.070, -0.098, 0.200, 0.055)], "Cream")
+    m.rings([foot(-0.100, -0.092, 0.190, 0.048), foot(-0.092, -0.098, 0.198, 0.054), foot(-0.070, -0.098, 0.200, 0.055)], "Sole")
     m.rings([foot(-0.072, -0.094, 0.194, 0.051), foot(-0.045, -0.094, 0.192, 0.052), foot(-0.018, -0.092, 0.165, 0.050), foot(0.008, -0.088, 0.105, 0.050), foot(0.040, -0.082, 0.078, 0.052, 2.2),
-             foot(0.10, -0.076, 0.074, 0.056, 2.1), foot(0.15, -0.076, 0.078, 0.060, 2.0), foot(0.155, -0.060, 0.062, 0.046, 2.0)], ["Navy", "Navy", "Navy", "Teal", "Teal", "Navy", "Navy"])
+             foot(0.10, -0.076, 0.074, 0.056, 2.1), foot(0.15, -0.076, 0.078, 0.060, 2.0), foot(0.155, -0.060, 0.062, 0.046, 2.0)], ["Boot", "Boot", "Boot", "Boot", "Boot", "Boot", "Boot"])
     for z, x in ((-0.002, 0.118), (0.022, 0.092), (0.055, 0.080), (0.090, 0.078)):
-        m.box((x, 0, z), (0.018, 0.055, 0.010), "Cream", at=None)
+        m.box((x, 0, z), (0.018, 0.055, 0.010), "Sole", at=None)
     return m
 
 
-def limb(name, levels, mat, n=12, sharp=60, power=2.2, extra=None):
-    m = Model(name, sharp=sharp)
-    m.stack(levels, mat, n=n, power=power)
+def fabric(m, levels, mats, folds, n=24, rows=3, power=2.2, seed=1, slant=0.5):
+    """Cloth around Z: a smooth curve through the levels with real folds. Folds: (z, depth in metres) points.
+    The UVs go around and along, 1 unit = 0.4 m, so that the cloth texture has no seams."""
+    levels = [(tuple(level) + (0.0, 0.0))[:5] for level in levels]
+    if not isinstance(mats, (list, tuple)):
+        mats = [mats] * (len(levels) - 1)
+    curve, slots = [], []
+    for i in range(len(levels) - 1):
+        a, b, c, d = levels[max(0, i - 1)], levels[i], levels[i + 1], levels[min(len(levels) - 1, i + 2)]
+        long = abs(c[0] - b[0]) > 0.022
+        steps = rows if long else 1
+        for k in range(steps):
+            t = k / steps
+            if long:
+                # Catmull-Rom, but the tight ends do not pull the curve.
+                curve.append([0.5 * (2 * q + (u - p) * t + (2 * p - 5 * q + 4 * u - v) * t * t + (3 * q - p - 3 * u + v) * t ** 3) if abs(a[0] - b[0]) > 0.022 and abs(c[0] - d[0]) > 0.022
+                              else lerp(q, u, t) + 0.25 * t * (1 - t) * abs(u - q) * (1 if j in (1, 2) else 0) for j, (p, q, u, v) in enumerate(zip(a, b, c, d))])
+            else:
+                curve.append(list(b))
+            slots.append(mats[i])
+    curve.append(list(levels[-1]))
+
+    def depth(z):
+        best = 0.0
+        pairs = sorted(folds)
+        for (z0, d0), (z1, d1) in zip(pairs, pairs[1:]):
+            if z0 <= z <= z1:
+                best = lerp(d0, d1, (z - z0) / (z1 - z0))
+        return best
+
+    shift = Vector((seed * 7.3, seed * 3.1, seed * 5.7))
+    points, shades, uvs = [], [], []
+    for z, rx, ry, cx, cy in curve:
+        deep = depth(z)
+        for i in range(n):
+            a = 2 * math.pi * i / n
+            c, d = math.cos(a), math.sin(a)
+            # Long folds that go around the limb at an angle. Thick tops and narrow valleys.
+            spot = Vector((c * 0.9, d * 0.9, z * 15 + slant * 1.6 * math.sin(a + seed))) + shift
+            fold = 1 - min(1, abs(noise.noise(spot)) * 3.2)
+            fold = 0.75 * (0.45 - fold ** 1.5) + 0.35 * noise.noise(spot * 2.1)
+            grow = deep * fold * 1.6
+            points.append((cx + (rx + grow) * math.copysign(abs(c) ** (2 / power), c), cy + (ry + grow) * math.copysign(abs(d) ** (2 / power), d), z))
+            shades.append(1.0 - min(0.38, max(0.0, -fold) * 0.75 * min(1, deep / 0.006)))
+    around = max(1, round(2 * math.pi * max(level[1] for level in levels) / 0.4 * 2)) / 2
+    faces, kinds = [], []
+    count = len(curve)
+    for k in range(count - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            face = (k * n + i, k * n + j, (k + 1) * n + j, (k + 1) * n + i)
+            m.uvs[len(m.faces) + len(faces)] = [(u / n * around, curve[row][0] / 0.4) for u, row in ((i, k), (i + 1, k), (i + 1, k + 1), (i, k + 1))]
+            faces.append(face)
+            kinds.append(slots[k])
+    faces += [tuple(reversed(range(n))), tuple((count - 1) * n + i for i in range(n))]
+    kinds += [slots[0], slots[-1]]
+    m.add(points, faces, kinds, shades)
+
+
+def limb(name, levels, mat, folds, n=24, power=2.2, extra=None, seed=1):
+    m = Model(name, sharp=100)
+    fabric(m, levels, mat, folds, n=n, power=power, seed=seed)
     if extra:
         extra(m)
     return m
@@ -734,71 +882,68 @@ def limb(name, levels, mat, n=12, sharp=60, power=2.2, extra=None):
 
 def pelvis():
     """Pivot in the middle between the hip joints."""
-    m = Model("rider_pelvis", sharp=60)
-    m.stack([(-0.135, 0.055, 0.075), (-0.115, 0.095, 0.135), (-0.05, 0.128, 0.182), (0.02, 0.118, 0.172), (0.07, 0.095, 0.145), (0.11, 0.070, 0.115)],
-            "Trousers", n=16, power=2.5)
+    m = Model("rider_pelvis", sharp=100)
+    fabric(m, [(-0.135, 0.055, 0.075), (-0.115, 0.095, 0.135), (-0.05, 0.128, 0.182), (0.02, 0.118, 0.172), (0.07, 0.095, 0.145), (0.11, 0.070, 0.115)],
+            "Trousers", [(-0.14, 0.002), (-0.05, 0.010), (0.06, 0.006), (0.11, 0.0)], n=28, power=2.4, seed=4)
     return m
 
 
 def torso():
     """Pivot at the waist. The neck is at 0.47 and the shoulder joints are at 0.39, 0.19 to each side."""
-    m = Model("rider_torso", sharp=55)
-    m.stack([(-0.125, 0.132, 0.180), (-0.14, 0.152, 0.202), (-0.105, 0.155, 0.205), (-0.04, 0.143, 0.190), (0.05, 0.130, 0.176, 0.004), (0.16, 0.138, 0.190, 0.008), (0.27, 0.142, 0.205, 0.006),
+    m = Model("rider_torso", sharp=75)
+    fabric(m, [(-0.125, 0.132, 0.180), (-0.14, 0.152, 0.202), (-0.105, 0.155, 0.205), (-0.04, 0.143, 0.190), (0.05, 0.130, 0.176, 0.004), (0.16, 0.138, 0.190, 0.008), (0.245, 0.141, 0.202, 0.006), (0.27, 0.142, 0.205, 0.006),
              (0.345, 0.132, 0.212, 0.0), (0.405, 0.108, 0.185, -0.004), (0.445, 0.085, 0.125, -0.004), (0.475, 0.070, 0.082, 0.0), (0.525, 0.066, 0.074, 0.008), (0.53, 0.05, 0.055, 0.008)],
-            ["Navy", "Navy", "Jacket", "Jacket", "Jacket", "Cream", "Navy", "Navy", "Navy", "Navy", "Navy", "Navy"], n=20, power=2.35)
+            ["Panel", "Panel", "Jacket", "Jacket", "Jacket", "Jacket", "Accent", "Panel", "Panel", "Panel", "Panel", "Panel", "Panel"],
+           [(-0.14, 0.002), (-0.09, 0.009), (0.05, 0.011), (0.20, 0.006), (0.34, 0.005), (0.41, 0.002), (0.45, 0.0)], n=36, power=2.3, seed=2, slant=0.9)
     # Front zip, chest pocket and side pockets.
     m.rings([[(x + 0.010, 0.010, z), (x + 0.010, -0.010, z), (x - 0.03, -0.010, z), (x - 0.03, 0.010, z)][::-1] for z, x in ((-0.125, 0.156), (-0.04, 0.146), (0.05, 0.136), (0.16, 0.146), (0.27, 0.148), (0.345, 0.132), (0.45, 0.083))], "Dark")
-    m.box((0.137, -0.092, 0.225), (0.022, 0.085, 0.018), "Orange", at=None, bevel=0.005)
+    m.box((0.137, -0.092, 0.225), (0.022, 0.085, 0.018), "Accent", at=None, bevel=0.005)
     for s in (-1, 1):
         m.box((0.118, s * 0.108, -0.02), (0.030, 0.012, 0.085), "Dark", at=None)
     # The hood lies on the back.
     hood = []
     for z, r, d in ((0.335, 0.055, 0.020), (0.365, 0.115, 0.055), (0.415, 0.135, 0.078), (0.465, 0.130, 0.080), (0.500, 0.108, 0.062), (0.492, 0.07, 0.03)):
         hood.append((z, d, r, -0.098 + (z - 0.42) * 0.25, 0))
-    m.stack(hood, "Navy", n=14, power=2.3)
-    # A chevron on the back: the camera sees it most of the time.
-    rings = []
-    for i in range(13):
-        y = lerp(-0.115, 0.115, i / 12)
-        x = 0.131 * (1 - (abs(y) / 0.178) ** 2.35) ** (1 / 2.35)
-        z = 0.055 + abs(y) * 0.75
-        rings.append([(-x + 0.03, y, z - 0.032), (-x - 0.007, y, z - 0.032), (-x - 0.011, y, z + 0.032), (-x + 0.03, y, z + 0.032)])
-    m.rings([ring[::-1] for ring in rings], "Navy")
+    fabric(m, hood, "Panel", [(0.33, 0.0), (0.38, 0.008), (0.45, 0.008), (0.51, 0.0)], n=24, rows=2, power=2.2, seed=6)
+    # A small patch and a hem cord on the back. The camera sees the back most of the time.
+    m.box((-0.146, 0.0, 0.215), (0.012, 0.085, 0.030), "Accent", bevel=0.004)
     return m
 
 
 def upper_arm():
-    return limb("rider_upper_arm", [(0.072, 0.030, 0.030), (0.055, 0.060, 0.058), (0.02, 0.078, 0.074), (-0.04, 0.078, 0.072), (-0.12, 0.068, 0.063), (-0.20, 0.061, 0.057), (-0.27, 0.059, 0.055), (-0.315, 0.045, 0.042), (-0.33, 0.02, 0.02)][::-1],
-                ["Jacket", "Jacket", "Jacket", "Jacket", "Cream", "Navy", "Navy", "Navy"])
+    return limb("rider_upper_arm", [(0.072, 0.030, 0.030), (0.055, 0.060, 0.058), (0.02, 0.078, 0.074), (-0.04, 0.078, 0.072), (-0.12, 0.069, 0.064), (-0.20, 0.063, 0.059), (-0.27, 0.061, 0.057), (-0.315, 0.045, 0.042), (-0.33, 0.02, 0.02)][::-1],
+                ["Jacket"] * 6 + ["Panel"] * 2, [(-0.33, 0.0), (-0.27, 0.009), (-0.14, 0.006), (-0.03, 0.007), (0.05, 0.002), (0.08, 0.0)], seed=3)
 
 
 def lower_arm():
-    return limb("rider_lower_arm", [(0.055, 0.025, 0.025), (0.038, 0.050, 0.047), (0.0, 0.060, 0.056), (-0.06, 0.058, 0.054), (-0.15, 0.051, 0.047), (-0.22, 0.046, 0.043), (-0.235, 0.036, 0.034)][::-1], "Jacket")
+    return limb("rider_lower_arm", [(0.055, 0.025, 0.025), (0.038, 0.050, 0.047), (0.0, 0.062, 0.058), (-0.06, 0.060, 0.056), (-0.15, 0.053, 0.049), (-0.215, 0.050, 0.047), (-0.232, 0.044, 0.041), (-0.236, 0.034, 0.032)][::-1],
+                ["Panel", "Panel"] + ["Jacket"] * 5, [(-0.24, 0.0), (-0.21, 0.003), (-0.17, 0.007), (-0.06, 0.007), (0.0, 0.010), (0.045, 0.002), (0.06, 0.0)], seed=5)
 
 
 def hand(side):
     """Pivot at the wrist, fingers toward -Z, thumb toward +X. Side 1 = right: the palm looks toward -Y."""
     m = Model("rider_hand_r" if side > 0 else "rider_hand_l", sharp=60)
     p = -side
-    m.stack([(0.066, 0.050, 0.047), (0.060, 0.063, 0.060), (0.005, 0.054, 0.049), (-0.008, 0.036, 0.030)][::-1], "Dark", n=12)
+    m.stack([(0.066, 0.050, 0.047), (0.060, 0.063, 0.060), (0.005, 0.054, 0.049), (-0.008, 0.036, 0.030)][::-1], "Glove", n=18)
     m.stack([(0.0, 0.034, 0.026), (-0.03, 0.044, 0.029), (-0.075, 0.049, 0.027, 0.0, p * 0.004), (-0.10, 0.046, 0.026, 0.0, p * 0.012), (-0.135, 0.042, 0.023, 0.0, p * 0.028), (-0.165, 0.034, 0.018, 0.0, p * 0.048), (-0.178, 0.018, 0.010, 0.0, p * 0.056)][::-1],
-            ["Navy", "Navy", "Navy", "Orange", "Navy", "Navy"][::1], n=10, power=2.7)
+            ["Glove", "Glove", "Glove", "Accent", "Glove", "Glove"][::1], n=18, power=2.7)
     thumb = Matrix.Translation((0.036, p * 0.006, -0.035)) @ turn("Y", -34)
-    m.stack([(0.01, 0.014, 0.014), (-0.03, 0.019, 0.018), (-0.065, 0.017, 0.016), (-0.082, 0.008, 0.008)][::-1], "Navy", n=8, at=thumb)
+    m.stack([(0.01, 0.014, 0.014), (-0.03, 0.019, 0.018), (-0.065, 0.017, 0.016), (-0.082, 0.008, 0.008)][::-1], "Glove", n=12, at=thumb)
     return m
 
 
 def upper_leg():
-    return limb("rider_upper_leg", [(0.075, 0.045, 0.045), (0.055, 0.080, 0.080), (0.0, 0.100, 0.096), (-0.08, 0.099, 0.092), (-0.20, 0.088, 0.081), (-0.32, 0.077, 0.072), (-0.40, 0.074, 0.070), (-0.455, 0.058, 0.056), (-0.478, 0.026, 0.026)][::-1],
-                "Trousers", n=14)
+    return limb("rider_upper_leg", [(0.075, 0.045, 0.045), (0.055, 0.080, 0.080), (0.0, 0.101, 0.097), (-0.08, 0.101, 0.094), (-0.20, 0.091, 0.084), (-0.32, 0.080, 0.075), (-0.40, 0.077, 0.073), (-0.455, 0.058, 0.056), (-0.478, 0.026, 0.026)][::-1],
+                "Trousers", [(-0.48, 0.0), (-0.41, 0.010), (-0.32, 0.009), (-0.18, 0.006), (-0.02, 0.012), (0.05, 0.004), (0.08, 0.0)], n=26, seed=7)
 
 
 def lower_leg():
     def pads(m):
-        m.stack([(-0.075, 0.018, 0.034, 0.066), (-0.05, 0.030, 0.050, 0.060), (0.0, 0.032, 0.054, 0.060), (0.045, 0.022, 0.040, 0.052), (0.055, 0.01, 0.02, 0.045)], "Navy", n=8)
+        # A darker patch on the knee.
+        m.stack([(-0.095, 0.012, 0.030, 0.062), (-0.075, 0.022, 0.044, 0.060), (0.0, 0.026, 0.050, 0.060), (0.040, 0.018, 0.038, 0.053), (0.052, 0.008, 0.02, 0.046)], "Panel", n=12)
     # The trouser leg is wide at the bottom and covers the top of the boot.
-    return limb("rider_lower_leg", [(0.062, 0.028, 0.028), (0.045, 0.060, 0.057), (0.0, 0.077, 0.071), (-0.08, 0.075, 0.070), (-0.18, 0.076, 0.071, -0.006), (-0.28, 0.084, 0.078, -0.003), (-0.355, 0.094, 0.087), (-0.36, 0.080, 0.074)][::-1],
-                ["Dark", "Navy", "Trousers", "Trousers", "Trousers", "Trousers", "Trousers"], n=14, extra=pads)
+    return limb("rider_lower_leg", [(0.062, 0.028, 0.028), (0.045, 0.060, 0.057), (0.0, 0.078, 0.073), (-0.08, 0.077, 0.072), (-0.18, 0.079, 0.074, -0.006), (-0.28, 0.088, 0.082, -0.003), (-0.355, 0.094, 0.087), (-0.36, 0.080, 0.074)][::-1],
+                "Trousers", [(-0.36, 0.0), (-0.34, 0.006), (-0.28, 0.014), (-0.18, 0.009), (-0.05, 0.008), (0.03, 0.004), (0.06, 0.0)], n=26, extra=pads, seed=9)
 
 
 def head():
@@ -806,9 +951,9 @@ def head():
     m = Model("rider_head", sharp=50)
     c = Vector((0.018, 0, 0.165))
     m.stack([(-0.03, 0.050, 0.050, -0.005), (0.0, 0.066, 0.066, 0.0), (0.045, 0.070, 0.066, 0.006), (0.075, 0.086, 0.070, 0.020), (0.11, 0.094, 0.074, 0.024), (0.15, 0.097, 0.078, 0.022), (0.20, 0.095, 0.080, 0.018), (0.24, 0.07, 0.06, 0.015)],
-            ["Navy", "Teal", "Teal", "Teal", "Teal", "Teal", "Teal"], n=16)
+            ["Tube", "Tube", "Tube", "Tube", "Tube", "Tube", "Tube"], n=16)
     # Helmet shell: the lower edge is high at the face and low at the ears and the neck.
-    n, rows = 24, 7
+    n, rows = 36, 11
     rx, ry, rz = 0.128, 0.108, 0.128
     def shell(a, t, grow):
         face = max(0.0, math.cos(a)) ** 0.7
@@ -842,7 +987,7 @@ def head():
         w = 0.021 * (0.55 if i in (0, 10) else 1)
         p = [c + Vector((-0.012 + (rx + g) * math.cos(e), y, 0.012 + (rz + g) * math.sin(e))) for g, y in ((-0.02, -w), (0.004, -w), (0.008, 0), (0.004, w), (-0.02, w))]
         rings.append(p)
-    m.rings(rings, "Orange")
+    m.rings(rings, "Accent")
     # Goggles: strap, frame and lens.
     def band(a0, a1, z0, z1, r0, r1, mat, steps, soft=0.0):
         rings = []
@@ -861,22 +1006,20 @@ def head():
         m.rings([ring for ring in rings], mat)
     band(-66, 66, -0.040, 0.054, 0.070, 0.124, "Dark", 12, soft=0.35)
     band(-56, 56, -0.029, 0.043, 0.10, 0.131, "Lens", 12, soft=0.35)
-    band(58, 302, -0.004, 0.030, 0.095, 0.1225, "Orange", 16)
+    band(58, 302, -0.004, 0.030, 0.095, 0.1225, "Accent", 16)
     return m
 
 
 def all_models():
     return [
         snowboard(), pelvis(), torso(), head(), upper_arm(), lower_arm(), hand(-1), hand(1), upper_leg(), lower_leg(), boot(),
-        tree("tree_a", 3, 10.4, 2.05, 7, 9, 0.98),
-        tree("tree_b", 11, 12.0, 1.40, 9, 7, 1.05, first=1.3, curve=0.75, trunk=0.22),
-        tree("tree_c", 23, 7.6, 2.0, 5, 8, 0.85, first=1.5, lean=1.1, curve=0.9, trunk=0.28),
+        *trees(),
         spire("ice_a", 4, [((0, 0, 0), 9.0, 0.95, (0.5, 0.2, 0)), ((-0.75, 0.55, 0), 5.2, 0.52, (-0.7, 0.4, 0)), ((0.6, -0.65, 0), 3.4, 0.42, (0.7, -0.7, 0)), ((0.75, 0.6, 0), 2.1, 0.33, (0.6, 0.5, 0))]),
         spire("ice_b", 9, [((0.35, 0.1, 0), 7.2, 0.80, (0.9, 0.0, 0)), ((-0.45, -0.15, 0), 6.3, 0.72, (-1.0, -0.3, 0)), ((0.0, 0.8, 0), 2.8, 0.40, (0.1, 0.9, 0)), ((-0.1, -0.85, 0), 3.6, 0.42, (0.0, -0.8, 0))]),
         spire("ice_c", 15, [((0, 0, 0), 5.0, 1.0, (0.2, -0.3, 0)), ((0.75, 0.35, 0), 3.9, 0.55, (0.8, 0.4, 0)), ((-0.7, 0.4, 0), 3.2, 0.5, (-0.8, 0.5, 0)), ((-0.35, -0.8, 0), 2.7, 0.45, (-0.4, -0.9, 0)), ((0.6, -0.65, 0), 1.7, 0.36, (0.6, -0.6, 0))], base=1.5),
-        rock("rock_a", 5, [((0, 0, 0.75), (1.55, 1.25, 1.75))], 260),
-        rock("rock_b", 14, [((-0.25, 0, 0.55), (1.35, 1.2, 1.25)), ((0.85, 0.35, 0.2), (0.85, 0.9, 0.85))], 170),
-        rock("rock_c", 31, [((0, 0.1, 1.0), (1.05, 0.95, 2.3)), ((-0.6, -0.55, 0.25), (0.9, 0.8, 1.0))], 170),
+        rock("rock_a", 5, [((0, 0, 0.75), (1.55, 1.25, 1.75))], 1500),
+        rock("rock_b", 14, [((-0.25, 0, 0.55), (1.35, 1.2, 1.25)), ((0.85, 0.35, 0.2), (0.85, 0.9, 0.85))], 900),
+        rock("rock_c", 31, [((0, 0.1, 1.0), (1.05, 0.95, 2.3)), ((-0.6, -0.55, 0.25), (0.9, 0.8, 1.0))], 900),
         rail_bar(), rail_post(), marker_edge(), marker_ramp(), start_gate(), finish_arch(),
     ]
 

@@ -6,6 +6,7 @@
 
 class ACourseProps;
 class ACourseSky;
+class ACourseVenue;
 class ASnowField;
 
 /** Builds a course from Course.h and starts the riders. */
@@ -40,6 +41,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<ACourseProps> Props;
+
+	UPROPERTY()
+	TObjectPtr<ACourseVenue> Venue;
 
 	UPROPERTY()
 	TObjectPtr<ACourseSky> Sky;

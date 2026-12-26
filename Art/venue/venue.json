@@ -1,0 +1,897 @@
+{
+ "chalet_a": {
+  "triangles": 10376,
+  "min": [
+   -246.0,
+   -612.6,
+   -800.0
+  ],
+  "max": [
+   1143.2,
+   653.6,
+   1033.4
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueWoodDark",
+   "VenueTimber",
+   "VenueWhite",
+   "VenueOrange",
+   "VenueTeal",
+   "VenueRed",
+   "VenueYellow",
+   "VenueSnow",
+   "VenueStone",
+   "VenueWindow",
+   "VenueLamp",
+   "VenueIce"
+  ],
+  "far": {
+   "triangles": 212,
+   "min": [
+    -190.0,
+    -601.2,
+    -800.0
+   ],
+   "max": [
+    1090.0,
+    601.2,
+    1020.0
+   ],
+   "slots": [
+    "VenueWood",
+    "VenueWoodDark",
+    "VenueTimber",
+    "VenueSnow",
+    "VenueStone",
+    "VenueWindow"
+   ]
+  }
+ },
+ "chalet_b": {
+  "triangles": 10448,
+  "min": [
+   -708.1,
+   -904.7,
+   -800.0
+  ],
+  "max": [
+   963.9,
+   905.2,
+   800.9
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueWoodDark",
+   "VenueTimber",
+   "VenueWhite",
+   "VenueSnow",
+   "VenueStone",
+   "VenuePadOrange",
+   "VenuePadTeal",
+   "VenuePadWhite",
+   "VenuePrint",
+   "VenueCrowd",
+   "VenueWindow",
+   "VenueIce"
+  ],
+  "far": {
+   "triangles": 290,
+   "min": [
+    -520.0,
+    -800.0,
+    -800.0
+   ],
+   "max": [
+    900.5,
+    800.0,
+    790.0
+   ],
+   "slots": [
+    "VenueWood",
+    "VenueWoodDark",
+    "VenueTimber",
+    "VenueSnow",
+    "VenueStone",
+    "VenuePadOrange",
+    "VenuePadTeal",
+    "VenuePadWhite",
+    "VenueWindow"
+   ]
+  }
+ },
+ "start_house": {
+  "triangles": 5707,
+  "min": [
+   -210.9,
+   -1911.0,
+   -400.0
+  ],
+  "max": [
+   722.6,
+   1830.3,
+   852.6
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueWoodDark",
+   "VenueTimber",
+   "VenueSteelDark",
+   "VenueWhite",
+   "VenueNavy",
+   "VenueRed",
+   "VenueSnow",
+   "VenueStone",
+   "VenuePadOrange",
+   "VenuePrint",
+   "VenueWindow",
+   "VenueLamp",
+   "VenueIce"
+  ],
+  "far": {
+   "triangles": 556,
+   "min": [
+    -127.2,
+    -1800.0,
+    -400.0
+   ],
+   "max": [
+    599.8,
+    1800.0,
+    849.1
+   ],
+   "slots": [
+    "VenueWood",
+    "VenueWoodDark",
+    "VenueTimber",
+    "VenueSnow",
+    "VenueStone",
+    "VenuePrint",
+    "VenueWindow"
+   ]
+  }
+ },
+ "finish_arch": {
+  "triangles": 7172,
+  "min": [
+   -551.9,
+   -3971.3,
+   -339.2
+  ],
+  "max": [
+   551.9,
+   3971.3,
+   1579.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueSnow",
+   "VenueStone",
+   "VenuePadOrange",
+   "VenuePadNavy",
+   "VenuePrint",
+   "VenueLamp"
+  ],
+  "far": {
+   "triangles": 556,
+   "min": [
+    -250.0,
+    -3430.0,
+    -250.0
+   ],
+   "max": [
+    250.0,
+    3430.0,
+    1570.0
+   ],
+   "slots": [
+    "VenueSteel",
+    "VenueSnow",
+    "VenuePadOrange",
+    "VenuePrint"
+   ]
+  }
+ },
+ "inflatable_arch": {
+  "triangles": 3974,
+  "min": [
+   -285.0,
+   -695.0,
+   -230.0
+  ],
+  "max": [
+   285.0,
+   695.0,
+   674.3
+  ],
+  "slots": [
+   "VenueWhite",
+   "VenueYellow",
+   "VenueRubber",
+   "VenueSnow",
+   "VenuePadOrange",
+   "VenuePadNavy",
+   "VenuePadWhite",
+   "VenuePrint"
+  ]
+ },
+ "banner_fence": {
+  "triangles": 1203,
+  "min": [
+   -58.1,
+   -875.7,
+   -150.0
+  ],
+  "max": [
+   76.5,
+   870.6,
+   158.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSnow",
+   "VenuePrint"
+  ]
+ },
+ "flag_a": {
+  "triangles": 381,
+  "min": [
+   -56.7,
+   -67.9,
+   -80.0
+  ],
+  "max": [
+   62.8,
+   101.0,
+   496.1
+  ],
+  "slots": [
+   "VenueSteelDark",
+   "VenueSnow",
+   "VenuePrint"
+  ]
+ },
+ "flag_b": {
+  "triangles": 381,
+  "min": [
+   -56.7,
+   -67.9,
+   -80.0
+  ],
+  "max": [
+   62.8,
+   101.0,
+   496.1
+  ],
+  "slots": [
+   "VenueSteelDark",
+   "VenueSnow",
+   "VenuePrint"
+  ]
+ },
+ "flag_c": {
+  "triangles": 381,
+  "min": [
+   -56.7,
+   -67.9,
+   -80.0
+  ],
+  "max": [
+   62.8,
+   101.0,
+   496.1
+  ],
+  "slots": [
+   "VenueSteelDark",
+   "VenueSnow",
+   "VenuePrint"
+  ]
+ },
+ "marker_pole": {
+  "triangles": 280,
+  "min": [
+   -46.7,
+   -46.5,
+   -70.0
+  ],
+  "max": [
+   44.3,
+   77.0,
+   248.0
+  ],
+  "slots": [
+   "VenueWhite",
+   "VenueOrange",
+   "VenueNavy",
+   "VenueRubber",
+   "VenueSnow",
+   "VenuePrint"
+  ]
+ },
+ "marker_disc": {
+  "triangles": 382,
+  "min": [
+   -44.3,
+   -42.5,
+   -70.0
+  ],
+  "max": [
+   42.2,
+   48.2,
+   195.1
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueWhite",
+   "VenueOrange",
+   "VenueSnow"
+  ]
+ },
+ "net_10m": {
+  "triangles": 834,
+  "min": [
+   -40.4,
+   -546.1,
+   -100.0
+  ],
+  "max": [
+   96.0,
+   538.8,
+   218.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueWhite",
+   "VenueOrange",
+   "VenueSnow",
+   "VenueNet"
+  ]
+ },
+ "crash_pad": {
+  "triangles": 562,
+  "min": [
+   -104.7,
+   -406.6,
+   -313.8
+  ],
+  "max": [
+   107.6,
+   429.4,
+   164.1
+  ],
+  "slots": [
+   "VenueSnow",
+   "VenuePadOrange",
+   "VenuePadNavy",
+   "VenuePadWhite",
+   "VenuePrint"
+  ]
+ },
+ "jump_frame_wood": {
+  "triangles": 868,
+  "min": [
+   0.0,
+   -201.7,
+   -415.0
+  ],
+  "max": [
+   45.5,
+   201.7,
+   20.5
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueTimber",
+   "VenueSteelDark",
+   "VenueSnow",
+   "VenueIce"
+  ]
+ },
+ "jump_frame_steel": {
+  "triangles": 1150,
+  "min": [
+   4.5,
+   -205.4,
+   -400.0
+  ],
+  "max": [
+   81.1,
+   205.4,
+   5.0
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueOrange",
+   "VenueSnow",
+   "VenueIce"
+  ]
+ },
+ "rail_metal": {
+  "triangles": 1032,
+  "min": [
+   0.0,
+   -58.1,
+   -700.0
+  ],
+  "max": [
+   1000.0,
+   58.1,
+   -0.2
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueOrange",
+   "VenueSnow"
+  ]
+ },
+ "box_wood": {
+  "triangles": 1186,
+  "min": [
+   0.0,
+   -52.0,
+   -700.0
+  ],
+  "max": [
+   1000.0,
+   52.0,
+   1.2
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueTimber",
+   "VenueSteel",
+   "VenueSnow",
+   "VenuePadTeal",
+   "VenuePrint"
+  ]
+ },
+ "log_rail": {
+  "triangles": 1680,
+  "min": [
+   0.0,
+   -109.7,
+   -700.4
+  ],
+  "max": [
+   1000.0,
+   109.7,
+   14.6
+  ],
+  "slots": [
+   "VenueWoodDark",
+   "VenueTimber",
+   "VenueSnow"
+  ]
+ },
+ "lift_tower": {
+  "triangles": 3704,
+  "min": [
+   -242.1,
+   -356.7,
+   -400.0
+  ],
+  "max": [
+   254.9,
+   356.7,
+   1288.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueOrange",
+   "VenueNavy",
+   "VenueYellow",
+   "VenueRubber",
+   "VenueSnow",
+   "VenueStone",
+   "VenuePadOrange",
+   "VenuePadNavy",
+   "VenuePrint"
+  ],
+  "far": {
+   "triangles": 176,
+   "min": [
+    -150.0,
+    -356.0,
+    -400.0
+   ],
+   "max": [
+    150.0,
+    356.0,
+    1276.0
+   ],
+   "slots": [
+    "VenueSteel",
+    "VenueYellow",
+    "VenueRubber",
+    "VenueSnow",
+    "VenueStone",
+    "VenuePadOrange"
+   ]
+  }
+ },
+ "lift_chair": {
+  "triangles": 942,
+  "min": [
+   -63.8,
+   -112.0,
+   -333.7
+  ],
+  "max": [
+   37.5,
+   112.0,
+   9.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueYellow",
+   "VenueSnow",
+   "VenuePadNavy"
+  ]
+ },
+ "lift_cable": {
+  "triangles": 20,
+  "min": [
+   0.0,
+   -2.8,
+   -3.3
+  ],
+  "max": [
+   1000.0,
+   3.5,
+   3.3
+  ],
+  "slots": [
+   "VenueSteelDark"
+  ]
+ },
+ "lift_station": {
+  "triangles": 4022,
+  "min": [
+   -953.0,
+   -802.7,
+   -500.0
+  ],
+  "max": [
+   640.0,
+   403.5,
+   603.1
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueWoodDark",
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueWhite",
+   "VenueOrange",
+   "VenueNavy",
+   "VenueYellow",
+   "VenueRubber",
+   "VenueSnow",
+   "VenueStone",
+   "VenuePrint",
+   "VenueWindow",
+   "VenueGlass",
+   "VenueIce"
+  ],
+  "far": {
+   "triangles": 214,
+   "min": [
+    -640.0,
+    -800.0,
+    -500.0
+   ],
+   "max": [
+    640.0,
+    342.0,
+    595.0
+   ],
+   "slots": [
+    "VenueWood",
+    "VenueSteel",
+    "VenueWhite",
+    "VenueOrange",
+    "VenueSnow",
+    "VenueStone",
+    "VenueWindow"
+   ]
+  }
+ },
+ "groomer": {
+  "triangles": 5148,
+  "min": [
+   -494.2,
+   -312.8,
+   -233.3
+  ],
+  "max": [
+   475.0,
+   291.0,
+   400.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueOrange",
+   "VenueNavy",
+   "VenueYellow",
+   "VenueRubber",
+   "VenueSnow",
+   "VenuePrint",
+   "VenueLamp",
+   "VenueBeacon",
+   "VenueGlass"
+  ],
+  "far": {
+   "triangles": 196,
+   "min": [
+    -375.0,
+    -275.0,
+    0.0
+   ],
+   "max": [
+    395.0,
+    275.0,
+    306.0
+   ],
+   "slots": [
+    "VenueOrange",
+    "VenueYellow",
+    "VenueRubber",
+    "VenueSnow",
+    "VenueLamp",
+    "VenueGlass"
+   ]
+  }
+ },
+ "grandstand": {
+  "triangles": 12116,
+  "min": [
+   -28.5,
+   -704.1,
+   -800.0
+  ],
+  "max": [
+   522.1,
+   713.2,
+   494.8
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueWoodDark",
+   "VenueSteel",
+   "VenueSnow",
+   "VenuePrint",
+   "VenueCrowd"
+  ],
+  "far": {
+   "triangles": 216,
+   "min": [
+    -9.5,
+    -604.0,
+    -800.0
+   ],
+   "max": [
+    479.0,
+    604.0,
+    413.0
+   ],
+   "slots": [
+    "VenueWood",
+    "VenueSteel",
+    "VenuePrint",
+    "VenueCrowd"
+   ]
+  }
+ },
+ "crowd_a": {
+  "triangles": 675,
+  "min": [
+   -45.6,
+   -58.7,
+   -3.3
+  ],
+  "max": [
+   94.0,
+   102.8,
+   204.2
+  ],
+  "slots": [
+   "VenueCrowd"
+  ]
+ },
+ "crowd_b": {
+  "triangles": 675,
+  "min": [
+   -36.7,
+   -89.5,
+   -3.3
+  ],
+  "max": [
+   98.1,
+   69.5,
+   201.8
+  ],
+  "slots": [
+   "VenueCrowd"
+  ]
+ },
+ "crowd_c": {
+  "triangles": 707,
+  "min": [
+   -43.3,
+   -98.9,
+   -3.3
+  ],
+  "max": [
+   32.9,
+   76.0,
+   260.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenuePrint",
+   "VenueCrowd"
+  ]
+ },
+ "light_tower": {
+  "triangles": 2120,
+  "min": [
+   -484.3,
+   -355.1,
+   -250.0
+  ],
+  "max": [
+   355.1,
+   484.3,
+   1350.6
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueNavy",
+   "VenueYellow",
+   "VenueSnow",
+   "VenueStone",
+   "VenueLamp"
+  ],
+  "far": {
+   "triangles": 312,
+   "min": [
+    -101.8,
+    -190.0,
+    -250.0
+   ],
+   "max": [
+    100.0,
+    190.0,
+    1345.1
+   ],
+   "slots": [
+    "VenueSteel",
+    "VenueSteelDark",
+    "VenueStone",
+    "VenueLamp"
+   ]
+  }
+ },
+ "scoreboard": {
+  "triangles": 3722,
+  "min": [
+   -148.7,
+   -567.0,
+   -700.0
+  ],
+  "max": [
+   430.0,
+   567.0,
+   979.6
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueNavy",
+   "VenueRubber",
+   "VenueSnow",
+   "VenueStone",
+   "VenuePadOrange",
+   "VenuePrint",
+   "VenueScreen"
+  ],
+  "far": {
+   "triangles": 126,
+   "min": [
+    -61.0,
+    -566.9,
+    -400.0
+   ],
+   "max": [
+    374.1,
+    566.9,
+    962.5
+   ],
+   "slots": [
+    "VenueSteel",
+    "VenueNavy",
+    "VenueRubber",
+    "VenueSnow",
+    "VenuePadOrange",
+    "VenuePrint",
+    "VenueScreen"
+   ]
+  }
+ },
+ "trail_sign": {
+  "triangles": 1333,
+  "min": [
+   -60.6,
+   -340.6,
+   -120.0
+  ],
+  "max": [
+   60.6,
+   182.0,
+   338.6
+  ],
+  "slots": [
+   "VenueWood",
+   "VenueWoodDark",
+   "VenueTimber",
+   "VenueSnow",
+   "VenuePrint",
+   "VenueIce"
+  ]
+ },
+ "helicopter": {
+  "triangles": 2100,
+  "min": [
+   -453.8,
+   -468.8,
+   -0.2
+  ],
+  "max": [
+   748.1,
+   468.8,
+   336.0
+  ],
+  "slots": [
+   "VenueSteel",
+   "VenueSteelDark",
+   "VenueWhite",
+   "VenueNavy",
+   "VenueRed",
+   "VenueYellow",
+   "VenueRubber",
+   "VenuePrint",
+   "VenueLamp",
+   "VenueBeacon",
+   "VenueGlass"
+  ],
+  "far": {
+   "triangles": 250,
+   "min": [
+    -453.8,
+    -468.8,
+    0.0
+   ],
+   "max": [
+    700.0,
+    468.8,
+    330.0
+   ],
+   "slots": [
+    "VenueSteel",
+    "VenueSteelDark",
+    "VenueWhite",
+    "VenueRed",
+    "VenueRubber",
+    "VenueGlass"
+   ]
+  }
+ }
+}

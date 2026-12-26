@@ -1,6 +1,6 @@
 """Makes two pictures to check the models: all models, and the rider poses from the C++ code.
 
-    python Art/render_sheets.py OUTPUT_FOLDER [contact] [poses] [grabs]
+    python Art/render_sheets.py OUTPUT_FOLDER [contact] [poses] [grabs] [signature] [game] [mountain] [levels] [ice-front] [ice-back]
 
 It loads the exported .glb files, so it also tests the export. It needs a C++ compiler for the poses.
 """
@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 import bpy
-from mathutils import Matrix, Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector, noise
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = os.path.join(HERE, "models")
@@ -42,6 +42,18 @@ def multiply_shade(m, shade):
     tree = m.node_tree
     shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
     socket = shader.inputs["Base Color"]
+    slot = m.name.split(".")[0]
+    if slot in ("Branch", "FarTree"):
+        textured(m, shader, "tree" if slot == "Branch" else "far", shade)
+        return
+    if slot in CLOTH:
+        cloth(tree, shader)
+    elif slot == "Rock":
+        stone(tree, shader, shade)
+        return
+    elif slot == "Ice":
+        frozen(tree, shader, shade)
+        return
     if shade is None or socket.is_linked:
         return
     color = tree.nodes.new("ShaderNodeVertexColor")
@@ -51,6 +63,280 @@ def multiply_shade(m, shade):
     mix.inputs[1].default_value = socket.default_value[:3]
     tree.links.new(color.outputs[0], mix.inputs[0])
     tree.links.new(mix.outputs[0], socket)
+
+
+def math_node(tree, kind, a, b=0.5, c=None, clamp=False):
+    made = tree.nodes.new("ShaderNodeMath")
+    made.operation, made.use_clamp = kind, clamp
+    for index, value in enumerate((a, b, c)):
+        if value is None:
+            continue
+        if isinstance(value, (int, float)):
+            made.inputs[index].default_value = value
+        else:
+            tree.links.new(value, made.inputs[index])
+    return made.outputs[0]
+
+
+def mix_color(tree, part, a, b, kind="MIX"):
+    made = tree.nodes.new("ShaderNodeMix")
+    made.data_type, made.blend_type = "RGBA", kind
+    sockets = [i for i in made.inputs if i.enabled]
+    for socket, value in zip(sockets, (part, a, b)):
+        if isinstance(value, (int, float, tuple)):
+            socket.default_value = value
+        else:
+            tree.links.new(value, socket)
+    return next(o for o in made.outputs if o.enabled)
+
+
+def relink(tree, source, socket):
+    for old in list(socket.links):
+        tree.links.remove(old)
+    tree.links.new(source, socket)
+
+
+def ground_uv(tree, size, axes=(0, 1)):
+    """Position in the world divided by the size of the picture, as in Unreal."""
+    place_node = tree.nodes.new("ShaderNodeNewGeometry")
+    parts = tree.nodes.new("ShaderNodeSeparateXYZ")
+    tree.links.new(place_node.outputs["Position"], parts.inputs[0])
+    both = tree.nodes.new("ShaderNodeCombineXYZ")
+    for index, axis in enumerate(axes):
+        tree.links.new(math_node(tree, "DIVIDE", parts.outputs[axis], size), both.inputs[index])
+    return both.outputs[0]
+
+
+def split(tree, source):
+    parts = tree.nodes.new("ShaderNodeSeparateColor")
+    tree.links.new(source, parts.inputs[0])
+    return parts.outputs
+
+
+def bend(tree, source, strength, uv=None, space="TANGENT"):
+    """A normal picture with the DirectX direction."""
+    r, g, b = split(tree, source)[:3]
+    turned = tree.nodes.new("ShaderNodeCombineColor")
+    tree.links.new(r, turned.inputs[0])
+    tree.links.new(math_node(tree, "SUBTRACT", 1.0, g), turned.inputs[1])
+    tree.links.new(b, turned.inputs[2])
+    made = tree.nodes.new("ShaderNodeNormalMap")
+    made.space = space
+    made.inputs["Strength"].default_value = strength
+    tree.links.new(turned.outputs[0], made.inputs["Color"])
+    return made.outputs[0]
+
+
+CLOTH = ("Jacket", "Panel", "Trousers", "Tube")
+
+
+def cloth(tree, shader):
+    tree.links.new(bend(tree, picture(tree, "cloth_normal", True).outputs[0], 0.55), shader.inputs["Normal"])
+    shader.inputs["Sheen Weight"].default_value = 0.15
+
+
+def xyz(tree, source):
+    parts = tree.nodes.new("ShaderNodeSeparateXYZ")
+    tree.links.new(source, parts.inputs[0])
+    return parts.outputs
+
+
+def total(tree, *values):
+    made = values[0]
+    for value in values[1:]:
+        made = math_node(tree, "ADD", made, value)
+    return made
+
+
+def times(tree, *values):
+    made = values[0]
+    for value in values[1:]:
+        made = math_node(tree, "MULTIPLY", made, value)
+    return made
+
+
+def limited(tree, source, gain, shift):
+    return math_node(tree, "MULTIPLY_ADD", source, gain, shift, clamp=True)
+
+
+class Walls:
+    """The same as in Scripts/make_materials.py."""
+
+    def __init__(self, tree, inside=0.0):
+        self.tree = tree
+        where = tree.nodes.new("ShaderNodeNewGeometry")
+        place_out = where.outputs["Position"]
+        if inside:
+            back = tree.nodes.new("ShaderNodeVectorMath")
+            back.operation = "MULTIPLY_ADD"
+            back.inputs[1].default_value = (-inside,) * 3
+            tree.links.new(where.outputs["Incoming"], back.inputs[0])
+            tree.links.new(place_out, back.inputs[2])
+            place_out = back.outputs[0]
+        self.place = xyz(tree, place_out)
+        self.normal = xyz(tree, where.outputs["Normal"])
+        self.face = limited(tree, math_node(tree, "ABSOLUTE", self.normal[0], 0), 5.0, -2.9)
+
+    def both(self, name, size):
+        made = []
+        for axis in (1, 0):
+            uv = self.tree.nodes.new("ShaderNodeCombineXYZ")
+            self.tree.links.new(times(self.tree, self.place[axis], 1 / size), uv.inputs[0])
+            self.tree.links.new(times(self.tree, self.place[2], 1 / size), uv.inputs[1])
+            node = picture(self.tree, name, True)
+            self.tree.links.new(uv.outputs[0], node.inputs[0])
+            made.append(node.outputs[0])
+        return made
+
+    def color(self, name, size):
+        a, b = self.both(name, size)
+        return split(self.tree, mix_color(self.tree, self.face, b, a))
+
+    def slope(self, name, size):
+        tree = self.tree
+        a, b = (split(tree, side) for side in self.both(name, size))
+        num = lambda v: math_node(tree, "MULTIPLY_ADD", v, 2.0, -1.0)
+        both = tree.nodes.new("ShaderNodeCombineXYZ")
+        tree.links.new(times(tree, num(b[0]), math_node(tree, "SUBTRACT", 1.0, self.face)), both.inputs[0])
+        tree.links.new(times(tree, num(a[0]), self.face), both.inputs[1])
+        up = total(tree, times(tree, num(a[1]), self.face), times(tree, num(b[1]), math_node(tree, "SUBTRACT", 1.0, self.face)))
+        tree.links.new(times(tree, up, -1.0), both.inputs[2])
+        return both.outputs[0]
+
+
+def bent_normal(tree, shader, slope, part=1.0):
+    where = tree.nodes.new("ShaderNodeNewGeometry")
+    made = tree.nodes.new("ShaderNodeVectorMath")
+    made.operation = "MULTIPLY_ADD"
+    tree.links.new(slope, made.inputs[0])
+    spread = tree.nodes.new("ShaderNodeCombineXYZ")
+    for socket in spread.inputs:
+        if isinstance(part, float):
+            socket.default_value = part
+        else:
+            tree.links.new(part, socket)
+    tree.links.new(spread.outputs[0], made.inputs[1])
+    tree.links.new(where.outputs["Normal"], made.inputs[2])
+    unit = tree.nodes.new("ShaderNodeVectorMath")
+    unit.operation = "NORMALIZE"
+    tree.links.new(made.outputs[0], unit.inputs[0])
+    relink(tree, unit.outputs[0], shader.inputs["Normal"])
+
+
+def grey(tree, value, color):
+    """color x number"""
+    made = tree.nodes.new("ShaderNodeVectorMath")
+    made.operation = "SCALE"
+    made.inputs[0].default_value = color
+    tree.links.new(value, made.inputs["Scale"])
+    return made.outputs[0]
+
+
+STONE = (0.130, 0.119, 0.118)
+
+
+def stone(tree, shader, shade):
+    walls = Walls(tree)
+    layers = walls.color("cliff", 4.2)
+    tint = tree.nodes.new("ShaderNodeVertexColor")
+    tint.layer_name = shade
+    dark = mix_color(tree, 1.0, grey(tree, times(tree, layers[0], 2.0), STONE), tint.outputs[0], "MULTIPLY")
+    snow = total(tree, times(tree, layers[1], 0.9), limited(tree, walls.normal[2], 3.0, -1.65), times(tree, layers[0], -0.5))
+    snow = limited(tree, snow, 5.0, -1.0)
+    relink(tree, mix_color(tree, snow, dark, (0.80, 0.85, 0.92, 1)), shader.inputs["Base Color"])
+    bent_normal(tree, shader, walls.slope("cliff_normal", 4.2), math_node(tree, "SUBTRACT", 1.0, snow))
+    shader.inputs["Roughness"].default_value = 0.86
+
+
+def frozen(tree, shader, shade):
+    """M_Ice. Cycles has no Subsurface model of Unreal, so a translucent layer shows the light from behind."""
+    walls = Walls(tree)
+    top, deep = walls.color("ice_mask", 5.2), Walls(tree, 0.35).color("ice_mask", 6.4)
+    tint = tree.nodes.new("ShaderNodeVertexColor")
+    tint.layer_name = shade
+    layer = tree.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs[0].default_value = 0.5
+    rim = math_node(tree, "POWER", layer.outputs["Facing"], 2.5)
+    thin = total(tree, math_node(tree, "SUBTRACT", 1.0, tint.outputs["Alpha"]), times(tree, rim, 0.45))
+    thin = limited(tree, thin, 1.0, 0.0)
+    pale = total(tree, times(tree, rim, 0.55), times(tree, top[0], 0.34), times(tree, deep[0], 0.16), times(tree, deep[2], 0.12), times(tree, thin, 0.30))
+    inner = mix_color(tree, deep[1], (0.015, 0.075, 0.150, 1), (0.070, 0.230, 0.350, 1))
+    color = mix_color(tree, limited(tree, pale, 1.0, 0.0), inner, (0.62, 0.82, 0.90, 1))
+    color = mix_color(tree, 1.0, color, tint.outputs[0], "MULTIPLY")
+    frost = limited(tree, total(tree, limited(tree, walls.normal[2], 2.2, -1.1), times(tree, top[1], 0.6)), 4.0, -2.8)
+    relink(tree, mix_color(tree, frost, color, (0.82, 0.88, 0.95, 1)), shader.inputs["Base Color"])
+    tree.links.new(total(tree, math_node(tree, "MULTIPLY_ADD", top[1], 0.20, 0.04), times(tree, frost, 0.55)), shader.inputs["Roughness"])
+    glow = tree.nodes.new("ShaderNodeBsdfTranslucent")
+    tree.links.new(mix_color(tree, thin, (0.010, 0.100, 0.260, 1), (0.42, 0.86, 0.96, 1)), glow.inputs[0])
+    both = tree.nodes.new("ShaderNodeMixShader")
+    tree.links.new(times(tree, math_node(tree, "MULTIPLY_ADD", thin, 0.55, 0.15), math_node(tree, "SUBTRACT", 1.0, frost)), both.inputs[0])
+    tree.links.new(shader.outputs[0], both.inputs[1])
+    tree.links.new(glow.outputs[0], both.inputs[2])
+    end = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL")
+    relink(tree, both.outputs[0], end.inputs[0])
+
+
+def snow_ground(tree, shader, rock=None):
+    """Same as M_Snow, without the camera part of the sparkle. Rock: name of the colour layer with the rock in alpha."""
+    near, far = picture(tree, "snow_pack", True), picture(tree, "snow_pack", True)
+    tree.links.new(ground_uv(tree, 2.5), near.inputs[0])
+    tree.links.new(ground_uv(tree, 17.3), far.inputs[0])
+    ripple, fine = picture(tree, "snow_ripple", True), picture(tree, "snow_normal", True)
+    tree.links.new(ground_uv(tree, 5.0), ripple.inputs[0])
+    tree.links.new(ground_uv(tree, 1.7), fine.inputs[0])
+    light = times(tree, split(tree, near.outputs[0])[0], split(tree, far.outputs[0])[0])
+    white = mix_color(tree, limited(tree, light, 4.0, -0.5), (0.80 * 0.80, 0.84 * 0.87, 0.90 * 0.97, 1), (0.80 * 1.08, 0.84 * 1.08, 0.90 * 1.08, 1))
+    a, b = split(tree, ripple.outputs[0]), split(tree, fine.outputs[0])
+    slope = tree.nodes.new("ShaderNodeCombineXYZ")
+    for k in range(2):
+        made = total(tree, math_node(tree, "MULTIPLY_ADD", a[k], 2.0, -1.0), times(tree, math_node(tree, "MULTIPLY_ADD", b[k], 2.0, -1.0), 0.45))
+        tree.links.new(made, slope.inputs[k])
+    glint = times(tree, split(tree, near.outputs[0])[2], 1.2)
+    slope, color = slope.outputs[0], white
+    if rock:
+        walls = Walls(tree)
+        small, large = walls.color("cliff", 8.0), walls.color("cliff", 140.0)
+        dark = grey(tree, times(tree, small[0], large[0], 4.0), STONE)
+        cover = total(tree, times(tree, small[1], 0.9), large[1], limited(tree, walls.normal[2], 1.5, -0.75))
+        amount = tree.nodes.new("ShaderNodeVertexColor")
+        amount.layer_name = rock
+        rocky = limited(tree, total(tree, times(tree, amount.outputs["Alpha"], 1.1), times(tree, cover, -1.0)), 5.0, 0.0)
+        color = mix_color(tree, rocky, white, dark)
+        slope = mix_color(tree, rocky, slope, walls.slope("cliff_normal", 8.0))
+        glint = times(tree, glint, math_node(tree, "SUBTRACT", 1.0, rocky))
+    relink(tree, color, shader.inputs["Base Color"])
+    bent_normal(tree, shader, slope)
+    tree.links.new(glint, shader.inputs["Emission Strength"])
+    shader.inputs["Emission Color"].default_value = (1, 1, 1, 1)
+    shader.inputs["Roughness"].default_value = 0.65
+
+
+def picture(tree, name, data=False):
+    made = tree.nodes.new("ShaderNodeTexImage")
+    made.image = bpy.data.images.load(os.path.join(HERE, "textures", name + ".jpg"), check_existing=True)
+    made.image.colorspace_settings.name = "Non-Color" if data else "sRGB"
+    return made
+
+
+def textured(m, shader, name, shade):
+    """Same as M_Tree in Scripts/make_materials.py: colour x vertex colour, and a hard mask."""
+    tree = m.node_tree
+    m.use_backface_culling = False
+    color, mask = picture(tree, name + "_color"), picture(tree, name + "_mask", True)
+    tint = tree.nodes.new("ShaderNodeVertexColor")
+    tint.layer_name = shade
+    mix = tree.nodes.new("ShaderNodeVectorMath")
+    mix.operation = "MULTIPLY"
+    tree.links.new(color.outputs[0], mix.inputs[0])
+    tree.links.new(tint.outputs[0], mix.inputs[1])
+    for old in list(shader.inputs["Base Color"].links) + list(shader.inputs["Alpha"].links):
+        tree.links.remove(old)
+    tree.links.new(mix.outputs[0], shader.inputs["Base Color"])
+    cut = tree.nodes.new("ShaderNodeMath")
+    cut.operation = "GREATER_THAN"
+    cut.inputs[1].default_value = 0.33
+    tree.links.new(mask.outputs[0], cut.inputs[0])
+    tree.links.new(cut.outputs[0], shader.inputs["Alpha"])
 
 
 def place(name, matrix):
@@ -82,11 +368,14 @@ def label(text, x, y, size, z=0.003):
     curve.materials.append(ink)
 
 
-def scene(sky=0.75):
+def scene(sky=0.75, height=40, power=3.6, warm=(1, 1, 1), side=60):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     Meshes.clear()
     s = bpy.context.scene
     s.render.engine = "CYCLES"
+    s.render.threads_mode = "FIXED"
+    s.render.threads = 2
+    s.cycles.transparent_max_bounces = 16
     s.cycles.samples = 40
     s.cycles.use_denoising = True
     s.view_settings.view_transform = "AgX"
@@ -98,19 +387,76 @@ def scene(sky=0.75):
     back.inputs[0].default_value = (0.36, 0.52, 0.78, 1)
     back.inputs[1].default_value = sky
     sun = bpy.data.objects.new("Sun", bpy.data.lights.new("Sun", "SUN"))
-    sun.data.energy = 3.6
+    sun.data.energy = power
+    sun.data.color = warm
     sun.data.angle = 0.02
     s.collection.objects.link(sun)
-    # The same direction as in SlopeGameMode.cpp: 40 degrees down, 60 degrees to the right of +X.
-    d = Vector((math.cos(math.radians(40)) * math.cos(math.radians(60)), -math.cos(math.radians(40)) * math.sin(math.radians(60)), -math.sin(math.radians(40))))
+    # The same direction as in SlopeGameMode.cpp: side = degrees to the right of +X.
+    d = Vector((math.cos(math.radians(height)) * math.cos(math.radians(side)), -math.cos(math.radians(height)) * math.sin(math.radians(side)), -math.sin(math.radians(height))))
     sun.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
     ground = bpy.data.meshes.new("Ground")
     ground.from_pydata([(-400, -400, 0), (400, -400, 0), (400, 400, 0), (-400, 400, 0)], [], [(0, 1, 2, 3)])
     white = bpy.data.materials.new("Ground")
     white.use_nodes = True
     next(n for n in white.node_tree.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = (0.78, 0.83, 0.90, 1)
+    snow_ground(white.node_tree, next(n for n in white.node_tree.nodes if n.type == "BSDF_PRINCIPLED"))
     ground.materials.append(white)
     s.collection.objects.link(bpy.data.objects.new("Ground", ground))
+
+
+def grid(name, columns, rows, point, material_of, shade=None):
+    """A sheet for the preview only. point(u, v) gives a place in Unreal axes, shade(place, normal) the colour with alpha."""
+    points = [point(i / columns, k / rows) for k in range(rows + 1) for i in range(columns + 1)]
+    faces = [(k * (columns + 1) + i, k * (columns + 1) + i + 1, (k + 1) * (columns + 1) + i + 1, (k + 1) * (columns + 1) + i) for k in range(rows) for i in range(columns)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([(x, -y, z) for x, y, z in points], [], [f[::-1] for f in faces])
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    layer = mesh.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
+    for i, v in enumerate(mesh.vertices):
+        layer.data[i].color = shade(v.co, v.normal) if shade else (1, 1, 1, 1)
+    made = bpy.data.materials.new(name)
+    made.use_nodes = True
+    material_of(made.node_tree, next(n for n in made.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), "Shade")
+    mesh.materials.append(made)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def mountain():
+    """A test mountain 500 m away. The rock amount follows the steepness, as in CourseMesh.h."""
+    def point(u, v):
+        x, y = 380 + 420 * v, -420 + 840 * u
+        top = 190 * math.exp(-((y + 60) / 190) ** 2) + 120 * math.exp(-((y - 210) / 130) ** 2)
+        crest = 1 - abs(noise.noise(Vector((x / 120, y / 95, 3.1)))) * 1.3
+        small = noise.fractal(Vector((x / 45, y / 38, 7.7)), 1.0, 2.1, 5)
+        z = top * min(1, v * 1.7) ** 1.15 * (0.62 + 0.38 * crest) + 17 * small * min(1, v * 3)
+        return x, y, z
+
+    def shade(p, n):
+        steep = math.hypot(n.x, n.y) / max(n.z, 0.05)
+        part = lambda *at: min(1, max(0, 0.5 + 0.9 * noise.noise(Vector(at))))
+        gaps = 0.42 * part(p.y / 31, p.x / 150, 1) + 0.30 * part(p.y / 160, p.z / 13, 5) + 0.28 * part(p.y / 9, p.z / 6, 9)
+        return (1, 1, 1, min(1, max(0, (steep - 1.75 + 1.6 * gaps) / 0.35)))
+    grid("Mountain", 420, 260, point, lambda tree, shader, name: snow_ground(tree, shader, name), shade)
+
+
+def ice_wall(x, y0, y1, height):
+    """An ice wall with icicles, like the ones in SnowField.cpp."""
+    def point(u, v):
+        y, z = y0 + (y1 - y0) * u, height * v
+        return x + 1.6 * v ** 2 * -1 + 0.8 * noise.noise(Vector((y * 0.5, z * 0.35, 2))) + 0.25 * noise.noise(Vector((y * 1.7, z * 1.1, 5))), y, z
+    grid("Wall", 160, 60, point, frozen)
+    for k in range(int((y1 - y0) / 0.7)):
+        y, length = y0 + 0.3 + k * 0.7 + 0.2 * math.sin(k * 5.1), 0.7 + 1.1 * abs(math.sin(k * 2.3))
+        wide = 0.05 + length * 0.05
+        def cone(u, v, y=y, length=length, wide=wide):
+            a = 2 * math.pi * u
+            far = wide * (1 - v) ** 0.8
+            return x - 1.75 + far * math.cos(a), y + far * math.sin(a), height - length * v
+        # In Unreal the small object radius makes them thin.
+        grid("Icicle", 14, 10, cone, frozen, lambda p, n, part=min(1, length / 4.4): (1, 1, 1, part))
 
 
 def shoot(path, eye, target, lens, width, height, ortho=None):
@@ -153,12 +499,11 @@ def crash_base(pose, base):
     return base @ middle @ Matrix.Rotation(math.radians(-90), 4, "X") @ middle.inverted()
 
 
-def pose_sheet(path, names, columns, wide):
-    """Two rows for each group of poses: first from the front (chest side), then from behind, as in the game."""
+def pose_sheet(path, names, columns, wide, down=2.75, middle_up=0.75):
+    """down is the height of one row in metres. Two rows for each group of poses: first from the front (chest side), then from behind, as in the game."""
     scene()
     everything = {p["name"]: p for p in poses()}
     tilt = 20.0  # Camera angle, degrees down.
-    down = 2.75  # Height of one row in the picture, metres.
     deep = down / math.sin(math.radians(tilt))
     row = 0
     for first in range(0, len(names), columns):
@@ -172,7 +517,7 @@ def pose_sheet(path, names, columns, wide):
             row += 1
     high = down * row
     eye = Vector((-math.cos(math.radians(tilt)), 0, math.sin(math.radians(tilt)))) * (60 + deep * row)
-    middle = Vector((-(row - 1) * deep / 2, 0, 0.75))
+    middle = Vector((-(row - 1) * deep / 2, 0, middle_up))
     width = columns * wide + 0.3
     pixels = 2000
     bpy.context.scene.cycles.samples = 24
@@ -217,17 +562,74 @@ def contact(path):
     shoot(path.replace(".png", "-rider.png"), (-6, 0.15, 2.3), (0.6, 0.15, 0.72), 38, 2000, 1050)
 
 
+WARM = (1.0, 0.93, 0.84)
+
+
+def scan(name, matrix):
+    """One model from Art/scans, with its own pictures."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, "scans", name + ".glb"))
+    for made in set(bpy.data.objects) - before:
+        if made.parent is None:
+            made.matrix_world = matrix @ made.matrix_world
+
+
+def look(kind, path):
+    """The materials in a low sun, from the height of the game camera."""
+    samples = 16
+    if kind == "game":
+        scene(0.7, 22, 4.2, WARM)
+        everything = {p["name"]: p for p in poses()}
+        for name, base in (("ride", at(0, 0, 0, 0)), ("carve right", at(1.5, 2.6, 0, -20)), ("Indy", at(2, -2.8, 0.8, -40))):
+            rider(everything[name], base)
+        for name, x, y, size in (("fir_tall", 15, -9, 0.8), ("fir_mid", 18, 8.5, 1.1), ("fir_mid", 27, 15, 0.9), ("fir_tall", 34, -15, 0.9)):
+            scan(name, at(x, y, 0, 0) @ Matrix.Scale(size, 4))
+        for name, x, y, yaw in (("rock_a", 9, 5.5, 40), ("rock_c", 12, -5, 0), ("ice_a", 24, 2.5, 10), ("ice_c", 22, -3, 50)):
+            place(name, at(x, y, 0, yaw))
+        view = (-5.0, 0, 2.3), (3, 0, 1.0), 24
+    elif kind == "mountain":
+        scene(0.6, 22, 4.2, WARM)
+        mountain()
+        for name, x, y, yaw in (("rock_a", 10, 3.2, 40), ("rock_c", 11, -4, 0), ("tree_a", 30, -16, 0), ("tree_b", 45, 16, 0)):
+            place(name, at(x, y, 0, yaw))
+        view = (0, 0, 2.6), (30, 0, 5.6), 26
+    elif kind == "levels":
+        # Each tree at three detail levels, at the distance where the level starts.
+        scene(0.7, 22, 4.2, WARM)
+        for k, name in enumerate(("tree_a", "tree_b", "tree_c")):
+            for part, far, shift in (("", 16, -8.5), ("_lod1", 32, 0), ("_lod2", 75, 24)):
+                place(name + part, at(far, shift + (k - 1) * 5.2 * (far / 16) ** 0.35, 0, 30 + 50 * k))
+        for k, (name, size) in enumerate((("fir_tall_far", 0.8), ("fir_mid_far", 1.1))):
+            scan(name, at(75, 42 + k * 8, 0, 0) @ Matrix.Scale(size, 4))
+        view = (0, 0, 2.6), (30, 0, 7.0), 24
+    else:
+        scene(0.6, 20, 4.4, WARM, 20 if kind == "ice-front" else 165)
+        ice_wall(11, 1.5, 12, 5.2)
+        for name, x, y, yaw in (("ice_a", 13, -3.2, 10), ("ice_c", 9, -7.2, 50), ("ice_b", 20, -10, 0)):
+            place(name, at(x, y, 0, yaw))
+        view = (0, 0, 2.2), (11, 0, 3.3), 24
+    bpy.context.scene.cycles.samples = samples
+    shoot(path, *view, 1400, 788)
+
+
 def main():
     out = os.path.abspath(sys.argv[1])
-    what = sys.argv[2:] or ["contact", "poses", "grabs"]
+    looks = ("game", "mountain", "levels", "ice-front", "ice-back")
+    what = sys.argv[2:] or ["contact", "poses", "grabs", *looks]
     os.makedirs(out, exist_ok=True)
+    for kind in looks:
+        if kind in what:
+            look(kind, os.path.join(out, f"look-{kind}.png"))
     if "contact" in what:
         contact(os.path.join(out, "contact-sheet.png"))
     if "poses" in what:
         pose_sheet(os.path.join(out, "poses.png"), ["ride", "carve right", "carve left", "tuck", "crouch", "charge right", "charge left", "charge flip",
-                   "air", "spin right", "spin left", "flip", "before landing", "landing", "rail", "crash"], 8, 2.1)
+                   "air", "spin right", "spin left", "flip", "before landing", "landing", "switch", "crash"], 8, 2.1)
     if "grabs" in what:
-        pose_sheet(os.path.join(out, "poses-grabs.png"), ["Mute", "Indy", "Melon", "Stalefish", "Nose", "Tail", "Method"], 4, 2.2)
+        pose_sheet(os.path.join(out, "poses-grabs.png"), ["Mute", "Indy", "Melon", "Stalefish", "Nose Grab", "Tail Grab", "Method", "rail",
+                   "boardslide right", "boardslide left", "nose press", "tail press"], 6, 2.2)
+    if "signature" in what:
+        pose_sheet(os.path.join(out, "poses-signature.png"), ["CORNICE BREAKER", "WHITEOUT", "POLAR TWIST"], 3, 4.4, 4.4, 1.5)
 
 
 if __name__ == "__main__":

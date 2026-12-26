@@ -21,8 +21,8 @@ public:
 
 private:
 	UInstancedStaticMeshComponent* NewSet(const TCHAR* Shape, const FLinearColor& Color, UMaterialInterface* Material = nullptr);
-	/** An instanced set of one imported model, or null if the model is missing. Then the code uses engine shapes. */
-	UInstancedStaticMeshComponent* NewModel(const TCHAR* Name, bool bMany = false);
+	/** An instanced set of one model from Art/models or, with bScan, Art/scans, or null if the model is missing. Then the code uses engine shapes. */
+	UInstancedStaticMeshComponent* NewModel(const TCHAR* Name, bool bMany = false, bool bScan = false);
 	void BuildPoles();
 	void BuildGates();
 	void BuildRails();

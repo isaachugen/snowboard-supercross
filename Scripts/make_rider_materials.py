@@ -1,4 +1,6 @@
-"""Makes the three materials of the skinned rider. Runs in the Unreal editor, from import_rider.py.
+"""Makes the three materials of the skinned rider and imports their textures. One group of Scripts/in_unreal.py.
+
+An error stops the script. import_rider.py uses the functions of this file too.
 
 M_Rider      cloth, boots, gloves, goggles frame
 M_RiderHair  hair cards, with holes from a mask
@@ -18,6 +20,7 @@ import unreal
 RiderLib = unreal.MaterialEditingLibrary
 RiderAssets = unreal.EditorAssetLibrary
 RIDER_FOLDER = "/Game/Generated"
+RIDER_TEXTURES = f"{RIDER_FOLDER}/Textures"
 RIDER_ROOT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 
 
@@ -134,8 +137,30 @@ def rm_allow_skeletal(material):
         raise RuntimeError(f"{material.get_name()} is not allowed on a skinned mesh {errors}")
 
 
+def import_rider_textures():
+    """Imports all again: a changed picture goes into the asset that the materials already use."""
+    normal, plain = unreal.TextureCompressionSettings.TC_NORMALMAP, unreal.TextureCompressionSettings.TC_DEFAULT
+    made = {}
+    for name, srgb, kind in (("rider_color", True, plain), ("rider_normal", False, normal), ("rider_rough", False, plain),
+                             ("weave_normal", False, normal), ("hair_color", True, plain), ("hair_mask", False, plain)):
+        path, task = f"{RIDER_TEXTURES}/{name}", unreal.AssetImportTask()
+        for key, value in (("filename", os.path.join(RIDER_ROOT, "Art", "rider", name + ".jpg")), ("destination_path", RIDER_TEXTURES),
+                           ("destination_name", name), ("automated", True), ("replace_existing", True), ("save", False)):
+            task.set_editor_property(key, value)
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+        texture = unreal.load_asset(path)
+        if not isinstance(texture, unreal.Texture2D):
+            raise RuntimeError(f"no texture {name} was made")
+        texture.set_editor_property("compression_settings", kind)
+        texture.set_editor_property("srgb", srgb)
+        texture.set_editor_property("flip_green_channel", False)   # The files already use the DirectX direction.
+        RiderAssets.save_asset(path, only_if_is_dirty=False)
+        made[name] = texture
+    return made
+
+
 def make_rider_materials(textures):
-    """Returns slot name -> material."""
+    """Returns slot name -> material. A material that exists stays."""
     made = {}
     for slot, build in (("Rider", rm_cloth), ("RiderHair", rm_hair), ("RiderLens", rm_lens)):
         path = f"{RIDER_FOLDER}/M_{slot}"
@@ -153,3 +178,8 @@ def make_rider_materials(textures):
         RiderAssets.save_asset(path)
         made[slot] = material
     return made
+
+
+if __name__ == "__main__":
+    make_rider_materials(import_rider_textures())
+    unreal.log("SNOW ART: the materials of the rider are ready")

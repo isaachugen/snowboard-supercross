@@ -67,12 +67,6 @@ It can change the course, move along it, change the game speed, give unlimited b
 It also changes the feel values. A `*` shows a changed value. "Save feel values" writes `Saved/DebugTuning.txt`,
 and the game loads that file at the next start.
 
-## Effects and race display
-
-`SnowFx.h` moves the particles and `HudLayout.h` lays out the display. Both are plain C++ and have tests in `Tests/EffectsTest.cpp`.
-`Scripts/make_effect_materials.py` makes their materials. An effect without its material is off; the log tells you which.
-`Tests/EffectsPreview.cpp` draws test pictures without Unreal. The graffiti font is in `Content/Fonts`, with its licence.
-
 ## Grabs
 
 | Button | Grab | Button | Grab |
@@ -86,10 +80,18 @@ The rider keeps the first grab until you release the button. All grabs give the 
 
 ## Models
 
-`Scripts/mac.sh` imports the models in `Art/models` and the textures in `Art/textures` into `/Game/Generated`.
-It does this again when one of these files changes. If a model is missing, the game uses simple shapes.
-To see problems, search the log for `SNOW ART`.
-The models come from code: `python Art/make_models.py` (needs `pip install bpy`). `python Art/render_sheets.py FOLDER` makes check pictures.
+`Scripts/mac.sh` runs `Scripts/in_unreal.py` in the editor. That runs `make_materials.py`, and then each `make_*_materials.py` and `import_*.py`.
+Each script is one group: `make_materials` uses `Art/models` and `Art/textures`, and `import_<name>` uses `Art/<name>`.
+Only a group with a changed file runs again. If a group fails, `mac.sh` prints its name, and the next start tries again.
+If a model is missing, the game uses simple shapes. To see problems, search the log for `SNOW ART` and `ART IMPORT`.
+To import a group again, delete `Content/Generated/Stamps/<group>.txt`.
+The models come from code (needs `pip install bpy`): `python Art/make_foliage.py branches surfaces`, then `python Art/make_models.py`, then `python Art/make_foliage.py far`. `python Art/render_sheets.py FOLDER` makes check pictures.
+
+## Effects and race display
+
+`SnowFx.h` moves the particles and `HudLayout.h` lays out the display. Both are plain C++ and have tests in `Tests/EffectsTest.cpp`.
+`Scripts/make_effect_materials.py` makes their materials. An effect without its material is off; the log tells you which.
+`Tests/EffectsPreview.cpp` draws test pictures without Unreal. The graffiti font is in `Content/Fonts`, with its licence.
 
 ## Rider
 
@@ -104,7 +106,7 @@ python3 -m venv /tmp/art && /tmp/art/bin/pip install bpy numpy pillow imageio-ff
 /tmp/art/bin/python Art/render_rider.py /tmp/rider film    # Carve, charge, 540 Indy and landing as MP4
 ```
 
-`Scripts/import_rider.py` imports the result. `Tests/run.sh` examines the cloth and the body motion.
+`Scripts/make_rider_materials.py` makes the materials and `Scripts/import_rider.py` imports the mesh. Both are groups of `Scripts/mac.sh`. `Tests/run.sh` examines the cloth and the body motion.
 
 ## Slope test
 

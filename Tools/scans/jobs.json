@@ -1,0 +1,159 @@
+{
+"rock_boulder_a": {
+"src": "boulder_01",
+"grey": 0.15,
+"tris": 6000,
+"snow": 0.05,
+"noise": 5,
+"ground": 0.1
+},
+"rock_cluster": {
+"src": "namaqualand_boulder_02",
+"grey": 0.15,
+"tris": 8000,
+"snow": 0.06,
+"noise": 4,
+"ground": 0.13
+},
+"rock_block": {
+"src": "namaqualand_boulder_03",
+"grey": 0.15,
+"tris": 6000,
+"snow": 0.07,
+"noise": 3,
+"ground": 0.08
+},
+"rock_dome": {
+"src": "namaqualand_boulder_04",
+"grey": 0.15,
+"tris": 6000,
+"snow": 0.08,
+"noise": 3,
+"ground": 0.07
+},
+"rock_slab": {
+"src": "namaqualand_boulder_05",
+"grey": 0.2,
+"tris": 5000,
+"tex": 1024,
+"snow": 0.03,
+"noise": 7,
+"albedo": 0.25,
+"ground": 0.17
+},
+"rock_shard": {
+"src": "namaqualand_boulder_06",
+"grey": 0.15,
+"tris": 5000,
+"tex": 1024,
+"snow": 0.03,
+"noise": 7,
+"ground": 0.14
+},
+"rock_mossy_a": {
+"src": "rock_moss_set_02",
+"pick": [
+"rock11"
+],
+"grey": 0.35,
+"tris": 5000,
+"tex": 1024,
+"snow": 0.06,
+"noise": 4,
+"ground": 0.24
+},
+"rock_mossy_b": {
+"src": "rock_moss_set_01",
+"pick": [
+"rock04"
+],
+"grey": 0.25,
+"tris": 6000,
+"tex": 1024,
+"snow": 0.06,
+"noise": 4,
+"ground": 0.12
+},
+"cliff_blocks": {
+"src": "namaqualand_cliff_01",
+"grey": 0.15,
+"tris": 12000,
+"snow": 0.15,
+"noise": 1.5
+},
+"cliff_wall": {
+"src": "namaqualand_cliff_02",
+"grey": 0.15,
+"tris": 15000,
+"snow": 0.22,
+"noise": 1
+},
+"cliff_tower": {
+"src": "mountainside",
+"grey": 0.15,
+"tris": 15000,
+"snow": 0.18,
+"noise": 1.2
+},
+"cliff_long": {
+"src": "coastal_cliff_02",
+"grey": 0.2,
+"tris": 15000,
+"snow": 0.3,
+"noise": 0.7,
+"smooth": 30
+},
+"cliff_ledge": {
+"src": "rock_face_01",
+"grey": 0.2,
+"tris": 9000,
+"snow": 0.1,
+"noise": 2,
+"smooth": 6
+},
+"log_fallen": {
+"src": "dead_tree_trunk_02",
+"tris": 6000,
+"snow": 0.05,
+"noise": 5,
+"grey": 0.6,
+"albedo": 0.14,
+"ground": 0.12
+},
+"log_straight": {
+"src": "dead_tree_trunk",
+"tris": 4000,
+"tex": 1024,
+"snow": 0.03,
+"noise": 7,
+"grey": 0.6,
+"albedo": 0.12,
+"ground": 0.12
+},
+"stump_a": {
+"src": "tree_stump_01",
+"tris": 6000,
+"snow": 0.05,
+"noise": 6,
+"grey": 0.6,
+"albedo": 0.12,
+"cover": [
+0.3,
+0.62
+],
+"ground": 0.22
+},
+"stump_b": {
+"src": "tree_stump_02",
+"tris": 6000,
+"snow": 0.05,
+"noise": 6,
+"grey": 0.6,
+"albedo": 0.12,
+"cover": [
+0.3,
+0.62
+],
+"ground": 0.22
+}
+}
