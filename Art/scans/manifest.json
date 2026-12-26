@@ -78,13 +78,13 @@
   {
    "name": "cliff_blocks",
    "file": "cliff_blocks.glb",
-   "triangles": 11999,
+   "triangles": 13453,
    "size_m": [
-    8.28,
-    4.39,
-    5.04
+    14.01,
+    9.89,
+    9.84
    ],
-   "below_ground_m": 0.19,
+   "below_ground_m": 4.9,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -97,18 +97,18 @@
    "licence": "CC0 1.0",
    "author": "Jenelle van Heerden, Rico Cilliers",
    "far": "cliff_blocks_far",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_blocks_far",
    "file": "cliff_blocks_far.glb",
-   "triangles": 450,
+   "triangles": 930,
    "size_m": [
-    8.27,
-    4.41,
-    4.98
+    13.64,
+    9.71,
+    9.57
    ],
-   "below_ground_m": 0.17,
+   "below_ground_m": 4.76,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -121,18 +121,18 @@
    "licence": "CC0 1.0",
    "author": "Jenelle van Heerden, Rico Cilliers",
    "far_of": "cliff_blocks",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_ledge",
    "file": "cliff_ledge.glb",
-   "triangles": 8999,
+   "triangles": 11555,
    "size_m": [
-    4.95,
-    3.83,
-    3.66
+    8.68,
+    8.0,
+    7.08
    ],
-   "below_ground_m": 0.14,
+   "below_ground_m": 3.48,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -145,18 +145,18 @@
    "licence": "CC0 1.0",
    "author": "Dario Barresi",
    "far": "cliff_ledge_far",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_ledge_far",
    "file": "cliff_ledge_far.glb",
-   "triangles": 449,
+   "triangles": 1359,
    "size_m": [
-    4.94,
-    3.8,
-    3.66
+    8.46,
+    7.97,
+    7.1
    ],
-   "below_ground_m": 0.14,
+   "below_ground_m": 3.49,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -169,18 +169,18 @@
    "licence": "CC0 1.0",
    "author": "Dario Barresi",
    "far_of": "cliff_ledge",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_long",
    "file": "cliff_long.glb",
-   "triangles": 14999,
+   "triangles": 16098,
    "size_m": [
-    40.96,
-    8.63,
-    10.39
+    52.88,
+    18.65,
+    19.57
    ],
-   "below_ground_m": 0.4,
+   "below_ground_m": 9.59,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -193,18 +193,18 @@
    "licence": "CC0 1.0",
    "author": "Rob Tuytel",
    "far": "cliff_long_far",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_long_far",
    "file": "cliff_long_far.glb",
-   "triangles": 450,
+   "triangles": 850,
    "size_m": [
-    40.85,
-    8.72,
-    10.21
+    51.58,
+    18.14,
+    18.9
    ],
-   "below_ground_m": 0.37,
+   "below_ground_m": 9.06,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -217,18 +217,18 @@
    "licence": "CC0 1.0",
    "author": "Rob Tuytel",
    "far_of": "cliff_long",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_tower",
    "file": "cliff_tower.glb",
-   "triangles": 15000,
+   "triangles": 16748,
    "size_m": [
-    10.21,
-    5.25,
-    10.57
+    22.86,
+    17.26,
+    20.4
    ],
-   "below_ground_m": 0.39,
+   "below_ground_m": 10.04,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -241,18 +241,18 @@
    "licence": "CC0 1.0",
    "author": "Dario Barresi, Rico Cilliers",
    "far": "cliff_tower_far",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_tower_far",
    "file": "cliff_tower_far.glb",
-   "triangles": 450,
+   "triangles": 930,
    "size_m": [
-    10.17,
-    5.21,
-    10.46
+    22.05,
+    16.48,
+    20.06
    ],
-   "below_ground_m": 0.35,
+   "below_ground_m": 9.83,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -265,18 +265,18 @@
    "licence": "CC0 1.0",
    "author": "Dario Barresi, Rico Cilliers",
    "far_of": "cliff_tower",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_wall",
    "file": "cliff_wall.glb",
-   "triangles": 14999,
+   "triangles": 16858,
    "size_m": [
-    20.22,
-    6.6,
-    7.35
+    27.25,
+    14.6,
+    14.11
    ],
-   "below_ground_m": 0.29,
+   "below_ground_m": 6.96,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -289,18 +289,18 @@
    "licence": "CC0 1.0",
    "author": "Dario Barresi, Rico Cilliers",
    "far": "cliff_wall_far",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "cliff_wall_far",
    "file": "cliff_wall_far.glb",
-   "triangles": 448,
+   "triangles": 1068,
    "size_m": [
-    20.2,
-    6.44,
-    7.27
+    26.02,
+    14.21,
+    13.93
    ],
-   "below_ground_m": 0.23,
+   "below_ground_m": 6.84,
    "category": "cliff",
    "suggested_scale": [
     1,
@@ -313,7 +313,7 @@
    "licence": "CC0 1.0",
    "author": "Dario Barresi, Rico Cilliers",
    "far_of": "cliff_wall",
-   "note": "A scan of one face with an open back and base. Sink it in the slope or put the back to the hill."
+   "note": "A scan of one face with a shoulder of snow behind it. The end of the shoulder must be in the ground."
   },
   {
    "name": "crate_wood",

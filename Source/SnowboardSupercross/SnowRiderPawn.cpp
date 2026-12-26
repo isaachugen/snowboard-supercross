@@ -378,7 +378,9 @@ void ASnowRiderPawn::PressSnow(double Steer)
 	{
 		if (!bWasOnSnow && Rider.Impact > 0.15)
 		{
-			Snow->Press(Now, Now, 0.4 + 0.6 * Rider.Impact, 0.16 + 0.16 * Rider.Impact); // Landing mark.
+			// The landing mark is long in the direction of travel.
+			const FVector2D Along = FVector2D(Rider.Vel.X, Rider.Vel.Y).GetSafeNormal() * 0.75;
+			Snow->Press(Now - Along, Now + Along, 0.4 + 0.6 * Rider.Impact, 0.16 + 0.16 * Rider.Impact);
 		}
 		// A hard turn cuts a wider and deeper groove.
 		const double Carve = FMath::Abs(Steer);
@@ -486,11 +488,13 @@ void ASnowRiderPawn::UpdateCamera(float DeltaSeconds, bool bSnap)
 	const bool bTuck = Rider.bTucked && !Rider.bAir;
 	TuckView = bSnap ? 0.0f : FMath::FInterpTo(TuckView, bTuck ? 1.0f : 0.0f, DeltaSeconds, bTuck ? 6.0f : 3.0f);
 	const double Back = FMath::Lerp(750.0, 430.0, static_cast<double>(TuckView));
-	const double High = FMath::Lerp(300.0, 130.0, static_cast<double>(TuckView));
+	const double High = FMath::Lerp(250.0, 130.0, static_cast<double>(TuckView));
 	FVector Eye = Location - LookDirection * Back + FVector(0.0, 0.0, High);
 	const double Lowest = (RiderSim::Slope::Height(Eye.X / 100.0, Eye.Y / 100.0) + 0.9) * 100.0;
 	Eye.Z = FMath::Max(Eye.Z, Lowest);
-	const FVector Target = Location + LookDirection * 500.0 + FVector(0.0, 0.0, 100.0);
+	// High enough to show the mountains and the sky. The rider is in the lower part of the picture.
+	const double Ahead = FMath::Lerp(340.0, 250.0, static_cast<double>(TuckView));
+	const FVector Target = Location + LookDirection * 500.0 + FVector(0.0, 0.0, Ahead);
 	FRotator View = (Target - Eye).Rotation();
 
 	// Shake: speed on the snow, more in a tuck or boost, plus take-off and landing.
