@@ -137,9 +137,10 @@ def append(material, a, b, x, y):
 class Walls:
     """Pictures on steep surfaces, from the X and the Y direction, without stretching. Up in the picture is up in the world.
     Surfaces that look up have snow or frost, so they need no third direction. Inside: moves the picture behind the
-    surface by this distance in centimetres, along the view (parallax). Bent: for rock layers that wave, tilt and break."""
+    surface by this distance in centimetres, along the view (parallax). Bent: for rock layers that wave, tilt and break.
+    Single: a hard change between the two directions, so each picture needs one read and not two. The rock hides the edge."""
 
-    def __init__(self, material, x, y, inside=0.0, bent=False):
+    def __init__(self, material, x, y, inside=0.0, bent=False, single=False):
         self.material, self.x, self.y = material, x, y
         self.world = node(material, unreal.MaterialExpressionWorldPosition, x, y)
         if inside:
@@ -148,7 +149,8 @@ class Walls:
         self.height = self.bent_height(x, y - 900) if bent else pick(material, self.world, "z", x + 300, y + 300)
         side = node(material, unreal.MaterialExpressionAbs, x + 300, y + 500)
         link(pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, x, y + 500), "x", x + 150, y + 500), side, "")
-        self.face = limited(material, side, 5.0, -2.9, x + 450, y + 500)  # 1 = the surface looks along X.
+        self.single = single
+        self.face = limited(material, side, *((300.0, -204.0) if single else (5.0, -2.9)), x + 450, y + 500)  # 1 = the surface looks along X.
 
     def bent_height(self, x, y):
         """Height + two long waves (17 m and 10 m, up to 20 degrees) + a jump of up to 14 m at each fault, about 90 m apart."""
@@ -172,6 +174,10 @@ class Walls:
     def both(self, texture, size, kind, y, tall=None):
         """The picture for the X side and for the Y side. Tall: another size for the height."""
         m, made = self.material, []
+        if self.single:
+            across = mix(m, pick(m, self.world, "x", self.x + 450, y), pick(m, self.world, "y", self.x + 450, y + 100), self.face, self.x + 550, y)
+            uv = append(m, scaled(m, across, 1.0 / size, self.x + 650, y), scaled(m, self.height, -1.0 / (tall or size), self.x + 650, y + 100), self.x + 780, y)
+            return [sample(m, texture, uv, self.x + 900, y, kind)] * 2
         for axis, down in (("y", 0), ("x", 250)):
             u = scaled(m, pick(m, self.world, axis, self.x + 450, y + down), 1.0 / size, self.x + 600, y + down)
             v = scaled(m, self.height, -1.0 / (tall or size), self.x + 600, y + down + 100)
@@ -180,6 +186,8 @@ class Walls:
 
     def color(self, texture, size, kind, y, tall=None):
         a, b = self.both(texture, size, kind, y, tall)
+        if self.single:
+            return a
         return mix(self.material, b, a, self.face, self.x + 1150, y, "RGB", "RGB")
 
     def slope(self, texture, size, y):
@@ -263,8 +271,9 @@ COVER_UP, COVER_GULLY, COVER_SHIFT = 8.0, 2.3, -3.65
 
 def snow_with_textures(material):
     """White snow with grain, wind ripples and sparkle. The vertex colour gives the course tint and the pressed tracks.
-    The vertex ALPHA is the amount of rock: 0 = snow, 1 = rock (CourseMesh.h writes it)."""
-    need("snow_pack", "snow_ripple", "snow_normal", "cliff", "cliff_normal", "ice_mask")
+    The vertex ALPHA is the amount of rock: 0 = snow, 1 = rock (CourseMesh.h writes it).
+    This material covers most of the screen, so it reads only 7 pictures: 3 for snow and 4 for rock."""
+    need("snow_pack", "snow_ripple", "cliff", "cliff_normal")
     material.set_editor_property("tangent_space_normal", False)  # The snow meshes have no tangents.
     # The snow meshes have no UVs, so the position in the world is the UV.
     world = node(material, unreal.MaterialExpressionWorldPosition, -2600, 0)
@@ -274,7 +283,6 @@ def snow_with_textures(material):
     near = sample(material, Textures["snow_pack"], near_uv, -1900, 0, linear)
     far = sample(material, Textures["snow_pack"], scaled(material, flat, 1.0 / 1730.0, -2200, 250), -1900, 250, linear)
     ripple = sample(material, Textures["snow_ripple"], scaled(material, flat, 1.0 / 500.0, -2200, 500), -1900, 500, normals)
-    fine = sample(material, Textures["snow_normal"], scaled(material, flat, 1.0 / 170.0, -2200, 750), -1900, 750, normals)
 
     # Colour: the light parts are pure white x tint, the dark parts are a little blue. Middle grey of the picture is 0.5.
     grain_part = limited(material, multiply(material, near, far, -1600, 100, "R", "R"), 4.0, -0.5, -1450, 100)
@@ -283,14 +291,13 @@ def snow_with_textures(material):
     snow = multiply(material, course, white, -800, 0)
 
     # Rock layers at two sizes: 8 m for near rocks and 140 m for mountains.
-    walls = Walls(material, -3200, 1300, bent=True)
+    walls = Walls(material, -3200, 1300, bent=True, single=True)
     linear_near = walls.color(Textures["cliff"], 800.0, linear, 1300)
     linear_far = walls.color(Textures["cliff"], 14000.0, linear, 1900)
-    gully = walls.color(Textures["ice_mask"], 11000.0, linear, 3200, 24000.0)  # Its soft clouds, taller than wide.
     dark = stone_color(material, multiply(material, pick(material, linear_near, "x", -1900, 1300), pick(material, linear_far, "x", -1900, 1900), -1700, 1400), 4.0, -1500, 1400)
     # Snow everywhere, but not on steep faces: COVER_UP. The gullies and the ledges move the edge. About 65 % snow on a steep side.
     cover = scaled(material, pick(material, node(material, unreal.MaterialExpressionVertexNormalWS, -2100, 1750), "z", -1950, 1750), COVER_UP, -1800, 1750)
-    cover = add(material, cover, scaled(material, pick(material, gully, "y", -1900, 3200), COVER_GULLY, -1700, 3200), -1600, 1750)
+    cover = add(material, cover, scaled(material, pick(material, linear_far, "z", -1900, 3200), COVER_GULLY, -1700, 3200), -1600, 1750)
     cover = add(material, cover, add(material, scaled(material, pick(material, linear_near, "y", -1900, 1450), 0.35, -1700, 1550),
                                      scaled(material, pick(material, linear_far, "y", -1900, 2050), 0.9, -1700, 2050), -1500, 1600), -1400, 1700)
     cover = limited(material, cover, 1.0, COVER_SHIFT, -1300, 1700)
@@ -301,19 +308,24 @@ def snow_with_textures(material):
     out(mix(material, snow, dark, rocky, -300, 0), Prop.MP_BASE_COLOR)
 
     # Small slopes from the pictures, added to the normal of the mesh.
-    slopes = add(material, scaled(material, ripple, 1.0, -1600, 500), scaled(material, fine, 0.45, -1600, 700), -1400, 550)
-    level = append(material, pick(material, slopes, "xy", -1250, 550), node(material, unreal.MaterialExpressionConstant, -1250, 680, r=0.0), -1100, 550)
-    bent_normal(material, mix(material, level, walls.slope(Textures["cliff_normal"], 800.0, 2500), rocky, -900, 600), -700, 600)
+    level = append(material, pick(material, ripple, "xy", -1250, 550), node(material, unreal.MaterialExpressionConstant, -1250, 680, r=0.0), -1100, 550)
+    # The large picture gives the relief that shows from 700 m, the small one the relief beside the course.
+    relief = add(material, walls.slope(Textures["cliff_normal"], 800.0, 2500), walls.slope(Textures["cliff_normal"], 14000.0, 3500), -1100, 900)
+    bent_normal(material, mix(material, level, relief, rocky, -900, 600), -700, 600)
 
     rough = between(material, 0.50, 0.85, near, -700, 800, "G")
     out(mix(material, rough, node(material, unreal.MaterialExpressionConstant, -700, 950, r=0.88), rocky, -300, 800), Prop.MP_ROUGHNESS)
     constant(material, 0.35, Prop.MP_SPECULAR, 1000)
 
     # Sparkle: single grains that light up and go out when the camera moves. Far away the picture gets soft, so they go.
-    camera = pick(material, node(material, unreal.MaterialExpressionCameraVectorWS, -2600, 2100), "xy", -2400, 2100)
-    moved = add(material, scaled(material, flat, 1.0 / 610.0, -2200, 2000), scaled(material, camera, 0.8, -2200, 2150), -2000, 2050)
-    window = sample(material, Textures["snow_pack"], moved, -1800, 2050, linear)
-    glint = multiply(material, near, limited(material, window, 9.0, -4.6, -1500, 2050, "R"), -1000, 2000, "B")
+    # The two pictures of the snow give each grain its own angle. No extra read.
+    camera = node(material, unreal.MaterialExpressionDotProduct, -2400, 2100)
+    link(node(material, unreal.MaterialExpressionCameraVectorWS, -2600, 2100), camera, "A")
+    link(tint(material, 7.0, 5.0, 3.0, -2600, 2250), camera, "B")
+    angle = add(material, scaled(material, near, 6.0, -2200, 2000, "R"), scaled(material, far, 5.0, -2200, 2100, "R"), -2000, 2000)
+    turn = node(material, unreal.MaterialExpressionSine, -1700, 2050, period=1.0)
+    link(add(material, angle, camera, -1850, 2050), turn, "")
+    glint = multiply(material, near, limited(material, turn, 6.0, -4.4, -1500, 2050), -1000, 2000, "B")
     snowy = node(material, unreal.MaterialExpressionOneMinus, -900, 2200)
     link(rocky, snowy, "")
     out(scaled(material, multiply(material, glint, snowy, -700, 2050), 1.6, -500, 2050), Prop.MP_EMISSIVE_COLOR)
@@ -503,7 +515,7 @@ def import_file(path, folder, name):
 
 def import_textures():
     # Kind of each file: c = colour, n = normal, d = numbers. snow_pack and cliff contain the other pictures.
-    kinds = {"snow_pack": "d", "snow_ripple": "n", "snow_normal": "n", "cliff": "d", "cliff_normal": "n",
+    kinds = {"snow_pack": "d", "snow_ripple": "n", "cliff": "d", "cliff_normal": "n",
              "ice_mask": "d", "cloth_normal": "n", "tree_color": "c", "tree_mask": "d", "far_color": "c", "far_mask": "d"}
     for name, kind in kinds.items():
         try:
