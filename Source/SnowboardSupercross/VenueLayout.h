@@ -29,10 +29,49 @@ constexpr double LiftHigh = 11.4, LiftSide = 2.7;          // See lift_tower in 
 constexpr double StationHigh = 4.2;
 constexpr double StartX = 12.0;                            // The start house is in front of the riders.
 
+/** The closed way of the lift chairs: down the course on one side, around the last wheel, and up on the other side. */
+struct ChairLoop
+{
+	std::vector<RiderSim::Vec> Points; // The cable. The last point joins the first one.
+	std::vector<double> At;            // Metres from the start to each point, and the full length at the end.
+
+	double Length() const { return At.empty() ? 0.0 : At.back(); }
+
+	void Close()
+	{
+		At.assign(1, 0.0);
+		for (size_t K = 0; K < Points.size(); ++K) At.push_back(At.back() + (Points[(K + 1) % Points.size()] - Points[K]).Size());
+	}
+
+	/** The grip of a chair S metres from the start. The front of the model, -X, looks forward. Hint = where the last search ended. */
+	Item Chair(double S, size_t& Hint) const
+	{
+		Item I;
+		I.Model = "lift_chair";
+		if (Points.size() < 2) return I;
+		S -= std::floor(S / Length()) * Length();
+		if (Hint >= Points.size() || At[Hint] > S) Hint = 0;
+		while (Hint + 1 < Points.size() && At[Hint + 1] <= S) ++Hint;
+		const auto Middle = [this](size_t K) { const size_t N = Points.size(); return (Points[(K + 1) % N] - Points[K % N]) * (1 / std::max(At[K % N + 1] - At[K % N], 0.01)); };
+		const double T = std::clamp((S - At[Hint]) / std::max(At[Hint + 1] - At[Hint], 0.01), 0.0, 1.0);
+		const RiderSim::Vec P = Points[Hint] + (Points[(Hint + 1) % Points.size()] - Points[Hint]) * T;
+		// Near the end of a piece the chair begins to turn to the next one.
+		const RiderSim::Vec Way = Middle(Hint) * (1 - T) + Middle(Hint + 1) * T;
+		I.X = P.X;
+		I.Y = P.Y;
+		I.Z = P.Z;
+		I.Yaw = std::atan2(-Way.Y, -Way.X) / RiderSim::Rad;
+		return I;
+	}
+};
+
+constexpr double ChairSpace = 24.0;
+
 class Builder
 {
 public:
 	std::vector<Item> Items;
+	ChairLoop Chairs;
 
 	void Build()
 	{
@@ -236,18 +275,21 @@ private:
 		return true;
 	}
 
-	/** Two groups of people behind a fence. */
-	void People(double X, double Side, int Key)
+	/** Spectators behind a fence of 16 m with its middle at X. Most of them stand at the open places of the fence. */
+	void People(double X, double Side, double Full, int Key)
 	{
-		static const char* const Groups[] = {"crowd_a", "crowd_b", "crowd_c"};
-		for (int K = 0; K < 2; ++K)
+		static const char* const Names[] = {"person_a", "person_b", "person_c", "person_d", "person_e", "person_f", "person_g", "person_h"};
+		int Last = static_cast<int>(Chance(Key, 9) * 7.999);
+		for (int K = 0; K < 14; ++K)
 		{
-			const double PX = X + 2.6 * K - 1.3 + 1.6 * (Chance(Key, 10 + K) - 0.5);
-			const double Y = Slope::Center(PX) + Side * (Line + 1.6 + 1.8 * Chance(Key, 20 + K));
-			if (Steep(PX, Y) > 1.1 || !Free(PX, Y, 0.8) || HasScenery(PX, Y, 0.5)) continue;
-			// The lowest foot touches the snow.
-			const double Z = std::min(Slope::Height(PX - 0.6, Y), Slope::Height(PX + 0.6, Y));
-			Add(Groups[static_cast<int>(Chance(Key, 30 + K) * 2.999)], PX, Y, Z + 0.05, FaceCourse(PX, Side) + 40 * (Chance(Key, 40 + K) - 0.5));
+			const int Pair = K / 2 - 3; // From -3 to 3, with 2 m between the pairs.
+			const bool bOpen = Pair % 2 == 0;
+			const double PX = X + 2.0 * Pair + (K % 2 ? 0.33 : -0.33) + 0.2 * (Chance(Key, 10 + K) - 0.5);
+			Last = (Last + 1 + static_cast<int>(Chance(Key, 30 + K) * 6.999)) % 8; // Never two of the same person together.
+			if (Chance(Key, 50 + K) > (bOpen ? 1.15 : 0.55) * Full) continue;
+			const double Y = Slope::Center(PX) + Side * (Line + (bOpen ? 0.6 : 1.0) + 0.5 * Chance(Key, 20 + K) + (K % 2) * 0.4);
+			if (Steep(PX, Y) > 1.1 || !Free(PX, Y, 0.5) || HasScenery(PX, Y, 0.0)) continue;
+			Add(Names[Last], PX, Y, Slope::Height(PX, Y) - 0.03, FaceCourse(PX, Side) + 60 * (Chance(Key, 40 + K) - 0.5), 0.94 + 0.12 * Chance(Key, 60 + K));
 		}
 	}
 
@@ -258,10 +300,7 @@ private:
 		{
 			const double X = From + 14.8 * K;
 			if (!Beside("banner_fence", X, Side, Line, 16.0, 1.3)) continue;
-			for (int G = 0; G < 3; ++G)
-			{
-				if (Chance(Key * 31 + K, G + (Side > 0 ? 5 : 0)) < Full) People(X - 5 + 5 * G, Side, Key * 97 + K * 7 + G + (Side > 0 ? 1000 : 0));
-			}
+			People(X, Side, Full, Key * 97 + K * 7 + (Side > 0 ? 1000 : 0));
 		}
 	}
 
@@ -328,7 +367,14 @@ private:
 		Site("chalet_a", Finish + 78, 1, -30);
 		Site("chalet_b", Finish + 72, -1, 30);
 		Site("chalet_a", Finish + 108, -1, 20, 0.9);
-		Site("helicopter", Finish + 105, 1, -25, 1, 45);
+		if (Site("helicopter", Finish + 105, 1, -25, 1, 45))
+		{
+			// The rotors turn. Their places in the helicopter are in Art/make_venue.py.
+			const Item Body = Items.back();
+			const double C = std::cos(Body.Yaw * RiderSim::Rad), S = std::sin(Body.Yaw * RiderSim::Rad);
+			Add("helicopter_rotor", Body.X + 0.15 * C, Body.Y + 0.15 * S, Body.Z + 3.15, Body.Yaw);
+			Add("helicopter_tail", Body.X + 6.75 * C - 0.16 * S, Body.Y + 6.75 * S + 0.16 * C, Body.Z + 2.55, Body.Yaw).Roll = 90;
+		}
 		Site("groomer", Finish + 135, 1, -60);
 		Site("trail_sign", Finish + 44, 1, -20, 1, 10);
 	}
@@ -418,7 +464,6 @@ private:
 				}
 			}
 		}
-		double Next[2] = {8, 19};
 		for (size_t K = 0; K < Towers.size(); ++K)
 		{
 			const Support& S = Towers[K];
@@ -435,17 +480,34 @@ private:
 				{
 					Between("lift_cable", Cable(S, E, static_cast<double>(P) / Parts, Side), Cable(S, E, (P + 1.0) / Parts, Side));
 				}
-				for (; Next[Way] < Length; Next[Way] += 24)
-				{
-					// Not on the wheels of a tower and not inside a station.
-					const double Clear = std::min(Next[Way], Length - Next[Way]);
-					if (Clear < 2.2 || (S.bStation && Next[Way] < 7) || (E.bStation && Length - Next[Way] < 7)) continue;
-					const RiderSim::Vec P = Cable(S, E, Next[Way] / Length, Side);
-					Add("lift_chair", P.X, P.Y, P.Z, S.Turn + (Way ? 0 : 180));
-				}
-				Next[Way] -= Length;
 			}
 		}
+		// The way of the chairs. A half circle joins both sides at the wheel of each station.
+		constexpr int Fine = 8;
+		const auto Wheel = [this](const Support& S, double From)
+		{
+			for (int P = 1; P < 6; ++P)
+			{
+				const double A = (S.Turn + From + 30.0 * P) * RiderSim::Rad;
+				Chairs.Points.push_back({S.X + LiftSide * std::cos(A), S.Y + LiftSide * std::sin(A), S.Top});
+			}
+		};
+		for (size_t K = 0; K + 1 < Towers.size(); ++K)
+		{
+			for (int P = 0; P < Fine; ++P) Chairs.Points.push_back(Cable(Towers[K], Towers[K + 1], static_cast<double>(P) / Fine, -LiftSide));
+		}
+		Chairs.Points.push_back(Cable(Towers.back(), Towers.back(), 0, -LiftSide));
+		Wheel(Towers.back(), -90);
+		for (size_t K = Towers.size() - 1; K > 0; --K)
+		{
+			for (int P = Fine; P > 0; --P) Chairs.Points.push_back(Cable(Towers[K - 1], Towers[K], static_cast<double>(P) / Fine, LiftSide));
+		}
+		Chairs.Points.push_back(Cable(Towers[0], Towers[0], 0, LiftSide));
+		Wheel(Towers[0], 90);
+		Chairs.Close();
+		const int Number = static_cast<int>(Chairs.Length() / ChairSpace);
+		size_t Hint = 0;
+		for (int K = 0; K < Number; ++K) Items.push_back(Chairs.Chair(Chairs.Length() * K / Number, Hint));
 	}
 
 	void Ramps()
@@ -566,10 +628,12 @@ private:
 	}
 };
 
-inline std::vector<Item> Make()
+/** All places. Loop gets the way of the lift chairs. The chairs in the list are at time 0. */
+inline std::vector<Item> Make(ChairLoop* Loop = nullptr)
 {
 	Builder B;
 	B.Build();
+	if (Loop) *Loop = B.Chairs;
 	return B.Items;
 }
 }

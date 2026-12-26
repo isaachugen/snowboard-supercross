@@ -92,7 +92,7 @@ def read_materials(info, blob, found):
         base = entry.get("pbrMetallicRoughness", {})
         look = {"tint": base.get("baseColorFactor", [1, 1, 1, 1]), "roughness": base.get("roughnessFactor", 1.0),
                 "metal": base.get("metallicFactor", 1.0), "masked": entry.get("alphaMode") == "MASK", "two_sided": entry.get("doubleSided", False),
-                "light": 0.0, "color": None, "normal": None}
+                "light": 0.0, "color": None, "normal": None, "move": entry.get("extras", {}).get("move", "")}
         glow = entry.get("emissiveFactor", [0, 0, 0])
         if max(glow) > 0:
             look["light"] = entry.get("extensions", {}).get("KHR_materials_emissive_strength", {}).get("emissiveStrength", 1.0)
@@ -194,13 +194,63 @@ def allow_instances(material):
         warn(f"instanced use was not set: {error}")
 
 
+def add_movement(material, kind):
+    """Wind for cloth, and a little life for people, on the graphics processor. If a step fails, the material stays still.
+
+    The second UV set holds U = how far a point moves (0 to 1) and V = its delay. Custom data 0 = the delay of each object.
+    """
+    if kind not in ("cloth", "people"):
+        return
+    try:
+        def made(cls, y, **values):
+            return node(material, getattr(unreal, "MaterialExpression" + cls), -1400, 1400 + y, **values)
+
+        def join(cls, a, b, y):
+            """a and b are nodes or numbers."""
+            values = {"const_" + side: float(v) for side, v in (("a", a), ("b", b)) if isinstance(v, (int, float))}
+            out = made(cls, y, **values)
+            for v, pin in ((a, "A"), (b, "B")):
+                if not isinstance(v, (int, float)):
+                    link(v, "", out, pin)
+            return out
+
+        def one(cls, source, y, **values):
+            out = made(cls, y, **values)
+            link(source, "", out, "")
+            return out
+
+        def direction(x, y, z):
+            return made("Constant3Vector", 0, constant=unreal.LinearColor(x, y, z, 0))
+
+        move = made("TextureCoordinate", 0, coordinate_index=1)
+        far = one("ComponentMask", move, 100, r=True, g=False, b=False, a=False)
+        delay = one("ComponentMask", move, 200, r=False, g=True, b=False, a=False)
+        own = made("PerInstanceCustomData", 300, data_index=0, const_default_value=0.0)
+        power = made("ScalarParameter", 400, parameter_name="Movement", default_value=1.0)
+        # One turn of Sine is 1. A delay that grows along the cloth makes a wave that travels.
+        phase = join("Subtract", own, delay, 500)
+        turn = lambda speed, more: join("Add", join("Multiply", made("Time", 600), speed, 650), join("Multiply", phase, more, 700), 750)
+        if kind == "cloth":
+            wave = join("Add", one("Sine", turn(1.1, 1.0), 800), join("Multiply", one("Sine", turn(2.7, 2.3), 900), 0.35, 950), 1000)
+            offset = join("Multiply", made("VertexNormalWS", 1100), join("Multiply", join("Multiply", wave, far, 1200), 9.0, 1250), 1300)
+        else:
+            # People move from side to side (along the course) and go up and down with their knees. The feet stay on the snow.
+            side = join("Multiply", one("Sine", turn(0.55, 1.0), 800), join("Multiply", join("Multiply", far, far, 850), 11.0, 900), 950)
+            up = join("Multiply", one("Abs", one("Sine", turn(0.62, 3.0), 1000), 1050), join("Multiply", far, 7.0, 1100), 1150)
+            offset = join("Add", join("Multiply", direction(1, 0, 0), side, 1200), join("Multiply", direction(0, 0, 1), up, 1250), 1300)
+        result(join("Multiply", offset, power, 1400), "", Prop.MP_WORLD_POSITION_OFFSET)
+    except Exception as error:
+        warn(f"{kind} does not move: {error}")
+
+
 Parents = {}
 
 
 def parent_material(look, color, normal):
     """One parent for each combination of pictures. Values: Color, Normal, Tint, Roughness, Metal, Light."""
     light = look["light"] > 0
-    parts = [part for part, on in (("Color", color), ("Normal", normal), ("Masked", look["masked"]), ("TwoSided", look["two_sided"]), ("Light", light)) if on]
+    parts = [part for part, on in (("Color", color), ("Normal", normal), ("Masked", look["masked"]), ("TwoSided", look["two_sided"]), ("Light", light),
+                                 (look["move"].title(), look["move"])) if on]
     name = "M_Venue" + ("".join(parts) or "Plain")
     if name in Parents:
         return Parents[name]
@@ -237,6 +287,7 @@ def parent_material(look, color, normal):
             result(bump, "RGB", Prop.MP_NORMAL)
         for word, prop, y in (("Roughness", Prop.MP_ROUGHNESS, 1000), ("Metal", Prop.MP_METALLIC, 1150)):
             result(node(material, unreal.MaterialExpressionScalarParameter, -400, y, parameter_name=word, default_value=0.5 if word == "Roughness" else 0.0), "", prop)
+        add_movement(material, look["move"])
         allow_instances(material)
         Lib.recompile_material(material)
         keep(material, path, mark)

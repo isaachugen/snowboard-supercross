@@ -1,9 +1,9 @@
 #include "CourseVenue.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/PlatformTime.h"
-#include "VenueLayout.h"
 
 namespace CourseVenueParts
 {
@@ -22,9 +22,14 @@ namespace CourseVenueParts
 		{"rail_metal", 420.0f, true}, {"box_wood", 420.0f, true}, {"log_rail", 420.0f, true},
 		{"lift_tower", 1400.0f, true}, {"lift_station", 1000.0f, true}, {"lift_chair", 500.0f, true}, {"lift_cable", 700.0f, false},
 		{"groomer", 700.0f, true}, {"chalet_a", 1600.0f, true}, {"chalet_b", 1600.0f, true}, {"grandstand", 900.0f, true},
-		{"crowd_a", 240.0f, false}, {"crowd_b", 240.0f, false}, {"crowd_c", 240.0f, false},
+		{"person_a", 240.0f, true}, {"person_b", 240.0f, true}, {"person_c", 240.0f, true}, {"person_d", 240.0f, true},
+		{"person_e", 240.0f, true}, {"person_f", 240.0f, true}, {"person_g", 240.0f, true}, {"person_h", 240.0f, true},
+		{"helicopter_rotor", 800.0f, true}, {"helicopter_tail", 300.0f, false},
 		{"light_tower", 1200.0f, true}, {"scoreboard", 1400.0f, true}, {"trail_sign", 350.0f, true}, {"helicopter", 800.0f, true},
 	};
+
+	constexpr double ChairSpeed = 2.5; // Metres in one second.
+	constexpr double RotorSpeed = 260; // Degrees in one second. The engine warms up.
 
 	UStaticMesh* FindVenueMesh(const FString& Name)
 	{
@@ -36,6 +41,8 @@ namespace CourseVenueParts
 ACourseVenue::ACourseVenue()
 {
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 }
 
 bool ACourseVenue::HasModel(const TCHAR* Name)
@@ -46,7 +53,7 @@ bool ACourseVenue::HasModel(const TCHAR* Name)
 void ACourseVenue::Build()
 {
 	const double BuildStart = FPlatformTime::Seconds();
-	const std::vector<VenueLayout::Item> Items = VenueLayout::Make();
+	const std::vector<VenueLayout::Item> Items = VenueLayout::Make(&Chairs);
 	TMap<FString, TArray<FTransform>> Places;
 	for (const VenueLayout::Item& Item : Items)
 	{
@@ -63,8 +70,27 @@ void ACourseVenue::Build()
 			Missing += TEXT(" ") + Place.Key;
 			continue;
 		}
+		if (Place.Key.StartsWith(TEXT("helicopter_")))
+		{
+			for (const FTransform& Where : Place.Value)
+			{
+				UStaticMeshComponent* Rotor = NewObject<UStaticMeshComponent>(this);
+				Rotor->SetupAttachment(GetRootComponent());
+				Rotor->SetStaticMesh(Mesh);
+				Rotor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Rotor->SetCanEverAffectNavigation(false);
+				Rotor->SetCullDistance(80000.0f);
+				Rotor->SetRelativeTransform(Where);
+				Rotor->RegisterComponent();
+				Rotors.Add(Rotor);
+				RotorRest.Add(Where.GetRotation());
+			}
+			continue;
+		}
 		// The hierarchical type selects the detail level and the visibility for each group of objects.
-		UHierarchicalInstancedStaticMeshComponent* Set = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		// The chairs move, and for moving objects the simple type is cheaper: it has no tree to build again.
+		const bool bChairs = Place.Key == TEXT("lift_chair");
+		UInstancedStaticMeshComponent* Set = bChairs ? NewObject<UInstancedStaticMeshComponent>(this) : NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
 		Set->SetupAttachment(GetRootComponent());
 		Set->SetStaticMesh(Mesh); // The model has its own materials.
 		Set->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -79,13 +105,54 @@ void ACourseVenue::Build()
 				break;
 			}
 		}
+		Set->SetNumCustomDataFloats(1); // The materials read this delay, so that flags and people do not move together.
 		Set->RegisterComponent();
 		Set->AddInstances(Place.Value, false);
+		for (int32 Index = 0; Index < Place.Value.Num(); ++Index)
+		{
+			Set->SetCustomDataValue(Index, 0, static_cast<float>(FMath::Frac(Index * 0.6180339887)), Index == Place.Value.Num() - 1);
+		}
+		if (bChairs)
+		{
+			ChairSet = Set;
+			ChairPlaces = Place.Value;
+		}
 	}
+	SetActorTickEnabled(ChairSet || Rotors.Num() > 0);
 	UE_LOG(LogTemp, Display, TEXT("VENUE %d objects, %d kinds, built in %.2f s"), static_cast<int32>(Items.size()), Places.Num(),
 		FPlatformTime::Seconds() - BuildStart);
 	if (!Missing.IsEmpty())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("VENUE models not found in /Game/Venue:%s. Run Scripts/import_venue.py."), *Missing);
 	}
+}
+
+void ACourseVenue::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (ChairSet)
+	{
+		// A chair goes round the full loop, so it never jumps and the motion blur stays correct.
+		LiftMetres = FMath::Fmod(LiftMetres + DeltaSeconds * CourseVenueParts::ChairSpeed, FMath::Max(Chairs.Length(), 1.0));
+		MoveChairs();
+	}
+	RotorTurn = FMath::Fmod(RotorTurn + DeltaSeconds * CourseVenueParts::RotorSpeed, 360.0);
+	for (int32 Index = 0; Index < Rotors.Num(); ++Index)
+	{
+		Rotors[Index]->SetRelativeRotation(RotorRest[Index] * FQuat(FVector::UpVector, FMath::DegreesToRadians(RotorTurn)));
+	}
+}
+
+void ACourseVenue::MoveChairs()
+{
+	// All chairs have the same distance, so one number moves the full lift.
+	const int32 Number = ChairPlaces.Num();
+	const double Space = Chairs.Length() / FMath::Max(Number, 1);
+	size_t Hint = 0;
+	for (int32 Index = 0; Index < Number; ++Index)
+	{
+		const VenueLayout::Item Seat = Chairs.Chair(Space * Index + LiftMetres, Hint);
+		ChairPlaces[Index] = FTransform(FRotator(0.0, Seat.Yaw, 0.0), FVector(Seat.X, Seat.Y, Seat.Z) * 100.0);
+	}
+	ChairSet->BatchUpdateInstancesTransforms(0, ChairPlaces, false, true, false);
 }
