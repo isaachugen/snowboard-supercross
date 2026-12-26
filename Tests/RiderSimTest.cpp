@@ -28,7 +28,7 @@ static Result Run(const std::function<Controls(const Rider&)>& Play, double Hz =
 		if (bWasAir && !Out.R.bAir && Out.R.LastAirTime > 1) Out.Airs.push_back(Out.R.LastAirTime);
 		bWasAir = Out.R.bAir;
 		CHECK(std::isfinite(Out.R.Pos.X + Out.R.Pos.Z + Out.R.Vel.X));
-		CHECK(Out.R.Pos.Z >= Slope::Height(Out.R.Pos.X, Out.R.Pos.Y) - 1e-6 || Out.R.bFinished);
+		CHECK(Out.R.Pos.Z >= Out.R.Ground(Out.R.Pos.X, Out.R.Pos.Y) - 1e-6 || Out.R.bFinished);
 	}
 	return Out;
 }
@@ -98,6 +98,9 @@ static void CheckGround()
 	const auto NearRamp = [&](double X, double Y) {
 		for (const Slope::Ramp& R : C.Ramps)
 			if (X > R.X - 1 && X < R.Lip() + 2 && Slope::RampAcross(R, Y) + Slope::RampAcross(R, Y + 0.05) > 0) return true;
+		// The cut in front of a tunnel, its mouth and its exit. TunnelTest.cpp tests them.
+		for (const Slope::Tunnel& T : C.Tunnels)
+			if (std::abs(Y - Slope::TunnelMiddle(T, X)) < 40 && ((X > T.Mouth - Slope::TunnelCut - 5 && X < T.Mouth + 1) || (X > T.Exit - 1 && X < T.Exit + 2))) return true;
 		return false;
 	};
 	for (double X = -120; X < C.Length() + 200; X += 7.3)

@@ -131,8 +131,8 @@ void ACourseProps::BuildPoles()
 	const double Side = FMath::Max(C.Edge, 33.0);
 	for (double X = 0.0; X < C.Finish; X += 60.0)
 	{
-		Pole(Edge, EdgeModel != nullptr, X, Course::Center(X) - Side, 1.0);
-		Pole(Edge, EdgeModel != nullptr, X, Course::Center(X) + Side, -1.0);
+		if (!Course::NearTunnel(X, -Side, 1.0)) Pole(Edge, EdgeModel != nullptr, X, Course::Center(X) - Side, 1.0);
+		if (!Course::NearTunnel(X, Side, 1.0)) Pole(Edge, EdgeModel != nullptr, X, Course::Center(X) + Side, -1.0);
 	}
 	for (const Course::Ramp& Ramp : C.Ramps)
 	{

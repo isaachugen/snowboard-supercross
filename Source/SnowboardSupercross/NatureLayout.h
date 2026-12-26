@@ -215,7 +215,7 @@ private:
 	/** True if a visible point is off the course and away from the venue. */
 	bool Room(const Vec& P, double Extra) const
 	{
-		if (std::abs(Off(P.X, P.Y)) < Slope::HalfWidth + Margin + Extra) return false;
+		if (std::abs(Off(P.X, P.Y)) < Slope::HalfWidth + Margin + Extra || Slope::NearTunnel(P.X, Off(P.X, P.Y), Extra)) return false;
 		for (const Block& B : Near)
 		{
 			if (std::hypot(B.X - P.X, B.Y - P.Y) < B.R + Extra && (!B.bCable || P.Z > B.Z - 8)) return false;

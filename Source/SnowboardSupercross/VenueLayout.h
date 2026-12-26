@@ -131,7 +131,8 @@ private:
 	/** Puts a small model on the snow. It stays vertical. Not on a riding line and not in a tree. */
 	void OnSnow(const char* Model, double X, double Y, double Yaw = 0, double Scale = 1)
 	{
-		if (Slope::OnRoute(X, Y - Slope::Center(X), 5.0) || HasScenery(X, Y, -0.8)) return;
+		const double Off = Y - Slope::Center(X);
+		if (Slope::OnRoute(X, Off, 5.0) || Slope::NearTunnel(X, Off, 1.0) || HasScenery(X, Y, -0.8)) return;
 		Add(Model, X, Y, Slope::Height(X, Y), Yaw, Scale);
 	}
 
@@ -175,8 +176,10 @@ private:
 		return true;
 	}
 
+	/** True if the circle is clear of the large models and of the ice tunnels. */
 	bool Free(double X, double Y, double R) const
 	{
+		if (Slope::NearTunnel(X, Y - Slope::Center(X), R + 2)) return false;
 		for (const Circle& C : Taken)
 		{
 			if (std::hypot(X - C.X, Y - C.Y) < R + C.R) return false;

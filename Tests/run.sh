@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
-TESTS="RiderSimTest EffectsTest CameraTest ClothWindTest RiderMotionTest"
+TESTS="RiderSimTest EffectsTest CameraTest ClothWindTest RiderMotionTest TunnelTest"
 for NAME in $TESTS; do
 	(c++ -std=c++20 -O2 -Wall -Wextra -Wshadow "$NAME.cpp" -o "$OUT/$NAME" && "$OUT/$NAME" && touch "$OUT/$NAME.ok") > "$OUT/$NAME.log" 2>&1 &
 done
