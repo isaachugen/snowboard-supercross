@@ -268,6 +268,17 @@ def make_material(name, look):
     return unreal.load_asset(path)
 
 
+def combine_all(mesh):
+    """One mesh for each file. The new setting has a list of choices; the old one was a yes or no."""
+    try:
+        mesh.set_editor_property("combine_static_meshes_behavior", unreal.InterchangeCombineStaticMeshesBehavior.ALL)
+    except Exception:
+        try:
+            mesh.set_editor_property("combine_static_meshes", True)
+        except Exception as error:
+            warn(f"meshes are not combined: {error}")
+
+
 def mesh_options():
     """Only the mesh: no materials, no pictures, no collision and no Nanite. Returns None if the settings have other names."""
     try:
@@ -275,11 +286,12 @@ def mesh_options():
         pipeline.get_editor_property("material_pipeline").set_editor_property("import_materials", False)
         pipeline.get_editor_property("material_pipeline").get_editor_property("texture_pipeline").set_editor_property("import_textures", False)
         mesh = pipeline.get_editor_property("mesh_pipeline")
-        for name, value in (("import_static_meshes", True), ("combine_static_meshes", True), ("build_nanite", False), ("generate_lightmap_u_vs", False), ("collision", False)):
+        for name, value in (("import_static_meshes", True), ("build_nanite", False), ("generate_lightmap_u_vs", False), ("collision", False)):
             try:
                 mesh.set_editor_property(name, value)
             except Exception as error:
                 warn(f"import setting {name}: {error}")
+        combine_all(mesh)
         common = pipeline.get_editor_property("common_meshes_properties")
         common.set_editor_property("recompute_normals", False)
         common.set_editor_property("recompute_tangents", True)
@@ -343,14 +355,16 @@ def import_mesh(name, want, materials):
     return meshes[0], mesh
 
 
+def set_far(near, far, screen_size, level=1):
+    """Source/SnowboardSupercross/ArtImport.cpp: the engine's own call has no instance in a commandlet."""
+    if not unreal.ArtImport.set_far_mesh(near, far, screen_size, level):
+        raise RuntimeError(f"detail level {level} was not added. Search the log for ART IMPORT")
+
+
 def add_far_version(name, mesh, want, materials):
     """The simple model becomes detail level 1."""
     _, simple = import_mesh(name + "_far", want, materials)
-    editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-    if editor.set_lod_from_static_mesh(mesh, 1, simple, 0, True) != 1:
-        raise RuntimeError("detail level 1 was not made")
-    if not editor.set_lod_screen_sizes(mesh, [1.0, FAR_SCREEN_SIZE]):
-        warn(f"{name}: the distance of the far version was not set")
+    set_far(mesh, simple, FAR_SCREEN_SIZE)
 
 
 def import_model(name, want, materials):
@@ -364,15 +378,20 @@ def import_model(name, want, materials):
     if not is_new(final, mark):
         return False
     path, mesh = import_mesh(name, want, materials)
+    problem = None
     if "far" in want:
         try:
             add_far_version(name, mesh, want["far"], materials)
         except Exception as error:
-            warn(f"{name}: only one detail level: {error}")
+            problem = error
     if Assets.does_asset_exist(final) and not Assets.delete_asset(final):
         raise RuntimeError(f"the old {final} was not deleted")
     if not Assets.rename_asset(path, final):
         raise RuntimeError(f"{path} was not renamed")
+    if problem:
+        # Good for the game, but without the mark, so the next run tries again.
+        Assets.save_asset(final, only_if_is_dirty=False)
+        raise RuntimeError(f"only one detail level: {problem}")
     keep(unreal.load_asset(final), final, mark)
     return True
 
@@ -411,6 +430,8 @@ def main():
             warn(f"model {name} failed: {error}")
     clean()
     say(f"{good} of {len(models)} models are ready, {new} of them are new. {len(materials)} of {len(looks)} materials are ready.")
+    if good < len(models) or len(materials) < len(looks):
+        raise RuntimeError(f"{len(models) - good} models and {len(looks) - len(materials)} materials failed. Search the log for VENUE IMPORT")
 
 
 main()

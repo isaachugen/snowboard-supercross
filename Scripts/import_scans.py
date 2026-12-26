@@ -1,9 +1,6 @@
-"""Imports Art/scans/*.glb into /Game/Scans. Run it in the full Unreal editor; it is safe to run again.
+"""Imports Art/scans/*.glb into /Game/Scans. It is safe to run again.
 
-"$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" SnowboardSupercross.uproject \
-    -ExecutePythonScript="$PWD/Scripts/import_scans.py" -unattended -nosplash
-
-Do not use -run=pythonscript: people report that the glb import (Interchange) crashes in a commandlet.
+Scripts/mac.sh starts it with Scripts/in_unreal.py. The glb import works in a commandlet (tested on a Mac with 5.9).
 
 Result: /Game/Scans/<name> is the mesh, with the far version as LOD 1. Other parts are in /Game/Scans/Parts/<name>.
 A file that did not change is not imported again.
@@ -25,7 +22,6 @@ Assets = unreal.EditorAssetLibrary
 Lib = unreal.MaterialEditingLibrary
 Prop = unreal.MaterialProperty
 Tools = unreal.AssetToolsHelpers.get_asset_tools()
-Meshes = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 
 
 def attempt(what, action):
@@ -35,6 +31,19 @@ def attempt(what, action):
     except Exception as error:
         unreal.log_warning(f"Scans: {what}: {error}")
         return None
+
+
+def allow_instances(material):
+    """The call has two names in different versions. Without it, instanced meshes are grey."""
+    for name in ("set_base_material_usage", "set_material_usage"):
+        call = getattr(Lib, name, None)
+        if call:
+            try:
+                call(material, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+                return
+            except Exception as error:
+                unreal.log_warning(f"Scans: {name}: {error}")
+    material.set_editor_property("used_with_instanced_static_meshes", True)
 
 
 def parent_material(name, masked):
@@ -87,7 +96,7 @@ def parent_material(name, masked):
         material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
         material.set_editor_property("opacity_mask_clip_value", 0.35)
         Lib.connect_material_property(color, "A", Prop.MP_OPACITY_MASK)
-    Lib.set_material_usage(material, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
+    allow_instances(material)
     Lib.recompile_material(material)
     Assets.save_loaded_asset(material)
     return material
@@ -174,13 +183,15 @@ def file_hash(path):
         return VERSION + hashlib.sha1(file.read()).hexdigest()
 
 
-def import_one(name):
-    """Returns True if the mesh is new."""
+def import_one(name, far=None):
+    """Returns the mark that the finished mesh must get, or None if the mesh is not new."""
     path = os.path.join(ROOT, name + ".glb")
     target, parts, new_hash = f"{GAME}/{name}", f"{GAME}/Parts/{name}", file_hash(path)
+    if far:
+        new_hash += file_hash(os.path.join(ROOT, far + ".glb"))
     if Assets.does_asset_exist(target):
         if Assets.get_metadata_tag(Assets.load_asset(target), TAG) == new_hash:
-            return False
+            return None
         Assets.delete_asset(target)
     if Assets.does_directory_exist(parts):
         Assets.delete_directory(parts)
@@ -202,41 +213,53 @@ def import_one(name):
     set_materials(mesh, name, path, assets)
     if not Assets.rename_loaded_asset(mesh, target):
         raise RuntimeError("the mesh could not be moved")
-    mesh = Assets.load_asset(target)
-    Assets.set_metadata_tag(mesh, TAG, new_hash)
+    Assets.save_loaded_asset(Assets.load_asset(target))
+    return new_hash
+
+
+def finish(name, far, mark):
+    """Adds the far version, then marks the mesh as finished. Without the mark, the next run tries again."""
+    mesh = Assets.load_asset(f"{GAME}/{name}")
+    if far:
+        add_far(mesh, Assets.load_asset(f"{GAME}/{far}"))
+    Assets.set_metadata_tag(mesh, TAG, mark)
     Assets.save_loaded_asset(mesh)
-    return True
 
 
-def add_far(name):
-    near, far = Assets.load_asset(f"{GAME}/{name}"), Assets.load_asset(f"{GAME}/{name}_far")
-    # False: the far version keeps its own material.
-    if Meshes.set_lod_from_static_mesh(near, 1, far, 0, False) < 0:
-        raise RuntimeError("the far version was not added")
-    attempt("LOD distance", lambda: Meshes.set_lod_screen_sizes(near, [1.0, FAR_SCREEN_SIZE]))
-    Assets.save_loaded_asset(near)
+def add_far(near, far):
+    """Source/SnowboardSupercross/ArtImport.cpp: the engine's own call has no instance in a commandlet."""
+    if not unreal.ArtImport.set_far_mesh(near, far, FAR_SCREEN_SIZE, 1):
+        raise RuntimeError("the far version was not added. Search the log for ART IMPORT")
 
 
 def main():
     with open(os.path.join(ROOT, "manifest.json"), encoding="utf-8") as file:
         assets = json.load(file)["assets"]
     unreal.AssetRegistryHelpers.get_asset_registry().search_all_assets(True)
-    new, failed = set(), []
+    new, failed = {}, []
     with unreal.ScopedSlowTask(len(assets), "Importing scans") as progress:
         for asset in assets:
             progress.enter_progress_frame(1, asset["name"])
             try:
-                if import_one(asset["name"]):
-                    new.add(asset["name"])
+                mark = import_one(asset["name"], asset.get("far"))
+                if mark:
+                    new[asset["name"]] = mark
             except Exception as error:
                 failed.append(asset["name"])
                 unreal.log_error(f"Scans: {asset['name']}: {error}")
+    done = 0
     for asset in assets:
-        far = asset.get("far")
-        if far and not {asset["name"], far} & set(failed):
-            if asset["name"] in new or far in new:
-                attempt(f"{asset['name']}: far version", lambda: add_far(asset["name"]))
-    unreal.log(f"Scans: {len(new)} imported, {len(assets) - len(new) - len(failed)} unchanged, failed: {failed or 'none'}")
+        name = asset["name"]
+        if name in new:
+            try:
+                finish(name, asset.get("far"), new[name])
+                done += 1
+            except Exception as error:
+                failed.append(name)
+                unreal.log_error(f"Scans: {name}: {error}")
+    unreal.log(f"Scans: {done} imported, {len(assets) - done - len(failed)} unchanged, failed: {failed or 'none'}")
+    if failed:
+        raise RuntimeError(f"{len(failed)} scans failed: {' '.join(failed)}")
 
 
 main()

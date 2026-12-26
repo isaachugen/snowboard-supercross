@@ -68,9 +68,10 @@ UInstancedStaticMeshComponent* ACourseProps::NewSet(const TCHAR* Shape, const FL
 	return Set;
 }
 
-UInstancedStaticMeshComponent* ACourseProps::NewModel(const TCHAR* Name, bool bMany)
+UInstancedStaticMeshComponent* ACourseProps::NewModel(const TCHAR* Name, bool bMany, bool bScan)
 {
-	const FString Path = FString::Printf(TEXT("/Game/Generated/SM_%s.SM_%s"), Name, Name);
+	const FString Path = bScan ? FString::Printf(TEXT("/Game/Scans/%s.%s"), Name, Name)
+		: FString::Printf(TEXT("/Game/Generated/SM_%s.SM_%s"), Name, Name);
 	UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Model)
 	{
@@ -245,11 +246,34 @@ bool ACourseProps::BuildSceneryModels()
 	const TArrayView<const TCHAR* const> Names = Kind == Course::Scenery::Trees ? MakeArrayView(Trees)
 		: Kind == Course::Scenery::IceSpires ? MakeArrayView(Spires) : MakeArrayView(Rocks);
 	TArray<UInstancedStaticMeshComponent*> Sets;
+	TArray<double> Scales;
+	if (Kind == Course::Scenery::Trees)
+	{
+		// The scanned firs look best near the course. The scales make them about 10 m high at size 1, as our own trees.
+		UInstancedStaticMeshComponent* Tall = NewModel(TEXT("fir_tall"), true, true);
+		UInstancedStaticMeshComponent* Mid = NewModel(TEXT("fir_mid"), true, true);
+		if (Tall)
+		{
+			Sets.Add(Tall);
+			Scales.Add(0.80);
+		}
+		if (Mid)
+		{
+			Sets.Add(Mid);
+			Scales.Add(1.10);
+		}
+	}
+	const bool bScans = !Sets.IsEmpty();
 	for (const TCHAR* Name : Names)
 	{
+		if (bScans)
+		{
+			break;
+		}
 		if (UInstancedStaticMeshComponent* Set = NewModel(Name, true))
 		{
 			Sets.Add(Set);
+			Scales.Add(1.0);
 		}
 	}
 	if (Sets.IsEmpty())
@@ -257,10 +281,10 @@ bool ACourseProps::BuildSceneryModels()
 		return false;
 	}
 	// The models have their hit radius of 0.9 m at size 1, so the scale is the size.
-	EachProp([&Sets](const Course::Prop& P, const FVector& Ground)
+	EachProp([&Sets, &Scales](const Course::Prop& P, const FVector& Ground)
 	{
 		const int32 Pick = FMath::FloorToInt32(P.Turn * 10.0) % Sets.Num();
-		Place(Sets[Pick], Ground, FVector(P.Size), FRotator(0.0, P.Turn, 0.0));
+		Place(Sets[Pick], Ground, FVector(P.Size * Scales[Pick]), FRotator(0.0, P.Turn, 0.0));
 	});
 	return true;
 }

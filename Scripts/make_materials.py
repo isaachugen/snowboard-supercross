@@ -445,6 +445,7 @@ def import_textures():
             Assets.save_asset(f"{TEXTURES}/{name}")
             Textures[name] = texture
         except Exception as error:
+            Problems.append(f"texture {name}")
             warn(f"texture {name} failed: {error}")
 
 
@@ -541,31 +542,22 @@ def import_model(name, want, materials):
 SCREEN_SIZES = [1.0, 0.20, 0.055]
 
 
+def set_far(near, far, screen_size, level=1):
+    """Source/SnowboardSupercross/ArtImport.cpp: the engine's own call has no instance in a commandlet."""
+    if not unreal.ArtImport.set_far_mesh(near, far, screen_size, level):
+        raise RuntimeError(f"detail level {level} was not added. Search the log for ART IMPORT")
+
+
 def join_levels(name, info):
     """Puts SM_name_lod1 and _lod2 into SM_name. If this fails, the full model shows at each distance."""
     levels = [f"{name}_lod{k}" for k in (1, 2) if f"{name}_lod{k}" in info["models"]]
     if not levels:
         return
-    tool = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
     mesh = unreal.load_asset(f"{FOLDER}/SM_{name}")
     if mesh.get_num_lods() > len(levels):
         return
     for index, level in enumerate(levels, 1):
-        source = unreal.load_asset(f"{FOLDER}/SM_{level}")
-        if not source or tool.set_lod_from_static_mesh(mesh, index, source, 0, True) != index:
-            raise RuntimeError(f"level {index} was not added")
-    # The name of this call is not the same in all versions. Without it, the engine selects the distances.
-    done = False
-    for call in ("set_lod_screen_sizes", "set_lods_screen_sizes"):
-        if hasattr(tool, call):
-            try:
-                getattr(tool, call)(mesh, SCREEN_SIZES[:len(levels) + 1])
-                done = True
-                break
-            except Exception as error:
-                warn(f"{name}: {call} did not work: {error}")
-    if not done:
-        warn(f"{name}: the engine selects the detail distances")
+        set_far(mesh, unreal.load_asset(f"{FOLDER}/SM_{level}"), SCREEN_SIZES[index], index)
     Assets.save_asset(f"{FOLDER}/SM_{name}", only_if_is_dirty=False)
     say(f"{name} has {mesh.get_num_lods()} detail levels")
 
@@ -580,12 +572,14 @@ def import_models():
             import_model(name, want, materials)
             good += 1
         except Exception as error:
+            Problems.append(name)
             warn(f"model {name} failed: {error}")
     for name in info["models"]:
         try:
             if "_lod" not in name:
                 join_levels(name, info)
         except Exception as error:
+            Problems.append(f"{name}: levels")
             warn(f"model {name} has no detail levels: {error}")
     try:
         # Only the materials that the importer made are left here.
@@ -597,9 +591,11 @@ def import_models():
 
 
 Textures = {}
+Problems = []
 try:
     import_textures()
 except Exception as failure:
+    Problems.append("textures")
     warn(f"textures failed: {failure}")
 make("M_Block", block)
 make("M_Snow", snow_with_textures, snow_plain)
@@ -607,4 +603,8 @@ make("M_Ice", ice_with_textures, ice_plain)
 try:
     import_models()
 except Exception as failure:
+    Problems.append("models")
     warn(f"models failed: {failure}")
+if Problems:
+    # The game uses what is good. The error makes Scripts/mac.sh try again at the next start.
+    raise RuntimeError("failed: " + ", ".join(Problems))
