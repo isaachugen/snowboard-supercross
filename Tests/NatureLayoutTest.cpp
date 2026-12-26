@@ -70,7 +70,7 @@ int main(int Count, char** Values)
 			const std::string Where = std::string(I.Model->Model) + " at " + std::to_string(I.X) + " " + std::to_string(I.Y);
 			++Kinds[I.Model->Model];
 			Check(I.X == Again[K].X && I.Y == Again[K].Y && I.Z == Again[K].Z && I.Yaw == Again[K].Yaw, "the same place each time: " + Where);
-			Check(std::isfinite(I.X + I.Y + I.Z + I.Pitch + I.Yaw + I.Roll) && I.Scale > 0.2 && I.Scale < 6, "a normal scale: " + Where);
+			Check(std::isfinite(I.X + I.Y + I.Z + I.Pitch + I.Yaw + I.Roll) && I.Scale > 0.2 && I.Scale < 6.6, "a normal scale: " + Where);
 			const NatureLayout::Turner Turn(I);
 			for (const NatureLayout::Spot& S : I.Model->Hidden)
 			{
@@ -128,12 +128,13 @@ int main(int Count, char** Values)
 				double Summit = 0;
 				for (const NatureLayout::Item& I : Items)
 				{
-					if (I.Kind != NatureLayout::Class::Cliff || std::abs(I.X - M.X) > 95 || (I.Y - Slope::Center(I.X)) * Side < 0) continue;
+					if (I.Kind != NatureLayout::Class::Cliff || std::abs(I.X - M.X) > 125 || (I.Y - Slope::Center(I.X)) * Side < 0) continue;
 					const NatureLayout::Turner Turn(I);
 					for (const NatureLayout::Spot& S : I.Model->Shown)
 					{
 						const Vec P = Turn(S) + Vec{I.X, I.Y, I.Z};
-						Summit = std::max(Summit, P.Z - Snow.At(P.X, P.Y));
+						// Above the course, or above its own ground where the land rises.
+						Summit = std::max(Summit, P.Z - std::max(Snow.At(P.X, P.Y), Slope::Height(P.X, Slope::Center(P.X))));
 					}
 				}
 				Check(Summit > 9 && Summit < 45, "a large cliff, but not too high, at " + std::to_string(M.X));

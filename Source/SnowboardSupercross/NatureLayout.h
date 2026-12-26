@@ -275,7 +275,7 @@ private:
 			I.X = X + Random(-10, 10);
 			I.Y = Y0 + Side * Random(-12, 14 + 5 * Scale);
 			// The front looks to the course and a little to the riders who arrive.
-			const double Back = How.bAlone ? Random(25, 75) : Random(-15, 45);
+			const double Back = How.bAlone ? Random(8, 52) : Random(-15, 45);
 			I.Yaw = Heading(I.X) + (Side > 0 ? 180 - Back : Back);
 			const Slope::Point T = Snow.Tilt(I.X, I.Y, 7);
 			const double C = std::cos(I.Yaw * RiderSim::Rad), S = std::sin(I.Yaw * RiderSim::Rad);
@@ -432,6 +432,7 @@ private:
 		};
 		Moments.push_back({Scene::Gate, Random(170, 230), 0});
 		Moments.push_back({Scene::Gate, Finish - Random(190, 240), 0});
+		Moments.push_back({Scene::Gate, Finish + Random(100, 140), 0}); // Behind the finish arch.
 		std::vector<std::pair<double, double>> Bends;
 		for (double X = 300; X < Finish - 300; X += 20)
 		{
@@ -456,7 +457,7 @@ private:
 		}
 		// Fill the largest gaps.
 		bool bGate = false;
-		while (Moments.size() < 11)
+		while (Moments.size() < 12)
 		{
 			std::sort(Moments.begin(), Moments.end(), [](const Moment& A, const Moment& B) { return A.X < B.X; });
 			double Gap = 460, X = 0;
@@ -470,6 +471,14 @@ private:
 			bGate = !bGate;
 		}
 		std::sort(Moments.begin(), Moments.end(), [](const Moment& A, const Moment& B) { return A.X < B.X; });
+
+		// Nobody sees a cliff on a side that falls far below the course.
+		for (Moment& M : Moments)
+		{
+			const auto Fall = [this, &M](int Side) { const double Y = Slope::Center(M.X); return Slope::Height(M.X, Y) - Snow.At(M.X, Y + 100 * Side); };
+			const int Better = Fall(-1) < Fall(1) ? -1 : 1;
+			if ((M.Side == 0 && Fall(-Better) > 28) || (M.Side == -Better && Fall(-Better) > 14)) M.Side = Better;
+		}
 	}
 
 	static double HeightOf(const Shape& Model)
@@ -479,14 +488,31 @@ private:
 		return Top;
 	}
 
-	/** One cliff of about the given height in metres. Reduces the size until it finds a place, or returns null. */
-	const Item* Raise(const Shape& Model, double X, double Side, double Distance, double Tall, const Style& How)
+	/** Height of the highest point above the course next to it. */
+	static double AboveCourse(const Item& I)
 	{
+		const Turner Turn(I);
+		double Top = -1e9;
+		for (const Spot& S : I.Model->Shown)
+		{
+			const Vec P = Turn(S);
+			Top = std::max(Top, I.Z + P.Z - Slope::Height(I.X + P.X, Slope::Center(I.X + P.X)));
+		}
+		return Top;
+	}
+
+	/** One cliff of about the given height in metres. Reduces the size until it finds a place, or returns null. */
+	const Item* Raise(const Shape& Model, double X, double Side, double Distance, double Tall, Style How, double Above = 0)
+	{
+		// The rider sees only the part above the course. Where the land falls away, the cliff must be higher.
+		const double Middle = Slope::Center(X), Drop = std::clamp(Slope::Height(X, Middle) - Snow.At(X, Middle + Side * (Distance + 12)), 0.0, 32.0);
+		Tall += Drop;
+		How.Tallest += Drop;
 		for (double Size = 1; Size > 0.6; Size *= 0.85)
 		{
-			const double Scale = std::clamp(Tall * Size / (0.72 * HeightOf(Model)), 1.0, 5.2);
+			const double Scale = std::clamp(Tall * Size / (0.72 * HeightOf(Model)), 1.0, 6.4);
 			const Fit F = FitCliff(Model, X, Side, Distance + 0.3 * Model.Radius * Scale, Scale, How);
-			if (F.Part <= 0 || F.Tall < 0.5 * Tall) continue;
+			if (F.Part <= 0 || F.Tall < 0.5 * Tall || AboveCourse(F.Best) < Above) continue;
 			Items.push_back(F.Best);
 			return &Items.back();
 		}
@@ -500,7 +526,7 @@ private:
 		static const char* const Flanks[] = {"cliff_wall", "cliff_blocks", "cliff_tower", "cliff_wall", "cliff_ledge"};
 		const Style Close{true, 0.36, 0.68, 0.035, 41};
 		const Shape* Before = bWide ? &Find("cliff_long") : &Pick(Summits);
-		const Item* Summit = Raise(*Before, X, Side, Distance, Tall, bWide ? Style{false, 0.36, 0.66, 0.035, 41} : Close);
+		const Item* Summit = Raise(*Before, X, Side, Distance, Tall, bWide ? Style{false, 0.36, 0.66, 0.035, 41} : Close, 0.45 * Tall);
 		if (!Summit) return false;
 		const Item Top = *Summit; // The list of items can move.
 		const double Radius = Top.Model->Radius * Top.Scale, Out = std::abs(Off(Top.X, Top.Y)) - 0.3 * Radius;
@@ -527,7 +553,7 @@ private:
 	{
 		for (const double Out : {0.0, 14.0, 30.0})
 		{
-			for (const double Shift : {0.0, 22.0, -22.0, 44.0, -44.0})
+			for (const double Shift : {0.0, 22.0, -22.0, 44.0, -44.0, 66.0, -66.0, 88.0, -88.0})
 			{
 				if (Massif(X + Shift, Side, Distance + Out, Tall, Parts, bWide)) return;
 			}
@@ -548,10 +574,10 @@ private:
 				Try(M.X + Random(-14, 14), Side, Edge, Random(22, 34) * More, 3, false);
 				break;
 			case Scene::Wall:
-				Try(M.X, Side, Edge + 4, Random(18, 27) * More, 5, true);
+				Try(M.X, Side, Edge + 4, Random(18, 27) * More, 4, true);
 				break;
 			case Scene::Skyline:
-				Try(M.X, Side, Edge + 14, Random(30, 40) * More, 4, false);
+				Try(M.X, Side, Edge + 14, Random(30, 40) * More, M.Side == 0 ? 3 : 4, false);
 				break;
 			case Scene::Boulders:
 				BoulderField(M.X, Side);
@@ -563,7 +589,8 @@ private:
 	/** Large blocks that fell from the mountain: many near one line across the slope, fewer at the ends. */
 	void BoulderField(double X, double Side)
 	{
-		Massif(X + Random(-20, 20), Side, Slope::HalfWidth + 45, Random(15, 22), 2, false);
+		const bool bRises = Snow.Tilt(X, Slope::Center(X) + 95 * Side).Y * Side > 0;
+		Try(X + Random(-20, 20), Side, Slope::HalfWidth + (bRises ? 40 : 10), Random(16, 23), 2, false);
 		for (int K = 0; K < 60; ++K)
 		{
 			const double Way = (Random() + Random() - 1) * 85, Across = Slope::HalfWidth + 5 + 50 * std::pow(Random(), 1.4);
@@ -640,7 +667,7 @@ private:
 	/** Rocks of 2 to 6 m along the edge, where the rider feels the speed. More near the moments and on Hammer Ridge. */
 	void EdgeRocks()
 	{
-		const double Many = Slope::Active().Props == Slope::Scenery::Rocks ? 1.7 : Slope::Active().Props == Slope::Scenery::Trees ? 0.8 : 1.15;
+		const double Many = Slope::Active().Props == Slope::Scenery::Rocks ? 1.45 : Slope::Active().Props == Slope::Scenery::Trees ? 0.8 : 1.15;
 		for (const double Side : {-1.0, 1.0})
 		{
 			for (double X = Random(30, 60); X < Finish + 150; X += Random(9, 38) / (Many * (0.4 + Drama(X, Side))))
