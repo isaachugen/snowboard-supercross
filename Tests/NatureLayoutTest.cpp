@@ -158,7 +158,7 @@ int main(int Count, char** Values)
 			}
 			if (Sum > Most) { Most = Sum; MostAt = X; }
 		}
-		Check(Most < 450000, "at most 450000 triangles in view: " + std::to_string(Most));
+		Check(Most < 480000, "at most 480000 triangles in view: " + std::to_string(Most));
 		Check(Items.size() > 200 && Items.size() < 4000, "a normal number of objects");
 		std::printf("%-15s %4zu objects, %.2f s, at most %.0fk triangles in view (at %.0f m):", Slope::Active().Name, Items.size(), Seconds, Most / 1000, MostAt);
 		for (const auto& [Name, Number] : Kinds) std::printf(" %s %d,", Name.c_str(), Number);

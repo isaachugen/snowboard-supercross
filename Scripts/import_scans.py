@@ -210,7 +210,7 @@ def nanite_off(mesh):
 
 def file_hash(path):
     with open(path, "rb") as file:
-        return VERSION + hashlib.sha1(file.read()).hexdigest()
+        return VERSION + "/%g/" % FAR_SCREEN_SIZE + hashlib.sha1(file.read()).hexdigest()
 
 
 def import_one(name, far=None):

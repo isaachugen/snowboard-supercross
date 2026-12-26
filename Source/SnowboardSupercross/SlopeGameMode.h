@@ -8,6 +8,7 @@ class ACourseProps;
 class ACourseSky;
 class ACourseVenue;
 class ACourseNature;
+class ACourseFeatures;
 class ASnowField;
 
 /** Builds a course from Course.h and starts the riders. */
@@ -48,6 +49,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<ACourseNature> Nature;
+
+	UPROPERTY()
+	TObjectPtr<ACourseFeatures> Features;
 
 	UPROPERTY()
 	TObjectPtr<ACourseSky> Sky;

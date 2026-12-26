@@ -399,7 +399,7 @@ void ASnowRiderPawn::UpdateRider(float DeltaSeconds, bool bSnap)
 	}
 	else
 	{
-		Up = ToUnreal(RiderSim::Slope::Normal(Rider.Pos.X, Rider.Pos.Y)).GetSafeNormal();
+		Up = ToUnreal(Rider.Up()).GetSafeNormal();
 		Forward = ToUnreal(Rider.Forward()).GetSafeNormal();
 		// A hard turn shows as a drift.
 		if (Rider.Rail < 0)

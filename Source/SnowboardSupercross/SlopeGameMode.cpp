@@ -1,5 +1,6 @@
 #include "SlopeGameMode.h"
 
+#include "CourseFeaturesActor.h"
 #include "CourseNature.h"
 #include "CourseProps.h"
 #include "CourseSky.h"
@@ -100,6 +101,10 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	{
 		Nature->Destroy();
 	}
+	if (Features)
+	{
+		Features->Destroy();
+	}
 	Snow = GetWorld()->SpawnActor<ASnowField>();
 	if (Snow)
 	{
@@ -119,6 +124,11 @@ void ASlopeGameMode::SetCourse(int32 Index)
 	if (Nature)
 	{
 		Nature->Build(ACourseNature::HasCourseRocks());
+	}
+	Features = GetWorld()->SpawnActor<ACourseFeatures>();
+	if (Features)
+	{
+		Features->Build();
 	}
 	if (Sky)
 	{

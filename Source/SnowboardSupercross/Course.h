@@ -10,6 +10,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -39,6 +40,11 @@ namespace Slope
 
 	struct Ramp { double X, Y, Length = 35, Height = 17, HalfWidth = 11; double Lip() const { return X + Length; } };
 	struct Rail { double X0, Y0, X1, Y1, Lift = 0.7; };
+	enum class Grind : uint8_t { Mine, Trunk, Bus, Plane };
+	struct LinePoint { double X, Y, Lift; };
+	struct LinePlan { Grind Kind; std::vector<LinePoint> Points; double Kick; }; // A long rail with curves. See CourseFeatures.h.
+	struct Landmark { const char* Model; double X, Y, Turn, Scale; };            // A large solid thing. Turn 0 = along the course.
+	struct Stand { double X0, X1, Space, Deep; int Seed; }; // Giant trees beside all lanes. Space = metres from trunk to trunk, Deep = how far from a lane.
 	struct Grove { double X0, X1, Y, HalfWidth; };             // Scenery that stands between two routes.
 	struct Point { double X, Y; };
 	struct Route { const char* Name; std::vector<Point> Points; }; // A line that a rider can choose.
@@ -77,6 +83,9 @@ namespace Slope
 		std::vector<Ramp> Ramps;
 		std::vector<Rail> Rails;
 		std::vector<Grove> Groves;
+		std::vector<LinePlan> Lines;
+		std::vector<Landmark> Marks; // With the trees of all Stands.
+		std::vector<Stand> Stands;
 		std::vector<Route> Routes; // The first one is the main line.
 		std::shared_ptr<const Terrain> Land; // Always set.
 		std::shared_ptr<const LanePlan> Lanes; // The narrow lanes. Empty on the Test Slope.
@@ -145,6 +154,8 @@ namespace Slope
 	inline void AddSnowShapes(Course& C);
 	inline void OpenValley(Course& C);
 	inline void AddPeaks(Course& C, size_t Index);
+	inline void AddFeatures(Course& C, int Index);
+	inline bool OnFeature(const Course& C, double X, double Off, double Free);
 
 	inline const std::vector<Course>& All()
 	{
@@ -158,6 +169,7 @@ namespace Slope
 				AddLanes(C);
 				AddSnowShapes(C);
 				AddPeaks(C, Index);
+				AddFeatures(C, static_cast<int>(&C - List.data()));
 			}
 			return List;
 		}();
@@ -642,6 +654,7 @@ namespace Slope
 				const double T = std::clamp((P.X - R.X0) / (R.X1 - R.X0), 0.0, 1.0);
 				if (P.X > R.X0 - 20 && P.X < R.X1 + 20 && std::abs(Off - R.Y0 - (R.Y1 - R.Y0) * T) < 5) P.bExists = false;
 			}
+			if (P.bExists && OnFeature(C, P.X, Off, 3.0 + P.Size)) P.bExists = false;
 			if (P.bExists) P.Y = Center(P.X) + Off;
 			return P;
 		}
@@ -653,9 +666,11 @@ namespace Slope
 		double Clear = std::max(C.Edge + 5.0, 38.0) + 8 * Patches(P.X / 60, Off > 0 ? 3.5 : 9.5);
 		if (P.X > C.Finish - 80) Clear = HalfWidth + 3; // Nothing to hit in the finish area.
 		if (std::abs(Off) > Clear) P.bExists = Chance < C.Density * (0.35 + 1.3 * Patches(P.X / 45 + 40, Off / 30 + 40));
-		if (P.bExists && OnRoute(P.X, Off)) P.bExists = false;
+		if (P.bExists && (OnRoute(P.X, Off) || OnFeature(C, P.X, Off, 8.0))) P.bExists = false;
 		if (P.bExists) P.Y = Center(P.X) + Off;
 		return P;
 	}
 }
 }
+
+#include "CourseFeatures.h" // Long grind lines and large solid things.

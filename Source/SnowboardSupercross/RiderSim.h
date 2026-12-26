@@ -110,7 +110,8 @@ struct Rider
 	int Combo = 0;            // Number of linked tricks.
 	int ComboPoints = 0;
 	double ComboLeft = 0;
-	int Rail = -1;            // Index of the rail below the board, or -1.
+	int Rail = -1;            // Index of the rail below the board, or -1. After the rails of the course come its long lines (CourseFeatures.h).
+	double RailSide = 0;      // On a railway: -1 = the left rail, 1 = the right rail.
 	double RailTime = 0;
 	bool bNoCrash = false;    // Debug.
 	int LastPoints = 0;
@@ -142,6 +143,7 @@ struct Rider
 		Pos.Y = std::clamp(Pos.Y, Center - Slope::SideLimit(Pos.X, -1), Center + Slope::SideLimit(Pos.X, 1));
 		Pos.Z = std::max(Pos.Z, Slope::Height(Pos.X, Pos.Y));
 		HitScenery();
+		HitSolids();
 		EaseRail(Dt);
 		StepScore(Dt);
 		if (!bFinished && Pos.X >= Slope::Active().Finish)
@@ -164,10 +166,27 @@ struct Rider
 		return Name + (Name.empty() ? "" : " ") + Info(GrabNow).Name;
 	}
 
+	/** The long line below the board, or null. */
+	const Slope::GrindLine* Line() const
+	{
+		const int Index = Rail - static_cast<int>(Slope::Active().Rails.size());
+		return Rail >= 0 && Index >= 0 ? &Slope::Features().Lines[static_cast<size_t>(Index)] : nullptr;
+	}
+
+	/** The direction away from the surface below the board. A long line can be far above the snow, so it has its own. */
+	Vec Up() const
+	{
+		const Slope::GrindLine* L = Line();
+		if (!L) return Slope::Normal(Pos.X, Pos.Y);
+		const Vec W = L->Direction(Pos.X);
+		const double Flat = std::hypot(W.X, W.Y);
+		return {-W.X * W.Z / Flat, -W.Y * W.Z / Flat, Flat};
+	}
+
 	/** Board direction along the snow surface. */
 	Vec Forward() const
 	{
-		const Vec N = Slope::Normal(Pos.X, Pos.Y);
+		const Vec N = Up();
 		const Vec D{std::cos(Heading * Rad), std::sin(Heading * Rad), 0};
 		return (D - N * D.Dot(N)).Unit();
 	}
@@ -456,22 +475,42 @@ private:
 			const double Side = std::abs(Pos.Y - P.Y);
 			if (Side > (bFromSnow ? 1.2 : T.RailHelp)) continue;
 			if (!bFromSnow && (Vel.Z > 3 || Pos.Z > P.Z + 0.4 || Before.Z < P.Z - 1.0)) continue;
-			if (!bFromSnow)
-			{
-				Land(true);
-				if (CrashLeft > 0) return true;
-			}
-			const Vec Along = (L.B - L.A).Unit();
-			Vel = Along * std::max(8.0, Vel.Size() * 0.98);
-			Pos = P;
-			bAir = false;
-			Rail = static_cast<int>(I);
-			RailTime = 0;
-			RailTimes.fill(0);
-			RailNow = RailMove::FiftyFifty;
+			Join(static_cast<int>(I), P, (L.B - L.A).Unit(), bFromSnow);
+			return true;
+		}
+		// The long lines have the same rules.
+		const std::vector<Slope::GrindLine>& Lines = Slope::Features().Lines;
+		for (size_t I = 0; I < Lines.size(); ++I)
+		{
+			const Slope::GrindLine& L = Lines[I];
+			if (Pos.X < L.X0() || Pos.X > (bFromSnow ? L.X0() + 4 : L.X1() - 3)) continue;
+			const double Hand = Pos.Y >= L.At(Pos.X).Y ? 1 : -1;
+			const Vec P = L.At(Pos.X, Hand);
+			// Between the two rails is no gap: each place there is near enough.
+			if (std::abs(Pos.Y - P.Y) > (bFromSnow ? 1.2 : T.RailHelp)) continue;
+			if (!bFromSnow && (Vel.Z > 3 || Pos.Z > P.Z + 0.4 || Before.Z < P.Z - 1.0)) continue;
+			RailSide = Hand;
+			Join(static_cast<int>(Rails.size() + I), P, L.Direction(Pos.X), bFromSnow);
 			return true;
 		}
 		return false;
+	}
+
+	/** Puts the board on a rail. A bad landing is a crash. */
+	void Join(int Index, const Vec& P, const Vec& Along, bool bFromSnow)
+	{
+		if (!bFromSnow)
+		{
+			Land(true);
+			if (CrashLeft > 0) return;
+		}
+		Vel = Along * std::max(8.0, Vel.Size() * 0.98);
+		Pos = P;
+		bAir = false;
+		Rail = Index;
+		RailTime = 0;
+		RailTimes.fill(0);
+		RailNow = RailMove::FiftyFifty;
 	}
 
 	/** The side of a rail is solid. Slow contact pushes the rider away, fast contact is a crash. Returns true on a crash. */
@@ -514,8 +553,9 @@ private:
 
 	void StepRail(const Controls& C, double Dt)
 	{
-		const Slope::RailLine L = Slope::GetRail(Slope::Active().Rails[static_cast<size_t>(Rail)]);
-		const Vec Along = (L.B - L.A).Unit();
+		const Slope::GrindLine* Long = Line();
+		const Slope::RailLine L = Long ? Slope::RailLine{Long->P.front(), Long->P.back()} : Slope::GetRail(Slope::Active().Rails[static_cast<size_t>(Rail)]);
+		const Vec Along = Long ? Long->Direction(Pos.X) : (L.B - L.A).Unit();
 		RailTime += Dt;
 		Heading = std::atan2(Along.Y, Along.X) / Rad;
 		Yaw *= std::exp(-12.0 * Dt);
@@ -536,7 +576,12 @@ private:
 		Speed = std::clamp(Speed, 6.0, T.MaxSpeed);
 		Vel = Along * Speed;
 		Pos = Pos + Vel * Dt;
-		Pos.Z = L.A.Z + (L.B.Z - L.A.Z) * (Pos.X - L.A.X) / (L.B.X - L.A.X);
+		if (Long)
+		{
+			// The next piece begins where this one ends, so there is nothing to do between two pieces.
+			if (Pos.X < L.B.X) Pos = Long->At(Pos.X, RailSide);
+		}
+		else Pos.Z = L.A.Z + (L.B.Z - L.A.Z) * (Pos.X - L.A.X) / (L.B.X - L.A.X);
 
 		if (C.bCrouch) Charge = std::min(1.0, Charge + Dt / T.JumpChargeTime);
 		const bool bJump = !C.bCrouch && Charge > 0;
@@ -625,6 +670,61 @@ private:
 				return;
 			}
 		}
+	}
+
+	/** The large things of CourseFeatures.h: trees, wrecks, trestles and the sides of the long lines. */
+	void HitSolids()
+	{
+		if (Rail >= 0 || CrashLeft > 0) return;
+		const Slope::Solid* Hit = nullptr;
+		Vec Near;
+		Slope::TouchSolids(Pos, [&Hit, &Near](const Slope::Solid& S, const Vec& P) { if (!Hit || (Hit->bSoft && !S.bSoft)) { Hit = &S; Near = P; } });
+		if (!Hit || (bNoCrash && !Hit->bSoft)) return;
+		Vec Away{Pos.X - Near.X, Pos.Y - Near.Y, 0};
+		Away = Away.Size() > 1e-3 ? Away.Unit() : Vec{0, Slope::Center(Pos.X) > Pos.Y ? 1.0 : -1.0, 0};
+		const double Into = -Vel.Dot(Away);
+		// How far the way of the rider passes from the middle of a hard thing. A touch at the side is only a bump, as for a tree.
+		const double Pass = (Vel.X * (Pos.Y - Near.Y) - Vel.Y * (Pos.X - Near.X)) / std::max(0.1, std::hypot(Vel.X, Vel.Y));
+		const bool bRound = (Hit->B - Hit->A).Size() < Hit->R;
+		if (!Hit->bSoft && bRound && (bLost || std::abs(Pass) > 0.45 * Hit->R))
+		{
+			Pos.Y += (Pass >= 0 ? 1.0 : -1.0) * std::max(0.05, Hit->R - std::abs(Pass));
+			Pos.Z = bAir ? std::max(Pos.Z, Slope::Height(Pos.X, Pos.Y)) : Slope::Height(Pos.X, Pos.Y);
+			if (!bLost) Vel = Vel * 0.94;
+			Impact = std::max(Impact, 0.3);
+			return;
+		}
+		if (Hit->bSoft && (bNoCrash || bLost || Into <= T.RailCrash))
+		{
+			// The same rule as for the side of a rail: slides along it and moves a little away from it.
+			Pos.X = Near.X + Away.X * Hit->R;
+			Pos.Y = Near.Y + Away.Y * Hit->R;
+			if (!bAir) Pos.Z = Slope::Height(Pos.X, Pos.Y);
+			if (Into <= 0) return;
+			Vel = (Vel + Away * (Into * 1.3)) * (1.0 - 0.02 * std::min(Into, 20.0));
+			Heading = std::clamp(std::atan2(Vel.Y, Vel.X) / Rad, -85.0, 85.0);
+			Impact = std::max(Impact, Into / 15.0);
+			return;
+		}
+		if (!bLost) Crash();
+		// Beside the object, so that the rider can go on without a second crash.
+		const Slope::Course& C = Slope::Active();
+		const double Off = Pos.Y - Slope::Center(Pos.X);
+		const bool bLane = !C.Lanes || Slope::LaneGap(*C.Lanes, Pos.X, Off) < 0;
+		const double To = bLane ? Away.Y : Slope::NearStrand(*C.Lanes, Pos.X, Off) - Off, Side = To >= 0 ? 1.0 : -1.0;
+		Vel.X = std::max(Vel.X, 0.0);
+		Vel.Y = Side * std::max(1.0, Side * Vel.Y);
+		for (int Try = 0; Try < 12; ++Try)
+		{
+			bool bFree = true;
+			Slope::TouchSolids({Pos.X, Pos.Y, Slope::Height(Pos.X, Pos.Y)}, [&bFree](const Slope::Solid&, const Vec&) { bFree = false; });
+			if (bFree) break;
+			Pos.Y += Side * 0.5;
+		}
+		Pos.Y += Side * 0.8;
+		Heading = std::clamp(std::atan2(Vel.Y, std::max(Vel.X, 0.1)) / Rad, -60.0, 60.0);
+		Pos.Z = Slope::Height(Pos.X, Pos.Y);
+		bAir = false;
 	}
 
 	void AddTrick(int Points, const std::string& Name)

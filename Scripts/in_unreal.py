@@ -24,7 +24,7 @@ NEEDED = {"make_materials": ("M_Snow", "M_Mountain", "M_Ice", "M_Block"),
 
 
 # The folder with the parent materials of each group.
-FOLDERS = {"import_scans": "/Game/Scans", "import_venue": "/Game/Venue"}
+FOLDERS = {"import_scans": "/Game/Scans", "import_venue": "/Game/Venue", "import_features": "/Game/Features"}
 
 
 def broken_materials(folder):

@@ -33,7 +33,7 @@ def options():
     p.add_argument("--sky", help="CourseSky.cpp to use, standard: the one of this repository")
     p.add_argument("--assets", nargs="*", default=[os.path.join(ROOT, "Art")], help="folders with .glb files and textures")
     p.add_argument("--course", default="0,1,2,3,4", help="numbers, with commas")
-    p.add_argument("--view", default="start,jump,bend,finish", help="these names, drift (a hard turn), or metres from the start, with commas")
+    p.add_argument("--view", default="start,jump,bend,finish", help="these names, drift (a hard turn), mine, grind, wreck, bigtree, or metres from the start, with commas")
     p.add_argument("--snow", default="auto", choices=["auto", "plain", "textured"])
     p.add_argument("--rider", default=os.path.join(ROOT, "Art"), help="folder with render_rider.py and rider/rider.glb: the skinned rider")
     p.add_argument("--swap", default="", help="use another model: tree_a=fir_01,rock_a=cliff_02")
@@ -63,6 +63,8 @@ def find_assets(folders):
                         stem = "venue_" + stem
                     elif os.path.basename(base) == "scans":
                         stem = "scan_" + stem
+                    elif os.path.basename(base) == "features":
+                        stem = "feature_" + stem
                     models[stem] = os.path.join(base, name)
                 elif end.lower() in (".jpg", ".png") and os.path.basename(base) == "textures":
                     textures[stem] = os.path.join(base, name)
@@ -635,6 +637,8 @@ class Stage:
     def model(self, name):
         key = ("model", name)
         if key not in self.cache:
+            if name.startswith("feature_") and name != "feature_materials":
+                self.model("feature_materials")  # It has the pictures of all shared materials.
             before = set(bpy.data.objects)
             bpy.ops.import_scene.gltf(filepath=self.models[name], loglevel=50)
             parts = []
@@ -722,7 +726,12 @@ class Stage:
         if item["material"] == "model":
             name = item["shape"]
             tall = max(np.linalg.norm(np.ptp(np.array([matrix @ v.co for v in mesh.vertices]), axis=0)) for mesh, matrix in parts)
-            for end, part in (("_lod1", 0.20), ("_lod2", 0.055), ("_far", 0.14)):
+            sizes = (("_lod1", 0.20), ("_lod2", 0.055), ("_far", 0.14))
+            if name.startswith("feature_"):
+                with open(os.path.join(os.path.dirname(self.models[name]), "features.json"), encoding="utf-8") as file:
+                    screens = json.load(file)[name[8:]]["screens"]
+                sizes = list(zip([end for end in ("_lod1", "_lod2", "_far") if name + end in self.models], screens))
+            for end, part in sizes:
                 if name + end in self.models:
                     levels.append((tall / (2 * part * math.tan(math.radians(self.view["fov"] / 2))) * 16 / 9, self.model(name + end)))
         for row in rows:

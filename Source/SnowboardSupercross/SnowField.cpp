@@ -64,9 +64,9 @@ void ASnowField::Build()
 {
 	// Scripts/mac.sh makes the two materials. Without them, use a plain colour.
 	UMaterialInterface* Plain = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	const auto Find = [this, Plain](const TCHAR* Path, const FLinearColor& Color) -> UMaterialInterface*
+	const auto Find = [this, Plain](const TCHAR* Name, const FLinearColor& Color) -> UMaterialInterface*
 	{
-		if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		if (UMaterialInterface* Made = LoadObject<UMaterialInterface>(nullptr, Name, nullptr, LOAD_NoWarn | LOAD_Quiet))
 		{
 			return Made;
 		}
