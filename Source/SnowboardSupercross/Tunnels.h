@@ -185,7 +185,9 @@ namespace Slope
 			const double Hill = TunnelHill(T, X, A, Land);
 			if (X > T.Exit) return Land + (Hill - Land) * (1 - (X - T.Exit) / DropLength);
 			if (X >= T.Mouth) return Hill;
-			return -SoftMax(-Hill, -TunnelFloor(T, X) - TunnelRise(T, X, A), 0.8);
+			// The cut ends softly at its start, and it does not go far into a high bank.
+			const double Far = std::max(0.0, std::abs(A) - 15), Start = std::max(0.0, T.Mouth - 28 - X) / 11;
+			return -SoftMax(-Hill, -TunnelFloor(T, X) - TunnelRise(T, X, A) - 0.1 * Far * Far - 25 * Start * Start * Start, 0.8);
 		}
 		return Land;
 	}
