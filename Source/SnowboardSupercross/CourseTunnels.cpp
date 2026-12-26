@@ -121,7 +121,7 @@ void ACourseTunnels::Tick(float DeltaSeconds)
 			UPointLightComponent* Made = NewObject<UPointLightComponent>(this);
 			Made->SetupAttachment(GetRootComponent());
 			Made->SetMobility(EComponentMobility::Movable);
-			Made->SetCastShadows(false);
+			Made->CastShadows = false;
 			Made->SetIntensityUnits(ELightUnits::Candelas);
 			Made->SetIntensity(0.0f);
 			Made->SetAttenuationRadius(420.0f); // Not up to the snow above the roof.

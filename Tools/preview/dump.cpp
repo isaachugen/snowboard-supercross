@@ -767,7 +767,14 @@ int main(int Count, char** Args)
 	const int Inside = Slope::CameraInTunnel(R.Tunnel, R.LastTunnel, Eye.X) ? std::max(R.Tunnel, R.LastTunnel) : -1;
 	Eye.Z = std::max(Eye.Z, Slope::GroundHeight(Inside, Eye.X, Eye.Y) + 0.9);
 	Slope::HoldCamera(R.Tunnel, R.LastTunnel, Eye);
-	const Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, TargetUp};
+	Vec Target = R.Pos + V.Look * 5 + Vec{0, 0, TargetUp};
+	if (std::getenv("PREVIEW_BACK"))
+	{
+		// From the front of the rider, up the hill: the exit of a tunnel.
+		Eye = R.Pos + V.Look * 20;
+		Eye.Z = std::max(Eye.Z + 2, Slope::Height(Eye.X, Eye.Y) + 2.5);
+		Target = R.Pos - V.Look * 8 + Vec{0, 0, 1.5};
+	}
 	while (!V.Track.Fine.empty() && V.Track.Fine.begin()->second.X0 < Eye.X - 40) V.Track.Fine.erase(V.Track.Fine.begin());
 
 	Json = Open("scene.json");
@@ -776,8 +783,8 @@ int main(int Count, char** Args)
 		"\"eye\":[%.4f,%.4f,%.4f],\"target\":[%.4f,%.4f,%.4f],\"fov\":%.3f,\"fogz\":%.3f,\"cloudsea\":%.1f,\"length\":%.1f,\"items\":[",
 		C.Name, Slope::Selected(), Want.c_str(), R.Pos.X, R.SpeedKmh(), R.bAir ? "true" : "false",
 		Eye.X, Eye.Y, Eye.Z, Target.X, Target.Y, Target.Z, V.Fov, FinishZ, C.CloudSea, C.Length());
-	WriteSnow(V.Track.Fine, Eye.X);
-	WriteGroove(V.Track, Eye.X);
+	WriteSnow(V.Track.Fine, std::min(Eye.X, R.Pos.X - 20));
+	WriteGroove(V.Track, std::min(Eye.X, R.Pos.X - 20));
 	WriteIce();
 	WriteTunnels();
 	WritePoles();

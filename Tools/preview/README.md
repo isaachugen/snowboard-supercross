@@ -27,7 +27,7 @@ python3 -m venv /tmp/preview && /tmp/preview/bin/pip install bpy numpy pillow   
 | `--exposure`, `--size`, `--samples`, `--threads`, `--tag` | Picture settings |
 
 The tunnel views show the first ice tunnel of the course. `PREVIEW_TUNNEL=1` before the command takes the second one, and
-`PREVIEW_AT=40` stops 40 m after the mouth. They need a course with a tunnel: 1 to 4.
+`PREVIEW_AT=40` stops 40 m after the mouth. `PREVIEW_BACK=1` looks at the rider from the front, up the hill. They need a course with a tunnel: 1 to 4.
 
 One picture of 960x540 takes 20 to 90 s with 2 threads. Never commit the pictures.
 
