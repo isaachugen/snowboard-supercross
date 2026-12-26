@@ -155,6 +155,36 @@ constexpr double ScarfLong[ScarfChains] = {0.62, 0.46};
 /** Angle of a hem chain: 0 = front, positive to the left side of the rider. */
 inline double HemAngle(double Chain01) { return 2 * 3.14159265358979 * Chain01 / HemChains; }
 
+/** The body as capsules, rider space. The clothes and the hair do not go into them. */
+struct Round { Vec A, B; double R = 0; bool bHem = false, bHair = false; };
+constexpr size_t RoundCount = 11;
+
+inline std::array<Round, RoundCount> BodyRounds(const Body& B)
+{
+	using namespace RiderPose;
+	const auto Make = [&B](int Part, const Vec& A, const Vec& C, double R, bool bHem, bool bHair) { return Round{B[Part].Pos + B[Part].Rot * A, B[Part].Pos + B[Part].Rot * C, R, bHem, bHair}; };
+	return {Make(Pelvis, {-0.01, -0.065, 0.0}, {-0.01, 0.065, 0.0}, 0.128, true, false),
+		Make(Torso, {0.0, -0.075, 0.0}, {0.0, -0.085, 0.30}, 0.122, true, true),
+		Make(Torso, {0.0, 0.075, 0.0}, {0.0, 0.085, 0.30}, 0.122, true, true),
+		Make(Torso, {0.0, -0.150, 0.365}, {0.0, 0.150, 0.365}, 0.085, false, true),
+		Make(Torso, {-0.112, -0.065, 0.385}, {-0.112, 0.065, 0.385}, 0.088, false, true), // Hood.
+		Make(Head, {0.012, 0, 0.180}, {0.012, 0, 0.180}, 0.102, false, true),
+		Make(Head, {0.0, 0, -0.02}, {0.004, 0, 0.09}, 0.062, false, true),
+		Make(UpperLegL, {0, 0, 0}, {0, 0, -UpperLeg}, 0.110, true, false),
+		Make(UpperLegR, {0, 0, 0}, {0, 0, -UpperLeg}, 0.110, true, false),
+		Make(UpperArmL, {0, 0, -0.03}, {0, 0, -UpperArm}, 0.062, false, true),
+		Make(UpperArmR, {0, 0, -0.03}, {0, 0, -UpperArm}, 0.062, false, true)};
+}
+
+inline void LeaveRound(const Round& One, double Skin, Vec& P)
+{
+	const Vec Line = One.B - One.A;
+	const double Size = Line.Dot(Line);
+	const Vec Off = P - (One.A + Line * (Size > 1e-9 ? std::clamp((P - One.A).Dot(Line) / Size, 0.0, 1.0) : 0.0));
+	const double Far = Off.Size(), Need = One.R + Skin;
+	if (Far < Need && Far > 1e-6) P = P + Off * ((Need - Far) / Far);
+}
+
 /** Place of a node in the bind pose, rider space. Node 0 is fixed to the body. */
 inline Vec MakeBindNode(int C, int Node)
 {
@@ -178,14 +208,15 @@ inline Vec MakeBindNode(int C, int Node)
 		const int End = C - ScarfChain;
 		const double T = static_cast<double>(Node) / ScarfBones;
 		const Vec Knot{-0.080, End == 0 ? -0.095 : -0.075, 0.500};
-		return B[RiderPose::Torso].Pos + B[RiderPose::Torso].Rot * (Knot + Vec{-0.50, End == 0 ? -0.34 : -0.10, -0.80} * (ScarfLong[End] * T));
+		return B[RiderPose::Torso].Pos + B[RiderPose::Torso].Rot * (Knot + Vec{-0.86, End == 0 ? -0.24 : 0.06, -0.42} * (ScarfLong[End] * T));
 	}
-	// The hair starts below the hat, from ear to ear, and hangs down.
+	// The hair starts below the hat, from ear to ear. It is bound in the wind: straight back, clear of the hood.
+	// Then it is smooth at speed, and bends over the hood when the rider stands.
 	const double Across = static_cast<double>(C - 1 - HemChains) / (HairChains - 1) * 2 - 1; // -1 left to 1 right.
 	const double A = Across * 100 * RiderSim::Rad, T = static_cast<double>(Node) / HairBones;
 	const double Wide = 1 - 0.25 * T;
 	const Vec Start{-0.086 * std::cos(A) + 0.010, 0.080 * std::sin(A), 0.135 - 0.025 * std::cos(A)};
-	return B[RiderPose::Head].Pos + B[RiderPose::Head].Rot * (Vec{Start.X, Start.Y * Wide, Start.Z} + Vec{-0.30 * T * std::cos(A * 0.7), 0, -0.95 * T} * HairLong);
+	return B[RiderPose::Head].Pos + B[RiderPose::Head].Rot * (Vec{Start.X, Start.Y * Wide, Start.Z} + Vec{-0.80 * T, 0, -0.60 * T} * HairLong);
 }
 
 inline const Vec& BindNode(int C, int Node)
@@ -324,11 +355,10 @@ struct Sim
 private:
 	struct Node { Vec Pos, Vel, Old, New; }; // Pos and Vel: world axes, from the middle. Old, New: bind space, of the last two steps.
 	struct Puff { Vec Off, Vel; };
-	struct Round { Vec A, B; double R; bool bHem, bHair; };
 
 	std::array<std::array<Node, MaxNodes>, ChainCount> Nodes;
 	std::array<Puff, PuffCount> Puffs;
-	std::array<Round, 11> Rounds;
+	std::array<Round, RoundCount> Rounds;
 	Body Was;
 	Quat WasRot;
 	Vec WasMiddle, WasVel;
@@ -338,23 +368,12 @@ private:
 	/** Simple body: capsules in world axes. */
 	void MakeRounds(const Body& B, const Quat& Rot, const Vec& Middle)
 	{
-		using namespace RiderPose;
-		int Count = 0;
-		const auto Add = [&](int Part, const Vec& A, const Vec& C, double R, bool bHem, bool bHair)
+		Rounds = BodyRounds(B);
+		for (Round& One : Rounds)
 		{
-			Rounds[static_cast<size_t>(Count++)] = {Rot * (B[Part].Pos + B[Part].Rot * A - Middle), Rot * (B[Part].Pos + B[Part].Rot * C - Middle), R, bHem, bHair};
-		};
-		Add(Pelvis, {-0.01, -0.065, 0.0}, {-0.01, 0.065, 0.0}, 0.128, true, false);
-		Add(Torso, {0.0, -0.075, 0.0}, {0.0, -0.085, 0.30}, 0.122, true, true);
-		Add(Torso, {0.0, 0.075, 0.0}, {0.0, 0.085, 0.30}, 0.122, true, true);
-		Add(Torso, {0.0, -0.150, 0.365}, {0.0, 0.150, 0.365}, 0.085, false, true);
-		Add(Torso, {-0.105, 0, 0.415}, {-0.130, 0, 0.330}, 0.066, false, true); // Hood.
-		Add(Head, {0.012, 0, 0.180}, {0.012, 0, 0.180}, 0.102, false, true);
-		Add(Head, {0.0, 0, -0.02}, {0.004, 0, 0.09}, 0.062, false, true);
-		Add(UpperLegL, {0, 0, 0}, {0, 0, -UpperLeg}, 0.092, true, false);
-		Add(UpperLegR, {0, 0, 0}, {0, 0, -UpperLeg}, 0.092, true, false);
-		Add(UpperArmL, {0, 0, -0.03}, {0, 0, -UpperArm}, 0.062, false, true);
-		Add(UpperArmR, {0, 0, -0.03}, {0, 0, -UpperArm}, 0.062, false, true);
+			One.A = Rot * (One.A - Middle);
+			One.B = Rot * (One.B - Middle);
+		}
 	}
 
 	void PushOut(int C, Vec& P) const
@@ -362,15 +381,7 @@ private:
 		const bool bHem = C >= 1 && C <= HemChains, bHair = C > HemChains; // The scarf touches the same things as the hair.
 		const double Skin = bHair ? 0.014 : 0.010;
 		if (!bHem && !bHair) return; // The hood has its own shape.
-		for (const Round& One : Rounds)
-		{
-			if (bHem ? !One.bHem : !One.bHair) continue;
-			const Vec Line = One.B - One.A;
-			const double Long = Line.Dot(Line);
-			const Vec Off = P - (One.A + Line * (Long > 1e-9 ? std::clamp((P - One.A).Dot(Line) / Long, 0.0, 1.0) : 0.0));
-			const double Far = Off.Size(), Need = One.R + Skin;
-			if (Far < Need && Far > 1e-6) P = P + Off * ((Need - Far) / Far);
-		}
+		for (const Round& One : Rounds) if (bHem ? One.bHem : One.bHair) LeaveRound(One, Skin, P);
 	}
 
 	/** Speed change by the air in one step. It can never go past the speed of the air, so it is stable at any wind. */
@@ -415,7 +426,7 @@ private:
 			const Chain K = ChainAt(C);
 			const bool bScarf = C >= ScarfChain, bHair = C > HemChains && !bScarf, bHood = C == 0;
 			// Drag for each metre of air, highest acceleration by air, flutter, damping.
-			const double Drag = bScarf ? 0.10 : bHair ? 0.115 : bHood ? 0.020 : 0.042, Most = bScarf ? 85 : bHair ? 95 : bHood ? 30 : 62;
+			const double Drag = bScarf ? 0.10 : bHair ? 0.115 : bHood ? 0.020 : 0.058, Most = bScarf ? 85 : bHair ? 95 : bHood ? 30 : 62;
 			const double Wild = (bScarf ? 62 : bHair ? 46 : bHood ? 7 : 34) * std::min(Fast, 1.1) * (Speed > 0.5 ? 1 : 0.3), Slow = std::exp(-(bHair || bScarf ? 3.0 : 5.0) * StepTime);
 			const Move World{Rot, Rot * Middle * -1.0};
 			const Move Hold = World * Now[K.Anchor];

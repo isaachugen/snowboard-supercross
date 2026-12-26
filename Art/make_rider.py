@@ -116,10 +116,11 @@ class Cloth:
         self.data = {}
 
     def freeze(self):
+        # The patterns give: upper, lower, lower next, upper next. Turned here so that the face looks outward.
         self.p = np.array(self.p, float)
-        self.q = np.array(self.q, int)
-        self.rest = np.array(self.rest, float)
-        self.uv = np.array(self.uv, float)
+        self.q = np.array(self.q, int)[:, [3, 2, 1, 0]]
+        self.rest = np.array(self.rest, float)[:, [2, 1, 0, 3]]
+        self.uv = np.array(self.uv, float)[:, [3, 2, 1, 0]]
         self.panel = np.array(self.panel, int)
 
     def finer(self):
@@ -246,6 +247,18 @@ def body_field(capsules, grow=0.0, blend=0.035, cell=0.012):
     return low, cell, total
 
 
+def push_out(p, field, room):
+    """Moves points sideways until they are outside of the body."""
+    low, cell, grid = field
+    slope = np.stack(np.gradient(grid, cell), -1)
+    p = p.copy()
+    for _ in range(40):
+        at = tuple(np.clip(np.round((p - low) / cell).astype(int), 0, np.array(grid.shape) - 1).T)
+        way = slope[at] * (1, 1, 0)
+        p += unit(way + 1e-9) * np.clip(room - grid[at], 0, 0.01)[:, None]
+    return p
+
+
 # ---------------------------------------------------------------- Patterns
 
 # Texture places: panel name -> x, y, wide, high in metres of the sheet.
@@ -284,6 +297,15 @@ JACKET = [  # Height from the waist, side, front, back, x of the middle, power.
     (0.450, 0.110, 0.088, 0.096, -0.008, 2.0), (0.475, 0.088, 0.084, 0.088, 0.0, 2.0), (0.545, 0.086, 0.088, 0.084, 0.008, 2.0)]
 
 
+def around(x, y):
+    """Direction of a closed loop (from its area) and the angle of its first point."""
+    x, y = x - x.mean(), y - y.mean()
+    n = len(x)
+    way = 1 if (x * np.roll(y, -1) - y * np.roll(x, -1)).sum() > 0 else -1
+    turned = np.exp(1j * (np.arctan2(y, x) - way * 2 * math.pi * np.arange(n) / n))
+    return way, float(np.angle((turned * np.hypot(x, y)).sum()))
+
+
 def jacket_pattern():
     c = Cloth()
     cols, rows = 32, 22
@@ -311,8 +333,8 @@ def jacket_pattern():
             c.p.append(Part["Torso"][0] + turn(q, (x[i] + cx, y[i], z)))
             info.append((0, z, i / cols, 0, r / rows))
     # Extra cloth: a loose jacket has more width than the body shape, most at the hem.
-    ease = 1.05
-    tall = 1.085       # And more length, so that it folds at the waist and the back.
+    ease = 1.07
+    tall = 1.06       # And more length, so that it folds at the waist and the back.
     top = int(np.argmin(abs(heights - 0.400)))
     hole_rows, hole_cols = 6, 4
     holes = {}
@@ -324,7 +346,11 @@ def jacket_pattern():
                 continue
             j = (i + 1) % cols
             c.q.append((at[r, i], at[r + 1, i], at[r + 1, j], at[r, j]))
-            c.rest.append((pitch * tall, girth[r + 1] / cols * ease, pitch * tall, girth[r] / cols * ease))
+            # The rider leans forward, which pulls the back smooth. More cloth there, most at the waist, gives soft folds.
+            down = [r / rows, (r + 1) / rows]
+            long = [tall + 0.12 * max(0, -math.cos(2 * math.pi * k / cols)) ** 0.7 * math.exp(-(((down[0] + down[1]) / 2 - 0.62) / 0.20) ** 2) for k in (i, i + 1)]
+            broad = [ease + 0.05 * math.exp(-((d - 0.52) / 0.22) ** 2) for d in down]
+            c.rest.append((pitch * long[0], girth[r + 1] / cols * broad[1], pitch * long[1], girth[r] / cols * broad[0]))
             c.uv.append(put("torso", [i / cols, i / cols, (i + 1) / cols, (i + 1) / cols], [r / rows, (r + 1) / rows, (r + 1) / rows, r / rows]))
             c.panel.append(NAMES.index("torso"))
     c.collar = at[0].tolist() + at[1].tolist()
@@ -347,9 +373,7 @@ def jacket_pattern():
         u0 = unit(np.cross(axis0, [0, 1, 0]))
         v0 = np.cross(axis0, u0)
         out = points - shoulder
-        ang = np.unwrap(np.arctan2(out @ v0, out @ u0))
-        way = 1 if ang[-1] > ang[0] else -1
-        offset = np.mean(ang - way * 2 * math.pi * np.arange(n) / n)
+        way, offset = around(out @ u0, out @ v0)
         before, wide = loop, [np.linalg.norm(points - np.roll(points, -1, 0), axis=1).sum()]
         for k, t in enumerate(starts):
             r = curve([(0, 0.094), (0.10, 0.086), (0.28, 0.075), (0.42, 0.068), (0.49, 0.060), (0.53, 0.048)], t)[0, 0]
@@ -373,7 +397,8 @@ def jacket_pattern():
                 j = (i + 1) % n
                 c.q.append((before[i], now[i], now[j], before[j]))
                 top_side = np.linalg.norm(points[i] - points[j]) if k == 0 else wide[k] / n
-                c.rest.append((sleeve_pitch, wide[k + 1] / n, sleeve_pitch, top_side))
+                side = [max(sleeve_pitch, 1.04 * np.linalg.norm(c.p[now[e]] - c.p[before[e]])) if k < 2 else sleeve_pitch for e in (i, j)]
+                c.rest.append((side[0], wide[k + 1] / n, side[1], top_side))
                 c.uv.append(put("sleeve_" + name, [i / n, i / n, (i + 1) / n, (i + 1) / n], [k / sleeve_rows, (k + 1) / sleeve_rows, (k + 1) / sleeve_rows, k / sleeve_rows]))
                 c.panel.append(NAMES.index("sleeve_" + name))
             before = now
@@ -381,7 +406,7 @@ def jacket_pattern():
     c.freeze()
     c.seams = seams
     c.info = np.array(info)  # Garment (0 body, 1 left, 2 right), height, around 0 to 1, metres along the sleeve, down 0 to 1.
-    c.long = long[-1]
+    c.long = pitch * rows
     return c
 
 
@@ -405,9 +430,7 @@ def trousers_pattern():
         for i in range(cols):
             j = (i + 1) % cols
             c.q.append((at[r, i], at[r + 1, i], at[r + 1, j], at[r, j]))
-            # The seat needs more length than the front, because the hips are bent.
-            tall = [0.040 * (1 + 0.42 * smooth((-math.cos(2 * math.pi * k / cols) + 0.3) / 1.3)) for k in (i, i + 1)]
-            c.rest.append((tall[0], girth[r + 1][i] * 1.03, tall[1], girth[r][i] * 1.03))
+            c.rest.append((1.03 * np.linalg.norm(c.p[at[r + 1, i]] - c.p[at[r, i]]), girth[r + 1][i] * 1.03, 1.03 * np.linalg.norm(c.p[at[r + 1, j]] - c.p[at[r, j]]), girth[r][i] * 1.03))
             c.uv.append(put("pelvis", [i / cols, i / cols, (i + 1) / cols, (i + 1) / cols], [r / rows, (r + 1) / rows, (r + 1) / rows, r / rows]))
             c.panel.append(NAMES.index("pelvis"))
     c.waist = at[0].tolist()
@@ -428,11 +451,10 @@ def trousers_pattern():
         u0 = unit(np.cross(axis0, [0, 1, 0]))
         v0 = np.cross(axis0, u0)
         out = points - (hip + axis0 * 0.10)
-        ang = np.unwrap(np.arctan2(out @ v0, out @ u0))
-        way = 1 if ang[-1] > ang[0] else -1
-        offset = np.mean(ang - way * 2 * math.pi * np.arange(n) / n)
-        first, last = 0.185, 0.80 + 0.040   # The hem covers the top of the boot.
-        pitch = 0.0375                      # 82 cm of cloth on 66 cm of leg: it stacks on the boot.
+        way, offset = around(out @ u0, out @ v0)
+        across = turn(Part["Pelvis"][1], (0, 1, 0))
+        first, last = 0.185, 0.80 + 0.030   # The hem covers the top of the boot.
+        pitch = 0.0365                      # 82 cm of cloth on 66 cm of leg: it stacks on the boot.
         before, wide = loop, [None]
         for k in range(leg_rows):
             t = first + (last - first) * (k / (leg_rows - 1)) ** 0.93
@@ -449,6 +471,9 @@ def trousers_pattern():
                 if k < 4:
                     m = (0.40, 0.65, 0.85, 0.95)[k]
                     p = p * m + (points[i] + axis0 * (t - 0.12)) * (1 - m)
+                side = (p - Part["Pelvis"][0]) @ across * (-1 if S == "L" else 1)
+                if t < 0.45 and side < 0.018:
+                    p = p + across * (-1 if S == "L" else 1) * (0.018 - side)
                 now.append(len(c.p))
                 c.p.append(p)
                 info.append((1 + number, t, i / n, (k + 1) * pitch, (k + 1) / leg_rows))
@@ -457,7 +482,8 @@ def trousers_pattern():
                 j = (i + 1) % n
                 c.q.append((before[i], now[i], now[j], before[j]))
                 top_side = np.linalg.norm(points[i] - points[j]) if k == 0 else wide[k] / n
-                c.rest.append((pitch, wide[k + 1] / n, pitch, top_side))
+                side = [max(0.02, 1.05 * np.linalg.norm(c.p[now[e]] - c.p[before[e]])) if k < 5 else pitch for e in (i, j)]
+                c.rest.append((side[0], wide[k + 1] / n, side[1], top_side))
                 c.uv.append(put("leg_" + name, [i / n, i / n, (i + 1) / n, (i + 1) / n], [k / leg_rows, (k + 1) / leg_rows, (k + 1) / leg_rows, k / leg_rows]))
                 c.panel.append(NAMES.index("leg_" + name))
             before = now
@@ -476,7 +502,7 @@ def hood_pattern():
     for i in range(cols + 1):
         a = (i / cols * 2 - 1) * math.radians(128)       # 0 = back.
         back = max(0.0, math.cos(a * 0.62)) ** 2.2
-        drop, thick = 0.055 + 0.175 * back, 0.022 + 0.042 * back
+        drop, thick = 0.060 + 0.180 * back, 0.022 + 0.040 * back
         base = np.array((-0.094 * math.cos(a) - 0.002, 0.100 * math.sin(a), 0.468 - 0.012 * math.cos(a)))
         out = np.array((-math.cos(a), math.sin(a) * 1.0, 0.0))
         for r in range(rows):
@@ -903,7 +929,7 @@ def add_hair(m, d):
         p, middle = at(k, t), at(3, t)
         root = p - head
         root = unit(root - down * (root @ down))
-        back = turn(Part["Head"][1], (-1, 0, 0.35))
+        back = turn(Part["Head"][1], (-0.6, 0, 0.8))
         return unit(root * (1 - 0.55 * t) + back * 0.75 * t + unit(p - middle + 1e-6) * 0.25 * t)
 
     # Core: closed locks that touch each other, so that no light comes through.
@@ -1008,7 +1034,7 @@ def hexa(text):
 
 
 # sRGB colours. One strong accent: coral. The rest is muted.
-PINE, INK, CORAL, BONE, SAND, SANDLOW = hexa("35574f"), hexa("262b30"), hexa("d8472f"), hexa("d9cfbb"), hexa("a08a68"), hexa("7d6a50")
+PINE, INK, CORAL, BONE, SAND, SANDLOW = hexa("3d665c"), hexa("262b30"), hexa("d8472f"), hexa("d9cfbb"), hexa("a08a68"), hexa("7d6a50")
 LEATHER, RUBBER, SKIN, OAT, STEEL = hexa("6e4a30"), hexa("1c1d1f"), hexa("c99a7e"), hexa("b9ab93"), hexa("9aa0a4")
 
 
@@ -1273,7 +1299,7 @@ def finish_sheet(p, bend, hollow, light):
     p.rough = np.clip(p.rough + 0.05 * noise2((n, n), 60, 5, 3) - 0.05 * np.clip(-hollow, 0, 1), 0.04, 1)
     pixel = SHEET / n
     gy, gx = np.gradient(p.high, pixel)
-    slope = bend + np.stack([-gx, -gy], -1)
+    slope = 1.25 * bend + np.stack([-gx, -gy], -1)
     normal = unit(np.concatenate([slope, np.ones((n, n, 1))], -1).astype(np.float32))
     return np.clip(p.color, 0, 1), normal * 0.5 + 0.5, p.rough
 
@@ -1451,14 +1477,16 @@ def export(m, path):
 
 # ---------------------------------------------------------------- Everything
 
-def settle(tool, work, cloth, field, hold, rooms, bend, plan):
+def settle(tool, work, cloth, field, bend, plan, gravity):
     """Lets the cloth hang: first the 2 cm grid, then finer. Plan: steps for each size."""
     level = []
     for k, steps in enumerate(plan):
         cloth = cloth.finer()
         spacing = STEP / 2 ** (k + 1)
+        if k and "free" in cloth.data:
+            cloth.data["hold"] = np.where(cloth.data["free"] > 0.01, 0, cloth.data["hold"])
         cloth.p += rng.normal(0, 0.0012 / 2 ** k, cloth.p.shape) * (cloth.data["hold"][:, None] < 0.5)
-        drape(tool, work, cloth, field, steps, bend * 2 ** k, cloth.data["room"], cloth.data["hold"] > 0.99, thick=min(0.011, spacing * 0.9) if k else 0.012)
+        drape(tool, work, cloth, field, steps, bend * 2 ** k, cloth.data["room"], cloth.data["hold"] > 0.99, gravity=gravity, thick=min(0.011, spacing * 0.9) if k else 0.012)
         level.append(cloth)
     return level
 
@@ -1470,24 +1498,37 @@ def cloth_step(tool, work, quick):
     trousers = trousers_pattern()
     trousers.data["hold"] = np.zeros(len(trousers.p))
     trousers.data["hold"][trousers.waist] = 1
+    for end in trousers.ends:
+        trousers.data["hold"][end] = 1    # The elastic holds the leg on the boot, so the cloth stacks above it.
     trousers.data["room"] = np.full(len(trousers.p), 0.006)
-    made["trousers"] = (trousers, settle(tool, work, trousers, body_field(BODY + BOOTS), None, None, 22, plan))
+    made["trousers"] = (trousers, settle(tool, work, trousers, body_field(BODY + BOOTS), 9, plan, 3.5))
     print("trousers hang", flush=True)
     jacket = jacket_pattern()
     jacket.data["hold"] = np.zeros(len(jacket.p))
-    for part in (jacket.collar, jacket.seams["cuff_l"], jacket.seams["cuff_r"]):
+    for part in (jacket.collar, jacket.hem, jacket.seams["cuff_l"], jacket.seams["cuff_r"]):
         jacket.data["hold"][part] = 1
     jacket.data["room"] = np.full(len(jacket.p), 0.009)
     # The trousers are below the jacket: a wider body at the hips.
-    wide = [(part, a, b, ra + 0.028, rb + 0.022) if part in ("Pelvis", "UpperLegL", "UpperLegR") else (part, a, b, ra, rb) for part, a, b, ra, rb in BODY]
-    made["jacket"] = (jacket, settle(tool, work, jacket, body_field(wide), None, None, 30, plan))
+    wide = [(part, a, b, ra + 0.012, rb + 0.022) if part in ("Pelvis", "UpperLegL", "UpperLegR") else (part, a, b, ra, rb) for part, a, b, ra, rb in BODY]
+    # One smooth shape over both thighs, so that the jacket hangs from the hips and does not follow the body.
+    field = body_field(wide + [("Pelvis", (-0.022, -0.085, -0.035), (-0.022, 0.085, -0.035), 0.126, 0.126)])
+    # The first soft lumps: without them the smooth back stays smooth.
+    seed = noise2((64, 64), 6, 21, 2)
+    n = normals(jacket.p, jacket.q)
+    lump = seed[(jacket.info[:, 4] * 63).astype(int), (jacket.info[:, 2] * 63 + 20 * jacket.info[:, 0]).astype(int) % 64]
+    jacket.p += n * (0.022 * (0.6 + lump) * (1 - jacket.data["hold"]))[:, None]
+    jacket.p[jacket.hem] = push_out(jacket.p[jacket.hem], field, 0.030)
+    # The cord in the hem holds it at the hips while the folds come. After that the hem is free.
+    jacket.data["free"] = np.zeros(len(jacket.p))
+    jacket.data["free"][jacket.hem] = 1
+    made["jacket"] = (jacket, settle(tool, work, jacket, field, 9, plan, 2.0))
     print("jacket hangs", flush=True)
     hood = hood_pattern()
     hood.data["hold"] = np.zeros(len(hood.p))
     hood.data["hold"][hood.neck + hood.ends] = 1
     hood.data["room"] = np.full(len(hood.p), 0.004)
     over = [(part, a, b, ra + 0.030, rb + 0.030) if part == "Torso" else (part, a, b, ra + 0.03, rb + 0.03) for part, a, b, ra, rb in BODY[:5]]
-    made["hood"] = (hood, settle(tool, work, hood, body_field(over), None, None, 200, [max(120, s // 5) for s in plan]))
+    made["hood"] = (hood, settle(tool, work, hood, body_field(over), 30, [max(120, s // 5) for s in plan], 2.0))
     print("hood hangs", flush=True)
     return made
 

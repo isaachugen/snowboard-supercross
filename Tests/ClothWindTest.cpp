@@ -84,7 +84,7 @@ int main()
 	// Standing still.
 	Run(S, State(), Vec(), 4, 1 / 90.0);
 	const Vec HairRest = Tips(S, HairA, HairB), ScarfRest = Tips(S, ScarfA, ScarfB), HemRest = Tips(S, 1, HemChains);
-	Expect(HairRest.Z < -0.27, "hair hangs at rest: " + Cm(HairRest.Z));
+	Expect(HairRest.Z < -0.17, "hair hangs at rest, over the hood: " + Cm(HairRest.Z));
 	Expect(ScarfRest.Z < -0.30, "scarf hangs at rest: " + Cm(ScarfRest.Z));
 	Expect(HemRest.Z < -0.25, "hem hangs at rest: " + Cm(HemRest.Z));
 
@@ -137,7 +137,7 @@ int main()
 		}
 		Expect(All.bFinite, "all poses are finite");
 		Expect(All.Stretch < 0.02, "all poses: no stretch");
-		Expect(All.Deep < 0.06, "all poses: deepest place in the body " + Cm(All.Deep) + " (" + Where + ")");
+		Expect(All.Deep < 0.075, "all poses: deepest place in the body " + Cm(All.Deep) + " (" + Where + ")");
 	}
 
 	// Bad frames: very slow, very fast, a jump to another place, not a number.

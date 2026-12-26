@@ -3,6 +3,7 @@ ClothWind.h and the ripple formula of the material (through rider_tool.cpp), so 
 
     python Art/render_rider.py OUT_FOLDER sheet|close|film [--same]
     python Art/render_rider.py OUT_FOLDER one NAME SCENE [back|side|front|near|hair] [PIXELS]
+    python Art/render_rider.py OUT_FOLDER many NAME PIXELS COLUMNS SCENE/VIEW ...
 
 SCENE is a pose with a speed in km/h, for example "tuck:80" or "Method:80". A film needs the package imageio-ffmpeg.
 The light and the skin of the picture are those of Blender (Cycles), so colours in the game can look different.
@@ -89,7 +90,7 @@ def materials(mesh):
             cut.inputs[1].default_value = 0.38
             k.link(k.picture("hair_mask.jpg", uv, True).outputs[0], cut.inputs[0])
             k.link(cut.outputs[0], s["Alpha"])
-            s["Roughness"].default_value = 0.42
+            s["Roughness"].default_value = 0.6
             s["Specular IOR Level"].default_value = 0.35
             s["Anisotropic"].default_value = 0.6
         elif m.name.startswith("RiderLens"):
@@ -293,7 +294,17 @@ def main():
         rider = Rider(work)
         size = int(sys.argv[6]) if len(sys.argv) > 6 else 700
         still(rider, sys.argv[3], sys.argv[4], sys.argv[5] if len(sys.argv) > 5 else "back", os.path.join(out, sys.argv[3] + ".png"), size)
-    elif what in ("sheet", "close", "far"):
+    elif what == "many":
+        # many NAME PIXELS COLUMNS SCENE/VIEW ...
+        ground = scene(16)
+        rider = Rider(work, os.environ.get("RIDER_FILE", "rider.glb"))
+        size, cells = int(sys.argv[4]), []
+        for i, spec in enumerate(sys.argv[6:]):
+            file = os.path.join(work, f"many_{sys.argv[3]}_{i}.png")
+            still(rider, spec, *spec.split("/"), file, size)
+            cells.append((spec, file))
+        join(os.path.join(out, sys.argv[3] + ".jpg"), cells, int(sys.argv[5]), size)
+    elif what in ("sheet", "close"):
         ground = scene(20 if what == "sheet" else 48)
         rider = Rider(work)
         if what == "sheet":
